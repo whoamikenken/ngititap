@@ -20,6 +20,7 @@ import { useAuth } from '../../lib/auth-context'
 import { getClinicDb } from '../../lib/dexie'
 import { resolveClinicSlug, withTenantPath } from '../../lib/tenant'
 import { BillingLedgerView } from '../billing/BillingLedgerView'
+import { ClinicalWorkspaceView } from '../clinical/ClinicalWorkspaceView'
 import { OdontogramChartView } from '../odontogram/OdontogramChartView'
 import { PatientDirectoryView } from '../patients/PatientDirectoryView'
 import { PatientPortalView } from '../patients/PatientPortalView'
@@ -285,6 +286,10 @@ export function ClinicWorkspaceShell() {
                 setSelectedChartPatientId(patientId)
                 setActiveTab('odontogram')
               }}
+              onOpenClinical={(patientId) => {
+                setSelectedChartPatientId(patientId)
+                setActiveTab('treatments')
+              }}
             />
           ) : activeTab === 'odontogram' && token && activeClinicId && activeMembership ? (
             <OdontogramChartView
@@ -295,6 +300,14 @@ export function ClinicWorkspaceShell() {
               currentUserId={user.id}
               currentUserName={user.name}
               defaultToothNotation={landingData?.clinic.default_tooth_notation ?? 'fdi'}
+              initialPatientId={selectedChartPatientId}
+              onSelectPatient={setSelectedChartPatientId}
+            />
+          ) : activeTab === 'treatments' && token && activeClinicId && activeMembership ? (
+            <ClinicalWorkspaceView
+              token={token}
+              clinicSlug={activeClinicSlug}
+              role={activeMembership.role}
               initialPatientId={selectedChartPatientId}
               onSelectPatient={setSelectedChartPatientId}
             />

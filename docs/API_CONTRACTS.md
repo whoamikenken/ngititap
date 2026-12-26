@@ -534,3 +534,101 @@ All endpoints below require `auth:sanctum`, active Tenant Context (`X-Clinic-Slu
 - **Critical Guard — Last Active Owner Protection (`422 Unprocessable Entity`)**: Strictly refuses any update that would demote or deactivate the last active `owner` in the clinic (checked with `FOR UPDATE` row lock inside the tenant transaction).
 - **Effects**: Updates `clinic_memberships` and appends `audit_logs` (`staff.role_updated`, `staff.deactivated`, and/or `staff.reactivated`).
 - **Response (`200 OK`)**: `{ "message": "Staff membership updated.", "staff": StaffMemberRecord, "meta": { "active_owner_count": int } }`
+
+---
+
+## Treatment Plans & Private Clinical SOAP Notes (Vertical Slice 4)
+
+All three tables (`treatment_plans`, `treatment_items`, `clinical_notes`) enforce PostgreSQL `ENABLE/FORCE ROW LEVEL SECURITY` (`tenant_isolation_policy`), `BelongsToClinic` Eloquent scope, and RA 9484 `SoftDeletes` (`deleted_at` tombstones — NEVER hard-deleted). Cost estimates are stored and returned in exact integer **centavos** (`BIGINT`, `1 PHP = 100 centavos`).
+
+### RBAC Matrix
+
+| Resource | `owner` | `associate_dentist` | `hygienist` | `receptionist` | `patient` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Treatment Plans (`GET`)** | Allow | Allow | Allow | **Allow** (billing/scheduling) | `403` |
+| **Treatment Plans (`POST` / `PATCH` / `DELETE` / `/approve` / items)** | Allow | Allow | Allow | **`403 Forbidden`** | `403` |
+| **Private Clinical SOAP Notes (`GET` / `POST` / `PATCH` / `DELETE`)** | Allow | Allow | Allow | **`403 Forbidden` (read & write)** | `403` |
+
+### 36. `GET /api/v1/patients/{patientId}/treatment-plans`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` gets `403`)
+- **Query Params**: `status` (`draft` | `proposed` | `approved` | `in_progress` | `completed` | `cancelled`, optional)
+- **Response (`200 OK`)**:
+```json
+{
+  "data": [
+    {
+      "id": "uuid",
+      "clinic_id": "uuid",
+      "patient_id": "uuid",
+      "created_by_user_id": "uuid",
+      "created_by_name": "Dr. Maria Santos, DMD",
+      "title": "Comprehensive Restorative Plan",
+      "status": "approved",
+      "notes": "Phase 1 this month.",
+      "approved_at": "2026-12-27T08:00:00+00:00",
+      "total_estimated_centavos": 400000,
+      "phase_summaries": [
+        { "phase_number": 1, "item_count": 2, "estimated_cost_centavos": 400000 }
+      ],
+      "items": [
+        {
+          "id": "uuid",
+          "clinic_id": "uuid",
+          "treatment_plan_id": "uuid",
+          "phase_number": 1,
+          "tooth_fdi": 16,
+          "notation": { "fdi": "16", "universal": "3", "palmer": "UR6", "palmer_symbol": "6┘", "dentition": "permanent" },
+          "procedure_code": "D2391",
+          "description": "Composite Restoration #16 Occlusal",
+          "estimated_cost_centavos": 250000,
+          "status": "planned",
+          "sort_order": 0
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "patient_id": "uuid",
+    "total_plans": 1,
+    "total_estimated_centavos": 400000
+  }
+}
+```
+
+### 37. `POST /api/v1/patients/{patientId}/treatment-plans`
+- **Auth**: Clinical roles only (`owner`, `associate_dentist`, `hygienist`; `receptionist` and `patient` get `403`)
+- **Request Body**: `title` (required), `status` (`draft` | `proposed` | `approved` | `in_progress` | `completed` | `cancelled`, defaults to `draft`), `notes` (nullable), `approved_at` (optional ISO-8601; auto-populated when `status = 'approved'`), and optional `items[]` (`phase_number >= 1`, optional valid FDI `tooth_fdi`, optional `procedure_code`, `description`, `estimated_cost_centavos >= 0`, `status`, `sort_order`).
+- **Effects**: Inserts into `treatment_plans` & `treatment_items` under PostgreSQL RLS and appends `audit_logs` (`treatment_plan.created`).
+- **Response (`201 Created`)**: `{ "message": "Treatment plan created.", "treatment_plan": TreatmentPlanRecord }`
+
+### 38. `GET /api/v1/patients/{patientId}/treatment-plans/{planId}` & `PATCH /api/v1/patients/{patientId}/treatment-plans/{planId}`
+- **Auth**: `GET` allows staff (`owner`, `associate_dentist`, `hygienist`, `receptionist`); `PATCH` requires clinical roles only (`403` for `receptionist`/`patient`).
+- **Behavior**: Reads or updates plan metadata, approval status, and optionally syncs `items[]` (omitted items are **soft-deleted**, never hard-deleted). Updates append `audit_logs` (`treatment_plan.updated`).
+
+### 39. `POST /api/v1/patients/{patientId}/treatment-plans/{planId}/approve`
+- **Auth**: Clinical roles only (`owner`, `associate_dentist`, `hygienist`)
+- **Behavior**: Transitions plan to `approved`, stamps `approved_at` (if not already set), rejects `cancelled`/`completed` plans with `422`, and appends `audit_logs` (`treatment_plan.approved`).
+
+### 40. `DELETE /api/v1/patients/{patientId}/treatment-plans/{planId}`
+- **Auth**: Clinical roles only (`owner`, `associate_dentist`, `hygienist`)
+- **Behavior**: Soft-deletes the plan and its active items (`deleted_at` tombstones — NEVER hard-deletes, RA 9484) and appends `audit_logs` (`treatment_plan.archived`).
+
+### 41. Treatment Plan Item Endpoints
+- `POST /api/v1/patients/{patientId}/treatment-plans/{planId}/items` — Clinical roles only. Adds a phased procedure item and appends `audit_logs` (`treatment_item.created`).
+- `PATCH /api/v1/patients/{patientId}/treatment-plans/{planId}/items/{itemId}` — Clinical roles only. Updates phase, tooth, procedure code, estimate, or status (`planned` | `in_progress` | `completed` | `cancelled`; cancelled items are excluded from `total_estimated_centavos`) and appends `audit_logs` (`treatment_item.updated`).
+- `DELETE /api/v1/patients/{patientId}/treatment-plans/{planId}/items/{itemId}` — Clinical roles only. Soft-deletes the item (`deleted_at` tombstone, RA 9484) and appends `audit_logs` (`treatment_item.archived`).
+
+### 42. `GET /api/v1/patients/{patientId}/clinical-notes` & `GET /api/v1/patients/{patientId}/clinical-notes/{noteId}`
+- **Auth**: **STRICTLY Clinical roles only** (`owner`, `associate_dentist`, `hygienist`). Both `receptionist` and `patient` unconditionally receive `403 Forbidden` (enforced via `ClinicalNotePolicy` before querying clinical records).
+- **Query Params (index)**: `appointment_id` (UUID, optional)
+- **Response (`200 OK`)**: Returns private SOAP notes (`subjective`, `objective`, `assessment`, `plan`, `author_name`, optional linked `appointment` summary, `recorded_at`) ordered newest-first.
+
+### 43. `POST /api/v1/patients/{patientId}/clinical-notes`
+- **Auth**: **STRICTLY Clinical roles only** (`403 Forbidden` for `receptionist` & `patient`, enforced in `StoreClinicalNoteRequest::authorize` + `ClinicalNotePolicy`)
+- **Request Body**: `subjective` (required), `objective` (required), `assessment` (required), `plan` (required), `appointment_id` (nullable UUID — must belong to `{patientId}` in the active clinic under RLS, else `422`), `recorded_at` (optional ISO-8601).
+- **Effects**: Inserts into `clinical_notes` under PostgreSQL RLS and appends `audit_logs` (`clinical_note.created` — metadata logs IDs/timestamps only, omitting raw SOAP body text).
+- **Response (`201 Created`)**: `{ "message": "Clinical SOAP note recorded.", "clinical_note": ClinicalNoteRecord }`
+
+### 44. `PATCH /api/v1/patients/{patientId}/clinical-notes/{noteId}` & `DELETE /api/v1/patients/{patientId}/clinical-notes/{noteId}`
+- **Auth**: **STRICTLY Clinical roles only** (`403 Forbidden` for `receptionist` & `patient`).
+- **Behavior**: `PATCH` updates SOAP sections or linked appointment and appends `audit_logs` (`clinical_note.updated`). `DELETE` soft-deletes (`deleted_at` tombstone — NEVER hard-deletes, RA 9484) and appends `audit_logs` (`clinical_note.archived`).

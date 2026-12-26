@@ -46,12 +46,12 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 - [x] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
 ### Vertical Slice 4 — Treatment Plans & Private Clinical SOAP Notes (RBAC)
-- [ ] Migration: `treatment_plans`, `treatment_items`, and `clinical_notes` (Subjective, Objective, Assessment, Plan) tables with `clinic_id`, `SoftDeletes`, and PostgreSQL RLS policies
-- [ ] Backend: Laravel Policies strictly blocking `receptionist` role from reading or mutating private `clinical_notes` while permitting `owner`, `associate_dentist`, and `hygienist`
-- [ ] Backend: `TreatmentPlanController` and `ClinicalNoteController` (`/api/v1/patients/{patientId}/treatment-plans`, `/api/v1/patients/{patientId}/clinical-notes`) with `audit_logs`
-- [ ] Backend: PHPUnit RLS + RBAC tests proving `receptionist` receives `403 Forbidden` on clinical SOAP notes
-- [ ] Frontend: Treatment plan builder (phased procedures, cost estimates, approval status) and SOAP notes editor inside the Patient Chart
-- [ ] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
+- [x] Migration: `treatment_plans`, `treatment_items`, and `clinical_notes` (Subjective, Objective, Assessment, Plan) tables with `clinic_id`, `SoftDeletes`, and PostgreSQL RLS policies
+- [x] Backend: Laravel Policies strictly blocking `receptionist` role from reading or mutating private `clinical_notes` while permitting `owner`, `associate_dentist`, and `hygienist`
+- [x] Backend: `TreatmentPlanController` and `ClinicalNoteController` (`/api/v1/patients/{patientId}/treatment-plans`, `/api/v1/patients/{patientId}/clinical-notes`) with `audit_logs`
+- [x] Backend: PHPUnit RLS + RBAC tests proving `receptionist` receives `403 Forbidden` on clinical SOAP notes
+- [x] Frontend: Treatment plan builder (phased procedures, cost estimates, approval status) and SOAP notes editor inside the Patient Chart
+- [x] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
 ### Vertical Slice 5 — Billing Ledger & Philippine BIR / SC-PWD Math
 - [x] Migration: `invoices`, `invoice_items`, and `payments` tables (`clinic_id`, `patient_id`, `tax_status_snapshot`, `is_senior_or_pwd`, `senior_pwd_id_number`, `subtotal_centavos`, `vat_centavos`, `discount_centavos`, `total_centavos`, `status` [`draft`, `issued`, `partially_paid`, `paid`, `voided`], `void_reason`, timestamps) + PostgreSQL RLS policies (no hard-deletes)

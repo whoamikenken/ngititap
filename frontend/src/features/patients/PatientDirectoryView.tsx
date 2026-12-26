@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
   ArchiveRestore,
+  ClipboardList,
+  FileText,
   Plus,
   Search,
   ShieldCheck,
@@ -20,6 +22,9 @@ import {
 } from '../../lib/api'
 import { getClinicDb } from '../../lib/dexie'
 import type { ClinicRole, PatientRecord } from '../../types/api'
+import { canAccessClinicalSoapNotes } from '../clinical/clinicalRbac'
+import { SoapNotesPanel } from '../clinical/SoapNotesPanel'
+import { TreatmentPlansPanel } from '../clinical/TreatmentPlansPanel'
 import { PatientMediaGallery } from '../media/PatientMediaGallery'
 import { AllergyAlertBanner } from './AllergyAlertBanner'
 
@@ -29,7 +34,10 @@ interface PatientDirectoryViewProps {
   clinicSlug: string
   role: ClinicRole
   onOpenOdontogram?: (patientId: string) => void
+  onOpenClinical?: (patientId: string) => void
 }
+
+type PatientChartTab = 'overview' | 'treatment_plans' | 'soap_notes'
 
 export function PatientDirectoryView({
   token,
@@ -37,11 +45,13 @@ export function PatientDirectoryView({
   clinicSlug,
   role,
   onOpenOdontogram,
+  onOpenClinical,
 }: PatientDirectoryViewProps) {
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
   const [archiveFilter, setArchiveFilter] = useState<'exclude' | 'only' | 'with'>('exclude')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [chartTab, setChartTab] = useState<PatientChartTab>('overview')
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [actionNotice, setActionNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -62,6 +72,9 @@ export function PatientDirectoryView({
   const [editGuardian, setEditGuardian] = useState<string | null>(null)
 
   const canArchive = role === 'owner' || role === 'associate_dentist'
+  const canViewSoapNotes = canAccessClinicalSoapNotes(role)
+  const effectiveChartTab: PatientChartTab =
+    chartTab === 'soap_notes' && !canViewSoapNotes ? 'overview' : chartTab
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['clinic', clinicSlug, 'patients', search, archiveFilter],
@@ -464,6 +477,17 @@ export function PatientDirectoryView({
                     </button>
                   )}
 
+                  {onOpenClinical && !selectedPatient.deleted_at && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenClinical(selectedPatient.id)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800"
+                    >
+                      <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
+                      Plans{canViewSoapNotes ? ' & SOAP' : ''}
+                    </button>
+                  )}
+
                   {canArchive &&
                     (selectedPatient.deleted_at ? (
                       <button
@@ -492,89 +516,159 @@ export function PatientDirectoryView({
               {/* Persistent Red Allergy Alert Banner */}
               <AllergyAlertBanner allergies={selectedPatient.life_threatening_allergies} />
 
-              <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-3.5 text-xs">
-                <div>
-                  <dt className="text-slate-500">Birthdate</dt>
-                  <dd className="font-semibold text-slate-900">
-                    {selectedPatient.birthdate ?? '—'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500">Sex</dt>
-                  <dd className="font-semibold capitalize text-slate-900">
-                    {selectedPatient.sex.replaceAll('_', ' ')}
-                  </dd>
-                </div>
-                <div className="col-span-2">
-                  <dt className="text-slate-500">Guardian</dt>
-                  <dd className="font-semibold text-slate-900">
-                    {selectedPatient.guardian_name ?? 'None'}
-                  </dd>
-                </div>
-                {typeof selectedPatient.medical_history_json?.notes === 'string' && (
-                  <div className="col-span-2">
-                    <dt className="text-slate-500">Medical History Notes</dt>
-                    <dd className="text-slate-800">{selectedPatient.medical_history_json.notes}</dd>
-                  </div>
-                )}
-              </dl>
-
-              {selectedPatient.consents.length > 0 && (
-                <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-                  <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    RA 10173 Privacy Consent ({selectedPatient.consents[0].consent_version}) signed
-                  </span>
-                </div>
-              )}
-
-              {/* Quick Allergy & Guardian Update (active charts only) */}
-              {!selectedPatient.deleted_at && (
-                <div className="space-y-3 border-t border-slate-200 pt-4">
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                    Quick Chart Update
-                  </p>
-                  <div>
-                    <label
-                      htmlFor="edit_allergies"
-                      className="block text-xs font-medium text-slate-700"
-                    >
-                      Life-Threatening Allergies (comma-separated)
-                    </label>
-                    <input
-                      id="edit_allergies"
-                      type="text"
-                      value={
-                        editAllergiesCsv ?? selectedPatient.life_threatening_allergies.join(', ')
-                      }
-                      onChange={(e) => setEditAllergiesCsv(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="edit_guardian"
-                      className="block text-xs font-medium text-slate-700"
-                    >
-                      Guardian Name
-                    </label>
-                    <input
-                      id="edit_guardian"
-                      type="text"
-                      value={editGuardian ?? selectedPatient.guardian_name ?? ''}
-                      onChange={(e) => setEditGuardian(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                    />
-                  </div>
+              {/* Patient Chart Sub-Tabs (SOAP Notes cleanly hidden from receptionists; server also enforces 403) */}
+              <div
+                role="tablist"
+                aria-label="Patient chart sections"
+                className="flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveChartTab === 'overview'}
+                  onClick={() => setChartTab('overview')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                    effectiveChartTab === 'overview'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Overview
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveChartTab === 'treatment_plans'}
+                  onClick={() => setChartTab('treatment_plans')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                    effectiveChartTab === 'treatment_plans'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <ClipboardList className="h-3 w-3" aria-hidden="true" />
+                  Treatment Plans
+                </button>
+                {canViewSoapNotes && (
                   <button
                     type="button"
-                    disabled={updateMutation.isPending}
-                    onClick={() => updateMutation.mutate(selectedPatient)}
-                    className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                    role="tab"
+                    aria-selected={effectiveChartTab === 'soap_notes'}
+                    onClick={() => setChartTab('soap_notes')}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                      effectiveChartTab === 'soap_notes'
+                        ? 'bg-indigo-700 text-white'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
                   >
-                    {updateMutation.isPending ? 'Updating…' : 'Save Chart Updates'}
+                    <FileText className="h-3 w-3" aria-hidden="true" />
+                    SOAP Notes
                   </button>
-                </div>
+                )}
+              </div>
+
+              {effectiveChartTab === 'treatment_plans' ? (
+                <TreatmentPlansPanel
+                  token={token}
+                  clinicSlug={clinicSlug}
+                  patientId={selectedPatient.id}
+                  role={role}
+                  compact
+                />
+              ) : effectiveChartTab === 'soap_notes' && canViewSoapNotes ? (
+                <SoapNotesPanel
+                  token={token}
+                  clinicSlug={clinicSlug}
+                  patientId={selectedPatient.id}
+                  role={role}
+                />
+              ) : (
+                <>
+                  <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-3.5 text-xs">
+                    <div>
+                      <dt className="text-slate-500">Birthdate</dt>
+                      <dd className="font-semibold text-slate-900">
+                        {selectedPatient.birthdate ?? '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Sex</dt>
+                      <dd className="font-semibold capitalize text-slate-900">
+                        {selectedPatient.sex.replaceAll('_', ' ')}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-slate-500">Guardian</dt>
+                      <dd className="font-semibold text-slate-900">
+                        {selectedPatient.guardian_name ?? 'None'}
+                      </dd>
+                    </div>
+                    {typeof selectedPatient.medical_history_json?.notes === 'string' && (
+                      <div className="col-span-2">
+                        <dt className="text-slate-500">Medical History Notes</dt>
+                        <dd className="text-slate-800">{selectedPatient.medical_history_json.notes}</dd>
+                      </div>
+                    )}
+                  </dl>
+
+                  {selectedPatient.consents.length > 0 && (
+                    <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                      <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        RA 10173 Privacy Consent ({selectedPatient.consents[0].consent_version}) signed
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Quick Allergy & Guardian Update (active charts only) */}
+                  {!selectedPatient.deleted_at && (
+                    <div className="space-y-3 border-t border-slate-200 pt-4">
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                        Quick Chart Update
+                      </p>
+                      <div>
+                        <label
+                          htmlFor="edit_allergies"
+                          className="block text-xs font-medium text-slate-700"
+                        >
+                          Life-Threatening Allergies (comma-separated)
+                        </label>
+                        <input
+                          id="edit_allergies"
+                          type="text"
+                          value={
+                            editAllergiesCsv ?? selectedPatient.life_threatening_allergies.join(', ')
+                          }
+                          onChange={(e) => setEditAllergiesCsv(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="edit_guardian"
+                          className="block text-xs font-medium text-slate-700"
+                        >
+                          Guardian Name
+                        </label>
+                        <input
+                          id="edit_guardian"
+                          type="text"
+                          value={editGuardian ?? selectedPatient.guardian_name ?? ''}
+                          onChange={(e) => setEditGuardian(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={updateMutation.isPending}
+                        onClick={() => updateMutation.mutate(selectedPatient)}
+                        className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                      >
+                        {updateMutation.isPending ? 'Updating…' : 'Save Chart Updates'}
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
 
               {/* Private Clinical Media & Sealed RA 10173 Consent PDFs */}

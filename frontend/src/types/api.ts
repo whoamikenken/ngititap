@@ -635,3 +635,150 @@ export interface UpdateStaffMembershipResponse {
     active_owner_count: number
   }
 }
+
+export type TreatmentPlanStatus =
+  | 'draft'
+  | 'proposed'
+  | 'approved'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled'
+
+export type TreatmentItemStatus = 'planned' | 'in_progress' | 'completed' | 'cancelled'
+
+export interface TreatmentItemRecord {
+  id: string
+  clinic_id: string
+  treatment_plan_id: string
+  phase_number: number
+  tooth_fdi: number | null
+  notation: OdontogramNotationLabels | null
+  procedure_code: string | null
+  description: string
+  estimated_cost_centavos: number
+  status: TreatmentItemStatus
+  sort_order: number
+  created_at: string | null
+  updated_at: string | null
+  deleted_at: string | null
+}
+
+export interface TreatmentPhaseSummary {
+  phase_number: number
+  item_count: number
+  estimated_cost_centavos: number
+}
+
+export interface TreatmentPlanRecord {
+  id: string
+  clinic_id: string
+  patient_id: string
+  created_by_user_id: string
+  created_by_name: string | null
+  title: string
+  status: TreatmentPlanStatus
+  notes: string | null
+  approved_at: string | null
+  total_estimated_centavos: number
+  phase_summaries: TreatmentPhaseSummary[]
+  items: TreatmentItemRecord[]
+  created_at: string | null
+  updated_at: string | null
+  deleted_at: string | null
+}
+
+export interface TreatmentPlanListResponse {
+  data: TreatmentPlanRecord[]
+  meta: {
+    patient_id: string
+    total_plans: number
+    total_estimated_centavos: number
+  }
+}
+
+export interface CreateTreatmentItemPayload {
+  phase_number?: number
+  tooth_fdi?: number | null
+  procedure_code?: string | null
+  description: string
+  estimated_cost_centavos?: number
+  status?: TreatmentItemStatus
+  sort_order?: number
+}
+
+export interface UpdateTreatmentItemPayload {
+  phase_number?: number
+  tooth_fdi?: number | null
+  procedure_code?: string | null
+  description?: string
+  estimated_cost_centavos?: number
+  status?: TreatmentItemStatus
+  sort_order?: number
+}
+
+export interface CreateTreatmentPlanPayload {
+  title: string
+  status?: TreatmentPlanStatus
+  notes?: string | null
+  approved_at?: string | null
+  items?: CreateTreatmentItemPayload[]
+}
+
+export interface UpdateTreatmentPlanPayload {
+  title?: string
+  status?: TreatmentPlanStatus
+  notes?: string | null
+  approved_at?: string | null
+  items?: (CreateTreatmentItemPayload & { id?: string | null })[]
+}
+
+export interface ClinicalNoteAppointmentSummary {
+  id: string
+  scheduled_start: string | null
+  status: AppointmentStatus
+  chair_label: string | null
+}
+
+export interface ClinicalNoteRecord {
+  id: string
+  clinic_id: string
+  patient_id: string
+  author_user_id: string
+  author_name: string | null
+  appointment_id: string | null
+  appointment: ClinicalNoteAppointmentSummary | null
+  subjective: string
+  objective: string
+  assessment: string
+  plan: string
+  recorded_at: string | null
+  created_at: string | null
+  updated_at: string | null
+  deleted_at: string | null
+}
+
+export interface ClinicalNoteListResponse {
+  data: ClinicalNoteRecord[]
+  meta: {
+    patient_id: string
+    total_notes: number
+  }
+}
+
+export interface CreateClinicalNotePayload {
+  appointment_id?: string | null
+  subjective: string
+  objective: string
+  assessment: string
+  plan: string
+  recorded_at?: string
+}
+
+export interface UpdateClinicalNotePayload {
+  appointment_id?: string | null
+  subjective?: string
+  objective?: string
+  assessment?: string
+  plan?: string
+  recorded_at?: string
+}

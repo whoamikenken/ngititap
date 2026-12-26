@@ -7,10 +7,15 @@ import type {
   ClinicLandingResponse,
   ClinicSettingsRecord,
   ClinicSettingsResponse,
+  ClinicalNoteListResponse,
+  ClinicalNoteRecord,
   CreateAppointmentPayload,
+  CreateClinicalNotePayload,
   CreateInvoicePayload,
   CreateOdontogramEntryPayload,
   CreateReminderPayload,
+  CreateTreatmentItemPayload,
+  CreateTreatmentPlanPayload,
   CreateWalkInPatientPayload,
   InviteStaffPayload,
   InviteStaffResponse,
@@ -38,12 +43,19 @@ import type {
   StaffListResponse,
   ToothNotationSystem,
   TransitionAppointmentStatusPayload,
+  TreatmentItemRecord,
+  TreatmentPlanListResponse,
+  TreatmentPlanRecord,
+  TreatmentPlanStatus,
   UpdateAppointmentPayload,
   UpdateClinicSettingsPayload,
+  UpdateClinicalNotePayload,
   UpdateLandingConfigPayload,
   UpdatePatientPayload,
   UpdateStaffMembershipPayload,
   UpdateStaffMembershipResponse,
+  UpdateTreatmentItemPayload,
+  UpdateTreatmentPlanPayload,
   VoidInvoicePayload,
 } from '../types/api'
 
@@ -611,6 +623,208 @@ export function archivePatientFile(
 ): Promise<{ message: string }> {
   return apiFetch<{ message: string }>(
     `/api/v1/patients/${encodeURIComponent(patientId)}/files/${encodeURIComponent(fileId)}`,
+    {
+      method: 'DELETE',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function fetchTreatmentPlans(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  status?: TreatmentPlanStatus | '',
+): Promise<TreatmentPlanListResponse> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : ''
+  return apiFetch<TreatmentPlanListResponse>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/treatment-plans${qs}`,
+    {
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function createTreatmentPlan(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  payload: CreateTreatmentPlanPayload,
+): Promise<{ message: string; treatment_plan: TreatmentPlanRecord }> {
+  return apiFetch<{ message: string; treatment_plan: TreatmentPlanRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/treatment-plans`,
+    {
+      method: 'POST',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function updateTreatmentPlan(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  planId: string,
+  payload: UpdateTreatmentPlanPayload,
+): Promise<{ message: string; treatment_plan: TreatmentPlanRecord }> {
+  return apiFetch<{ message: string; treatment_plan: TreatmentPlanRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/treatment-plans/${encodeURIComponent(planId)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function approveTreatmentPlan(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  planId: string,
+): Promise<{ message: string; treatment_plan: TreatmentPlanRecord }> {
+  return apiFetch<{ message: string; treatment_plan: TreatmentPlanRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/treatment-plans/${encodeURIComponent(planId)}/approve`,
+    {
+      method: 'POST',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function archiveTreatmentPlan(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  planId: string,
+): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/treatment-plans/${encodeURIComponent(planId)}`,
+    {
+      method: 'DELETE',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function createTreatmentItem(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  planId: string,
+  payload: CreateTreatmentItemPayload,
+): Promise<{ message: string; item: TreatmentItemRecord; treatment_plan: TreatmentPlanRecord }> {
+  return apiFetch<{ message: string; item: TreatmentItemRecord; treatment_plan: TreatmentPlanRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/treatment-plans/${encodeURIComponent(planId)}/items`,
+    {
+      method: 'POST',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function updateTreatmentItem(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  planId: string,
+  itemId: string,
+  payload: UpdateTreatmentItemPayload,
+): Promise<{ message: string; item: TreatmentItemRecord; treatment_plan: TreatmentPlanRecord }> {
+  return apiFetch<{ message: string; item: TreatmentItemRecord; treatment_plan: TreatmentPlanRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/treatment-plans/${encodeURIComponent(planId)}/items/${encodeURIComponent(itemId)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function archiveTreatmentItem(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  planId: string,
+  itemId: string,
+): Promise<{ message: string; treatment_plan: TreatmentPlanRecord }> {
+  return apiFetch<{ message: string; treatment_plan: TreatmentPlanRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/treatment-plans/${encodeURIComponent(planId)}/items/${encodeURIComponent(itemId)}`,
+    {
+      method: 'DELETE',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function fetchClinicalNotes(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+): Promise<ClinicalNoteListResponse> {
+  return apiFetch<ClinicalNoteListResponse>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/clinical-notes`,
+    {
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function createClinicalNote(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  payload: CreateClinicalNotePayload,
+): Promise<{ message: string; clinical_note: ClinicalNoteRecord }> {
+  return apiFetch<{ message: string; clinical_note: ClinicalNoteRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/clinical-notes`,
+    {
+      method: 'POST',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function updateClinicalNote(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  noteId: string,
+  payload: UpdateClinicalNotePayload,
+): Promise<{ message: string; clinical_note: ClinicalNoteRecord }> {
+  return apiFetch<{ message: string; clinical_note: ClinicalNoteRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/clinical-notes/${encodeURIComponent(noteId)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function archiveClinicalNote(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  noteId: string,
+): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/clinical-notes/${encodeURIComponent(noteId)}`,
     {
       method: 'DELETE',
       token,

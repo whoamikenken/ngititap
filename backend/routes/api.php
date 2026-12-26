@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\V1\AppointmentController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BillingController;
+use App\Http\Controllers\Api\V1\ClinicalNoteController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
 use App\Http\Controllers\Api\V1\ClinicSettingsController;
 use App\Http\Controllers\Api\V1\ClinicStaffController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Api\V1\PatientController;
 use App\Http\Controllers\Api\V1\PatientFileController;
 use App\Http\Controllers\Api\V1\PatientRegistrationController;
 use App\Http\Controllers\Api\V1\ReminderController;
+use App\Http\Controllers\Api\V1\TreatmentPlanController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
@@ -106,6 +108,52 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/patients/{patientId}/odontogram/{entryId}', [OdontogramController::class, 'destroy'])
                 ->whereUuid(['patientId', 'entryId'])
                 ->name('api.v1.patients.odontogram.destroy');
+
+            // Phased Treatment Plans (staff read; clinical mutations restricted to dentists & hygienists; RA 9484 soft-delete)
+            Route::get('/patients/{patientId}/treatment-plans', [TreatmentPlanController::class, 'index'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.treatment-plans.index');
+            Route::post('/patients/{patientId}/treatment-plans', [TreatmentPlanController::class, 'store'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.treatment-plans.store');
+            Route::get('/patients/{patientId}/treatment-plans/{planId}', [TreatmentPlanController::class, 'show'])
+                ->whereUuid(['patientId', 'planId'])
+                ->name('api.v1.patients.treatment-plans.show');
+            Route::patch('/patients/{patientId}/treatment-plans/{planId}', [TreatmentPlanController::class, 'update'])
+                ->whereUuid(['patientId', 'planId'])
+                ->name('api.v1.patients.treatment-plans.update');
+            Route::post('/patients/{patientId}/treatment-plans/{planId}/approve', [TreatmentPlanController::class, 'approve'])
+                ->whereUuid(['patientId', 'planId'])
+                ->name('api.v1.patients.treatment-plans.approve');
+            Route::delete('/patients/{patientId}/treatment-plans/{planId}', [TreatmentPlanController::class, 'destroy'])
+                ->whereUuid(['patientId', 'planId'])
+                ->name('api.v1.patients.treatment-plans.destroy');
+            Route::post('/patients/{patientId}/treatment-plans/{planId}/items', [TreatmentPlanController::class, 'storeItem'])
+                ->whereUuid(['patientId', 'planId'])
+                ->name('api.v1.patients.treatment-plans.items.store');
+            Route::patch('/patients/{patientId}/treatment-plans/{planId}/items/{itemId}', [TreatmentPlanController::class, 'updateItem'])
+                ->whereUuid(['patientId', 'planId', 'itemId'])
+                ->name('api.v1.patients.treatment-plans.items.update');
+            Route::delete('/patients/{patientId}/treatment-plans/{planId}/items/{itemId}', [TreatmentPlanController::class, 'destroyItem'])
+                ->whereUuid(['patientId', 'planId', 'itemId'])
+                ->name('api.v1.patients.treatment-plans.items.destroy');
+
+            // Private Clinical SOAP Notes (STRICT RBAC: clinical roles only; receptionist & patient blocked on read & write)
+            Route::get('/patients/{patientId}/clinical-notes', [ClinicalNoteController::class, 'index'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.clinical-notes.index');
+            Route::post('/patients/{patientId}/clinical-notes', [ClinicalNoteController::class, 'store'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.clinical-notes.store');
+            Route::get('/patients/{patientId}/clinical-notes/{noteId}', [ClinicalNoteController::class, 'show'])
+                ->whereUuid(['patientId', 'noteId'])
+                ->name('api.v1.patients.clinical-notes.show');
+            Route::patch('/patients/{patientId}/clinical-notes/{noteId}', [ClinicalNoteController::class, 'update'])
+                ->whereUuid(['patientId', 'noteId'])
+                ->name('api.v1.patients.clinical-notes.update');
+            Route::delete('/patients/{patientId}/clinical-notes/{noteId}', [ClinicalNoteController::class, 'destroy'])
+                ->whereUuid(['patientId', 'noteId'])
+                ->name('api.v1.patients.clinical-notes.destroy');
 
             // Private Clinical Media & Sealed RA 10173 Consent PDFs (short-lived signed URLs; RA 9484 soft-delete)
             Route::get('/patients/{patientId}/files', [PatientFileController::class, 'index'])
