@@ -95,11 +95,11 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 - [ ] Show pending outbox count badge and manual "Sync Now" button in Zone 3 header
 
 ### Automated Frontend & E2E Tests
-- [ ] Add Vitest + Testing Library in `frontend/` with unit tests for:
+- [x] Add Vitest + Testing Library in `frontend/` with unit tests for:
   - Tenant slug resolution (`?clinic=`, `*.lvh.me`, `*.ngititap.localhost`, fallback)
   - Hex color & font token sanitizer
   - Client-side SC/PWD billing preview math
-- [ ] Add Playwright E2E tests covering:
+- [x] Add Playwright E2E tests covering:
   - Zone 1 side-by-side branding (`smilecare` vs `brighttooth`)
   - Zone 2 locked patient signup + RA 10173 consent rejection/acceptance
   - Zone 3 login, walk-in patient creation, allergy banner, and cross-tenant isolation

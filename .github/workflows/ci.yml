@@ -87,7 +87,7 @@ jobs:
         run: php artisan test
 
   frontend:
-    name: Frontend (Lint, Typecheck & PWA Build)
+    name: Frontend (Lint, Typecheck, Unit Tests & PWA Build)
     runs-on: ubuntu-latest
 
     steps:
@@ -112,6 +112,10 @@ jobs:
       - name: TypeScript typecheck
         working-directory: frontend
         run: npx tsc --noEmit
+
+      - name: Run Vitest unit tests
+        working-directory: frontend
+        run: npm test
 
       - name: Production PWA build
         working-directory: frontend
