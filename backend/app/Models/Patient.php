@@ -56,4 +56,9 @@ class Patient extends Model
     {
         return $this->hasMany(PatientConsent::class);
     }
+
+    public function odontogramEntries(): HasMany
+    {
+        return $this->hasMany(OdontogramEntry::class);
+    }
 }

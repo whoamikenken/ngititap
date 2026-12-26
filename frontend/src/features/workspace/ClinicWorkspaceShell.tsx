@@ -21,6 +21,7 @@ import { getClinicDb } from '../../lib/dexie'
 import { resolveClinicSlug, withTenantPath } from '../../lib/tenant'
 import type { AllowedClinicFont } from '../../types/api'
 import { BillingLedgerView } from '../billing/BillingLedgerView'
+import { OdontogramChartView } from '../odontogram/OdontogramChartView'
 import { PatientDirectoryView } from '../patients/PatientDirectoryView'
 import { PatientPortalView } from '../patients/PatientPortalView'
 import { ScheduleQueueView } from '../schedule/ScheduleQueueView'
@@ -92,6 +93,7 @@ export function ClinicWorkspaceShell() {
   const clinicSlug = resolveClinicSlug(location.search)
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('patients')
+  const [selectedChartPatientId, setSelectedChartPatientId] = useState<string | null>(null)
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine)
   const [dexieStatus, setDexieStatus] = useState<string>('Initializing…')
 
@@ -320,6 +322,22 @@ export function ClinicWorkspaceShell() {
               clinicId={activeClinicId}
               clinicSlug={activeClinicSlug}
               role={activeMembership.role}
+              onOpenOdontogram={(patientId) => {
+                setSelectedChartPatientId(patientId)
+                setActiveTab('odontogram')
+              }}
+            />
+          ) : activeTab === 'odontogram' && token && activeClinicId && activeMembership ? (
+            <OdontogramChartView
+              token={token}
+              clinicId={activeClinicId}
+              clinicSlug={activeClinicSlug}
+              role={activeMembership.role}
+              currentUserId={user.id}
+              currentUserName={user.name}
+              defaultToothNotation={landingData?.clinic.default_tooth_notation ?? 'fdi'}
+              initialPatientId={selectedChartPatientId}
+              onSelectPatient={setSelectedChartPatientId}
             />
           ) : activeTab === 'schedule' && token && activeClinicId ? (
             <ScheduleQueueView

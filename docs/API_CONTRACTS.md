@@ -242,3 +242,65 @@ Clinic prices on `vat_registered` clinics follow standard Philippine dental clin
 - **Request Body**: `{ "void_reason": string (min 3, max 500) }`
 - **Behavior**: Marks invoice `status = 'voided'` with `void_reason` and `voided_at` (**never hard-deletes**), sets `balance_due_centavos = 0`, and appends `audit_logs` (`invoice.voided`). Returns `422` if already voided.
 - **Response (`200 OK`)**: `{ "message", "invoice" }`
+
+---
+
+## 5-Surface FDI Odontogram (Vertical Slice 3)
+
+### 21. `GET /api/v1/patients/{patientId}/odontogram`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` gets `403`)
+- **Query Params**:
+  - `notation` (optional: `fdi` | `universal` | `palmer`; defaults to `clinic.default_tooth_notation`)
+- **Behavior**: Returns all active (non-soft-deleted) 5-surface FDI odontogram entries for the patient ordered newest-first, isolated by PostgreSQL RLS (`404` for other clinics' patient UUIDs). Each entry includes `tooth_fdi`, `display_tooth`, and full `notation` labels (`fdi`, `universal`, `palmer`, `palmer_symbol`, `dentition`).
+- **Response (`200 OK`)**:
+```json
+{
+  "data": [
+    {
+      "id": "uuid",
+      "clinic_id": "uuid",
+      "patient_id": "uuid",
+      "recorded_by_user_id": "uuid",
+      "recorded_by_name": "Dr. Maria Santos, DMD",
+      "tooth_fdi": 16,
+      "display_tooth": "16",
+      "notation": {
+        "fdi": "16",
+        "universal": "3",
+        "palmer": "UR6",
+        "palmer_symbol": "6┘",
+        "dentition": "permanent"
+      },
+      "surface": "occlusal",
+      "condition_code": "caries",
+      "notes": "Deep occlusal pit caries",
+      "recorded_at": "2026-12-26T10:00:00+00:00",
+      "created_at": "2026-12-26T10:00:00+00:00",
+      "updated_at": "2026-12-26T10:00:00+00:00",
+      "deleted_at": null
+    }
+  ],
+  "meta": {
+    "patient_id": "uuid",
+    "default_tooth_notation": "fdi",
+    "display_notation": "fdi",
+    "total_entries": 1
+  }
+}
+```
+
+### 22. `POST /api/v1/patients/{patientId}/odontogram`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **Clinical roles only** (`owner`, `associate_dentist`, `hygienist`; `receptionist` and `patient` strictly receive `403 Forbidden`)
+- **Request Body**:
+  - `tooth_fdi` (integer, required — valid ISO 3950 FDI permanent `11–18`, `21–28`, `31–38`, `41–48` or primary `51–55`, `61–65`, `71–75`, `81–85`)
+  - `surface` (`occlusal` | `mesial` | `distal` | `buccal` | `lingual` | `whole`, required)
+  - `condition_code` (`caries` | `composite_filling` | `amalgam_filling` | `crown` | `missing` | `root_canal` | `sealant` | `healthy` | `implant` | `extraction_indicated` | `fracture`, required)
+  - `notes` (string, nullable, max 2000)
+  - `recorded_at` (ISO-8601 datetime, optional — defaults to current UTC timestamp; preserved when syncing offline Dexie outbox items)
+- **Effects**: Inserts into `odontogram_entries` under active PostgreSQL RLS context and appends `audit_logs` (`odontogram.entry_recorded`).
+- **Response (`201 Created`)**: `{ "message": "Odontogram entry recorded.", "entry": OdontogramEntry }`
+
+### 23. `DELETE /api/v1/patients/{patientId}/odontogram/{entryId}`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **Clinical roles only** (`owner`, `associate_dentist`, `hygienist`; `receptionist` and `patient` strictly receive `403 Forbidden`)
+- **Behavior**: Soft-deletes (`deleted_at` tombstone — NEVER hard-deletes, RA 9484 10-year retention) the odontogram entry scoped to `{patientId}` and appends `audit_logs` (`odontogram.entry_archived`).
+- **Response (`200 OK`)**: `{ "message": "Odontogram entry archived (retained under RA 9484 10-year retention policy)." }`

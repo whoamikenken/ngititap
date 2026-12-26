@@ -368,3 +368,74 @@ export interface RecordPaymentPayload {
 export interface VoidInvoicePayload {
   void_reason: string
 }
+
+export type ToothNotationSystem = 'fdi' | 'universal' | 'palmer'
+
+export type OdontogramSurface =
+  | 'occlusal'
+  | 'mesial'
+  | 'distal'
+  | 'buccal'
+  | 'lingual'
+  | 'whole'
+
+export type OdontogramConditionCode =
+  | 'caries'
+  | 'composite_filling'
+  | 'amalgam_filling'
+  | 'crown'
+  | 'missing'
+  | 'root_canal'
+  | 'sealant'
+  | 'healthy'
+  | 'implant'
+  | 'extraction_indicated'
+  | 'fracture'
+
+export interface OdontogramNotationLabels {
+  fdi: string
+  universal: string
+  palmer: string
+  palmer_symbol: string
+  dentition: 'permanent' | 'primary'
+}
+
+export interface OdontogramEntryRecord {
+  id: string
+  clinic_id: string
+  patient_id: string
+  recorded_by_user_id: string
+  recorded_by_name: string | null
+  tooth_fdi: number
+  display_tooth: string
+  notation: OdontogramNotationLabels
+  surface: OdontogramSurface
+  condition_code: OdontogramConditionCode
+  notes: string | null
+  recorded_at: string | null
+  created_at: string | null
+  updated_at: string | null
+  deleted_at: string | null
+  /** Client-only flag for entries queued offline in Dexie outbox */
+  pending_sync?: boolean
+  /** Client-only Dexie outbox row id when pending_sync is true */
+  outbox_id?: number
+}
+
+export interface OdontogramListResponse {
+  data: OdontogramEntryRecord[]
+  meta: {
+    patient_id: string
+    default_tooth_notation: ToothNotationSystem
+    display_notation: ToothNotationSystem
+    total_entries: number
+  }
+}
+
+export interface CreateOdontogramEntryPayload {
+  tooth_fdi: number
+  surface: OdontogramSurface
+  condition_code: OdontogramConditionCode
+  notes?: string | null
+  recorded_at?: string
+}

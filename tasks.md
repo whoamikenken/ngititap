@@ -39,11 +39,11 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 - [x] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
 ### Vertical Slice 3 — 5-Surface FDI Odontogram
-- [ ] Migration: `odontogram_entries` table (`id`, `clinic_id`, `patient_id`, `recorded_by_user_id`, `tooth_fdi` [11–48, 51–85], `surface` [`occlusal`, `mesial`, `distal`, `buccal`, `lingual`, `whole`], `condition_code`, `notes`, `recorded_at`, timestamps, `softDeletes`) + PostgreSQL RLS policies
-- [ ] Backend: `OdontogramEntry` model, `OdontogramController` (`GET/POST /api/v1/patients/{patientId}/odontogram`, `DELETE` soft-delete, `audit_logs`), RBAC blocking `receptionist` from clinical mutations
-- [ ] Backend: PHPUnit RLS & notation mapping tests
-- [ ] Frontend: Interactive 5-surface dental chart component supporting `fdi`, `universal`, and `palmer` display modes (`clinics.default_tooth_notation`) with color-coded conditions and offline Dexie outbox queueing
-- [ ] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
+- [x] Migration: `odontogram_entries` table (`id`, `clinic_id`, `patient_id`, `recorded_by_user_id`, `tooth_fdi` [11–48, 51–85], `surface` [`occlusal`, `mesial`, `distal`, `buccal`, `lingual`, `whole`], `condition_code`, `notes`, `recorded_at`, timestamps, `softDeletes`) + PostgreSQL RLS policies
+- [x] Backend: `OdontogramEntry` model, `OdontogramController` (`GET/POST /api/v1/patients/{patientId}/odontogram`, `DELETE` soft-delete, `audit_logs`), RBAC blocking `receptionist` from clinical mutations
+- [x] Backend: PHPUnit RLS & notation mapping tests
+- [x] Frontend: Interactive 5-surface dental chart component supporting `fdi`, `universal`, and `palmer` display modes (`clinics.default_tooth_notation`) with color-coded conditions and offline Dexie outbox queueing
+- [x] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
 ### Vertical Slice 4 — Treatment Plans & Private Clinical SOAP Notes (RBAC)
 - [ ] Migration: `treatment_plans`, `treatment_items`, and `clinical_notes` (Subjective, Objective, Assessment, Plan) tables with `clinic_id`, `SoftDeletes`, and PostgreSQL RLS policies

@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\AppointmentController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BillingController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
+use App\Http\Controllers\Api\V1\OdontogramController;
 use App\Http\Controllers\Api\V1\PatientController;
 use App\Http\Controllers\Api\V1\PatientRegistrationController;
 use Illuminate\Support\Facades\Route;
@@ -77,6 +78,17 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/appointments/{appointmentId}', [AppointmentController::class, 'destroy'])
                 ->whereUuid('appointmentId')
                 ->name('api.v1.appointments.destroy');
+
+            // 5-Surface FDI Odontogram (clinical mutations restricted to dentists & hygienists; RA 9484 soft-delete)
+            Route::get('/patients/{patientId}/odontogram', [OdontogramController::class, 'index'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.odontogram.index');
+            Route::post('/patients/{patientId}/odontogram', [OdontogramController::class, 'store'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.odontogram.store');
+            Route::delete('/patients/{patientId}/odontogram/{entryId}', [OdontogramController::class, 'destroy'])
+                ->whereUuid(['patientId', 'entryId'])
+                ->name('api.v1.patients.odontogram.destroy');
 
             // Billing Ledger, Philippine BIR / SC-PWD Math & Installments (no hard deletes)
             Route::get('/invoices', [BillingController::class, 'index'])

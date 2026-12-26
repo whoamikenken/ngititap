@@ -7,17 +7,21 @@ import type {
   ClinicLandingResponse,
   CreateAppointmentPayload,
   CreateInvoicePayload,
+  CreateOdontogramEntryPayload,
   CreateWalkInPatientPayload,
   InvoiceListResponse,
   InvoiceRecord,
   InvoiceStatus,
   LoginResponse,
+  OdontogramEntryRecord,
+  OdontogramListResponse,
   PatientListResponse,
   PatientRecord,
   PatientRegistrationPayload,
   PatientRegistrationResponse,
   PaymentRecord,
   RecordPaymentPayload,
+  ToothNotationSystem,
   TransitionAppointmentStatusPayload,
   UpdateAppointmentPayload,
   UpdatePatientPayload,
@@ -292,6 +296,55 @@ export function deleteAppointment(
 ): Promise<{ message: string }> {
   return apiFetch<{ message: string }>(
     `/api/v1/appointments/${encodeURIComponent(appointmentId)}`,
+    {
+      method: 'DELETE',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function fetchPatientOdontogram(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  notation?: ToothNotationSystem,
+): Promise<OdontogramListResponse> {
+  const qs = notation ? `?notation=${encodeURIComponent(notation)}` : ''
+  return apiFetch<OdontogramListResponse>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/odontogram${qs}`,
+    {
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function createOdontogramEntry(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  payload: CreateOdontogramEntryPayload,
+): Promise<{ message: string; entry: OdontogramEntryRecord }> {
+  return apiFetch<{ message: string; entry: OdontogramEntryRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/odontogram`,
+    {
+      method: 'POST',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function archiveOdontogramEntry(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  entryId: string,
+): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/odontogram/${encodeURIComponent(entryId)}`,
     {
       method: 'DELETE',
       token,
