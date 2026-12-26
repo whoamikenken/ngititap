@@ -11,6 +11,7 @@ use App\Models\ClinicMembership;
 use App\Models\Patient;
 use App\Models\PatientConsent;
 use App\Models\User;
+use App\Services\SealedConsentPdfService;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Hash;
@@ -20,6 +21,7 @@ class PatientRegistrationController extends Controller
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
+        private readonly SealedConsentPdfService $sealedConsentPdfService,
     ) {}
 
     /**
@@ -107,6 +109,13 @@ class PatientRegistrationController extends Controller
             'user_agent' => $request->userAgent(),
         ]);
 
+        $sealedPdfFile = $this->sealedConsentPdfService->generateAndStore(
+            clinic: $clinic,
+            patient: $patient,
+            consent: $consent,
+            uploadedByUserId: $user->id,
+        );
+
         AuditLog::query()->create([
             'clinic_id' => $clinic->id,
             'actor_user_id' => $user->id,
@@ -116,6 +125,8 @@ class PatientRegistrationController extends Controller
             'metadata_json' => [
                 'consent_id' => $consent->id,
                 'consent_version' => $consent->consent_version,
+                'sealed_pdf_file_id' => $sealedPdfFile->id,
+                'sealed_pdf_sha256' => $sealedPdfFile->sha256_hash,
                 'has_life_threatening_allergies' => count($patient->life_threatening_allergies ?? []) > 0,
             ],
             'ip_address' => $request->ip(),
@@ -153,6 +164,7 @@ class PatientRegistrationController extends Controller
                 'id' => $consent->id,
                 'consent_version' => $consent->consent_version,
                 'consented_at' => $consent->consented_at?->toIso8601String(),
+                'sealed_pdf_file_id' => $sealedPdfFile->id,
             ],
         ], Response::HTTP_CREATED);
     }

@@ -62,11 +62,11 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 - [x] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
 ### Vertical Slice 6 — Private Clinical Media & Sealed Consent PDFs (MinIO / S3)
-- [ ] Migration: `patient_files` table (`id`, `clinic_id`, `patient_id`, `uploaded_by_user_id`, `category` [`intraoral_photo`, `xray`, `scanned_chart`, `sealed_consent_pdf`], `storage_key`, `mime_type`, `size_bytes`, `sha256_hash`, timestamps, `softDeletes`) + PostgreSQL RLS policies
-- [ ] Backend: `PatientFileController` uploading strictly to private `s3` disk (`ngititap-private`) under `clinics/{clinic_id}/patients/{patient_id}/...` and returning **short-lived signed URLs** (e.g. 5-minute TTL)
-- [ ] Backend: Sealed RA 10173 consent PDF generator attached to `patient_consents`
-- [ ] Backend: PHPUnit RLS & signed-URL tests
-- [ ] Frontend: Clinical media gallery & upload dropzone inside the Patient Chart (never caching signed clinical media in Service Worker)
+- [x] Migration: `patient_files` table (`id`, `clinic_id`, `patient_id`, `uploaded_by_user_id`, `category` [`intraoral_photo`, `xray`, `scanned_chart`, `sealed_consent_pdf`], `storage_key`, `mime_type`, `size_bytes`, `sha256_hash`, timestamps, `softDeletes`) + PostgreSQL RLS policies
+- [x] Backend: `PatientFileController` uploading strictly to private `s3` disk (`ngititap-private`) under `clinics/{clinic_id}/patients/{patient_id}/...` and returning **short-lived signed URLs** (e.g. 5-minute TTL)
+- [x] Backend: Sealed RA 10173 consent PDF generator attached to `patient_consents`
+- [x] Backend: PHPUnit RLS & signed-URL tests
+- [x] Frontend: Clinical media gallery & upload dropzone inside the Patient Chart (never caching signed clinical media in Service Worker)
 
 ### Vertical Slice 7 — Reminders & Background Jobs (Redis Queues)
 - [ ] Migration: `reminders` table (`id`, `clinic_id`, `patient_id`, `appointment_id`, `type` [`appointment_24h`, `recall_6m`, `braces_adjustment`], `channel` [`email`, `sms`], `scheduled_for`, `sent_at`, `status`, timestamps) + PostgreSQL RLS policies

@@ -371,6 +371,7 @@ class PatientController extends Controller
                     'id' => $c->id,
                     'consent_version' => $c->consent_version,
                     'consented_at' => $c->consented_at?->toIso8601String(),
+                    'sealed_pdf_file_id' => $c->sealed_pdf_file_id,
                 ])->values()->all()
                 : [],
         ];

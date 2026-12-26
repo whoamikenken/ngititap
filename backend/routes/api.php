@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\BillingController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
 use App\Http\Controllers\Api\V1\OdontogramController;
 use App\Http\Controllers\Api\V1\PatientController;
+use App\Http\Controllers\Api\V1\PatientFileController;
 use App\Http\Controllers\Api\V1\PatientRegistrationController;
 use Illuminate\Support\Facades\Route;
 
@@ -89,6 +90,20 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/patients/{patientId}/odontogram/{entryId}', [OdontogramController::class, 'destroy'])
                 ->whereUuid(['patientId', 'entryId'])
                 ->name('api.v1.patients.odontogram.destroy');
+
+            // Private Clinical Media & Sealed RA 10173 Consent PDFs (short-lived signed URLs; RA 9484 soft-delete)
+            Route::get('/patients/{patientId}/files', [PatientFileController::class, 'index'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.files.index');
+            Route::post('/patients/{patientId}/files', [PatientFileController::class, 'store'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.files.store');
+            Route::get('/patients/{patientId}/files/{fileId}/signed-url', [PatientFileController::class, 'signedUrl'])
+                ->whereUuid(['patientId', 'fileId'])
+                ->name('api.v1.patients.files.signed-url');
+            Route::delete('/patients/{patientId}/files/{fileId}', [PatientFileController::class, 'destroy'])
+                ->whereUuid(['patientId', 'fileId'])
+                ->name('api.v1.patients.files.destroy');
 
             // Billing Ledger, Philippine BIR / SC-PWD Math & Installments (no hard deletes)
             Route::get('/invoices', [BillingController::class, 'index'])

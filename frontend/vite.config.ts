@@ -32,12 +32,32 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
-          // Precache only static app-shell assets; NEVER cache authenticated /api/v1/* clinical data.
+          // Precache only static app-shell assets; NEVER cache authenticated /api/v1/* clinical data
+          // or short-lived signed S3/MinIO clinical media / sealed consent PDF URLs.
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
               urlPattern: ({ url }) => url.pathname.startsWith('/api/v1/'),
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ url }) => {
+                const hasSignedParams =
+                  url.searchParams.has('X-Amz-Signature') ||
+                  url.searchParams.has('X-Amz-Algorithm') ||
+                  url.searchParams.has('X-Amz-Credential') ||
+                  url.searchParams.has('Signature')
+                const isPrivateStoragePath =
+                  url.pathname.includes('/ngititap-private/') ||
+                  (url.pathname.includes('/clinics/') && url.pathname.includes('/patients/'))
+                const isS3StorageHost =
+                  url.port === '9000' ||
+                  url.hostname.endsWith('.amazonaws.com') ||
+                  url.hostname.endsWith('.r2.cloudflarestorage.com')
+
+                return hasSignedParams || isPrivateStoragePath || isS3StorageHost
+              },
               handler: 'NetworkOnly',
             },
           ],

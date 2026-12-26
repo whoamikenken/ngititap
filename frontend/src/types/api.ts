@@ -116,6 +116,7 @@ export interface PatientRegistrationResponse {
     id: string
     consent_version: string
     consented_at: string
+    sealed_pdf_file_id?: string | null
   }
 }
 
@@ -128,6 +129,7 @@ export interface PatientConsentSummary {
   id: string
   consent_version: string
   consented_at: string | null
+  sealed_pdf_file_id?: string | null
 }
 
 export interface PatientRecord {
@@ -438,4 +440,45 @@ export interface CreateOdontogramEntryPayload {
   condition_code: OdontogramConditionCode
   notes?: string | null
   recorded_at?: string
+}
+
+export type PatientFileCategory =
+  | 'intraoral_photo'
+  | 'xray'
+  | 'scanned_chart'
+  | 'sealed_consent_pdf'
+
+export interface PatientFileRecord {
+  id: string
+  clinic_id: string
+  patient_id: string
+  uploaded_by_user_id: string | null
+  uploaded_by_name: string | null
+  category: PatientFileCategory
+  original_filename: string
+  mime_type: string
+  size_bytes: number
+  sha256_hash: string
+  notes: string | null
+  signed_url: string
+  signed_url_expires_at: string
+  created_at: string | null
+  updated_at: string | null
+  deleted_at: string | null
+}
+
+export interface PatientFileListResponse {
+  data: PatientFileRecord[]
+  meta: {
+    patient_id: string
+    total_files: number
+    signed_url_ttl_seconds: number
+  }
+}
+
+export interface PatientFileSignedUrlResponse {
+  file_id: string
+  signed_url: string
+  expires_at: string
+  ttl_seconds: number
 }

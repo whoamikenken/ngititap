@@ -15,6 +15,10 @@ import type {
   LoginResponse,
   OdontogramEntryRecord,
   OdontogramListResponse,
+  PatientFileCategory,
+  PatientFileListResponse,
+  PatientFileRecord,
+  PatientFileSignedUrlResponse,
   PatientListResponse,
   PatientRecord,
   PatientRegistrationPayload,
@@ -69,6 +73,42 @@ async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     // Never store authenticated or clinical API responses in browser HTTP cache
+    cache: 'no-store',
+  })
+
+  const data = (await response.json().catch(() => ({}))) as T & ApiErrorPayload
+
+  if (!response.ok) {
+    throw new ApiRequestError(
+      data.message ?? `Request failed with status ${response.status}`,
+      response.status,
+      data.errors ?? {},
+    )
+  }
+
+  return data
+}
+
+async function apiFetchFormData<T>(
+  path: string,
+  formData: FormData,
+  options: { token?: string | null; clinicSlug?: string | null } = {},
+): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  }
+
+  if (options.token) {
+    headers.Authorization = `Bearer ${options.token}`
+  }
+  if (options.clinicSlug) {
+    headers['X-Clinic-Slug'] = options.clinicSlug
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers,
+    body: formData,
     cache: 'no-store',
   })
 
@@ -421,6 +461,80 @@ export function voidInvoice(
     {
       method: 'POST',
       body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function fetchPatientFiles(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  category?: PatientFileCategory | 'all',
+): Promise<PatientFileListResponse> {
+  const qs = category && category !== 'all' ? `?category=${encodeURIComponent(category)}` : ''
+  return apiFetch<PatientFileListResponse>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/files${qs}`,
+    {
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function uploadPatientFile(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  payload: {
+    file: File
+    category: PatientFileCategory
+    notes?: string
+  },
+): Promise<{ message: string; file: PatientFileRecord }> {
+  const formData = new FormData()
+  formData.append('file', payload.file)
+  formData.append('category', payload.category)
+  if (payload.notes && payload.notes.trim()) {
+    formData.append('notes', payload.notes.trim())
+  }
+
+  return apiFetchFormData<{ message: string; file: PatientFileRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/files`,
+    formData,
+    {
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function fetchPatientFileSignedUrl(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  fileId: string,
+): Promise<PatientFileSignedUrlResponse> {
+  return apiFetch<PatientFileSignedUrlResponse>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/files/${encodeURIComponent(fileId)}/signed-url`,
+    {
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function archivePatientFile(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  fileId: string,
+): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/files/${encodeURIComponent(fileId)}`,
+    {
+      method: 'DELETE',
       token,
       clinicSlug,
     },

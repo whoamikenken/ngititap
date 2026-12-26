@@ -67,8 +67,9 @@ Endpoints resolve the active clinic via:
   3. Creates `clinic_memberships` record with role `patient`.
   4. Creates `patients` record.
   5. Creates `patient_consents` record with IP & User-Agent.
-  6. Appends `audit_logs` record (`patient.registered`).
-- **Response (`201 Created`)**: Returns Sanctum access token, `user`, `patient`, and `membership`.
+  6. Generates a deterministic sealed RA 10173 consent PDF (`SealedConsentPdfService`), stores it privately in S3/MinIO at `clinics/{clinic_id}/patients/{patient_id}/consents/{consent_id}.pdf`, creates a `patient_files` row (`category = 'sealed_consent_pdf'`), and links `patient_consents.sealed_pdf_file_id`.
+  7. Appends `audit_logs` record (`patient.registered`) including `sealed_pdf_file_id` and `sealed_pdf_sha256`.
+- **Response (`201 Created`)**: Returns Sanctum access token, `user`, `patient`, `membership`, and `consent` (including `sealed_pdf_file_id`).
 
 ### 3. `POST /api/v1/auth/login`
 - **Auth**: Public (rate-limited)
@@ -304,3 +305,65 @@ Clinic prices on `vat_registered` clinics follow standard Philippine dental clin
 - **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **Clinical roles only** (`owner`, `associate_dentist`, `hygienist`; `receptionist` and `patient` strictly receive `403 Forbidden`)
 - **Behavior**: Soft-deletes (`deleted_at` tombstone — NEVER hard-deletes, RA 9484 10-year retention) the odontogram entry scoped to `{patientId}` and appends `audit_logs` (`odontogram.entry_archived`).
 - **Response (`200 OK`)**: `{ "message": "Odontogram entry archived (retained under RA 9484 10-year retention policy)." }`
+
+---
+
+## Private Clinical Media & Sealed RA 10173 Consent PDFs (Vertical Slice 6)
+
+All clinical photos, X-rays, scanned charts, and sealed RA 10173 consent PDFs are stored exclusively in the private `s3` disk (`ngititap-private`) under tenant-prefixed paths (`clinics/{clinic_id}/patients/{patient_id}/...`) and accessed solely via **5-minute (300-second) signed URLs**. Service Worker Workbox runtime caching enforces `NetworkOnly` for both `/api/v1/*` and signed S3/MinIO URLs.
+
+### 24. `GET /api/v1/patients/{patientId}/files`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` gets `403`)
+- **Query Params**:
+  - `category` (optional: `intraoral_photo` | `xray` | `scanned_chart` | `sealed_consent_pdf`)
+- **Behavior**: Lists non-archived `patient_files` rows for the patient (isolated by PostgreSQL RLS; `404` for other clinics' patient UUIDs) and mints short-lived (5-minute TTL) signed URLs from the private `s3` disk.
+- **Response (`200 OK`)**:
+```json
+{
+  "data": [
+    {
+      "id": "uuid",
+      "clinic_id": "uuid",
+      "patient_id": "uuid",
+      "uploaded_by_user_id": "uuid",
+      "uploaded_by_name": "Dr. Maria Santos, DMD",
+      "category": "intraoral_photo",
+      "original_filename": "tooth16-buccal.jpg",
+      "mime_type": "image/jpeg",
+      "size_bytes": 248192,
+      "sha256_hash": "64-hex-char-sha256-digest",
+      "notes": "Pre-op buccal view tooth 16",
+      "signed_url": "https://.../clinics/{clinic_id}/patients/{patient_id}/{file_id}.jpg?...",
+      "signed_url_expires_at": "2026-12-27T08:05:00+00:00",
+      "created_at": "2026-12-27T08:00:00+00:00",
+      "updated_at": "2026-12-27T08:00:00+00:00",
+      "deleted_at": null
+    }
+  ],
+  "meta": {
+    "patient_id": "uuid",
+    "total_files": 1,
+    "signed_url_ttl_seconds": 300
+  }
+}
+```
+
+### 25. `POST /api/v1/patients/{patientId}/files`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` gets `403`)
+- **Content-Type**: `multipart/form-data`
+- **Request Fields**:
+  - `file` (required, max 15 MB, strictly validated MIME types: `image/jpeg`, `image/png`, `image/webp`, `application/pdf`)
+  - `category` (required: `intraoral_photo` | `xray` | `scanned_chart` | `sealed_consent_pdf`)
+  - `notes` (string, nullable, max 2000)
+- **Effects**: Computes `sha256_hash`, uploads object privately to `s3` disk at `clinics/{clinic_id}/patients/{patient_id}/{uuid}.{ext}`, persists `patient_files` row under PostgreSQL RLS, appends `audit_logs` (`patient_file.uploaded`), and returns metadata with a 5-minute signed URL.
+- **Response (`201 Created`)**: `{ "message": "Clinical file uploaded securely.", "file": PatientFileRecord }`
+
+### 26. `GET /api/v1/patients/{patientId}/files/{fileId}/signed-url`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` gets `403`)
+- **Behavior**: Mints a fresh 5-minute signed URL for an active (non-archived) file belonging to `{patientId}` and appends `audit_logs` (`patient_file.signed_url_issued`).
+- **Response (`200 OK`)**: `{ "file_id": "uuid", "signed_url": "...", "expires_at": "2026-12-27T08:05:00+00:00", "ttl_seconds": 300 }`
+
+### 27. `DELETE /api/v1/patients/{patientId}/files/{fileId}`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **`owner` and `associate_dentist` only** (`receptionist`, `hygienist`, and `patient` receive `403 Forbidden`)
+- **Behavior**: Performs **RA 9484 soft-delete ONLY** (`deleted_at` tombstone) — NEVER hard-deletes the database row and NEVER deletes the underlying S3/MinIO object. Appends `audit_logs` (`patient_file.archived` with `s3_object_preserved: true`).
+- **Response (`200 OK`)**: `{ "message": "Clinical file archived (retained under RA 9484 10-year retention policy; private storage object preserved)." }`

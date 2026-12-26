@@ -27,6 +27,7 @@ class PatientConsent extends Model
         'consented_at',
         'ip_address',
         'user_agent',
+        'sealed_pdf_file_id',
     ];
 
     /**
@@ -43,5 +44,10 @@ class PatientConsent extends Model
     public function patient(): BelongsTo
     {
         return $this->belongsTo(Patient::class);
+    }
+
+    public function sealedPdfFile(): BelongsTo
+    {
+        return $this->belongsTo(PatientFile::class, 'sealed_pdf_file_id');
     }
 }

@@ -20,6 +20,7 @@ import {
 } from '../../lib/api'
 import { getClinicDb } from '../../lib/dexie'
 import type { ClinicRole, PatientRecord } from '../../types/api'
+import { PatientMediaGallery } from '../media/PatientMediaGallery'
 import { AllergyAlertBanner } from './AllergyAlertBanner'
 
 interface PatientDirectoryViewProps {
@@ -575,6 +576,15 @@ export function PatientDirectoryView({
                   </button>
                 </div>
               )}
+
+              {/* Private Clinical Media & Sealed RA 10173 Consent PDFs */}
+              <PatientMediaGallery
+                token={token}
+                clinicSlug={clinicSlug}
+                patientId={selectedPatient.id}
+                role={role}
+                isPatientArchived={Boolean(selectedPatient.deleted_at)}
+              />
             </div>
           ) : (
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500">
