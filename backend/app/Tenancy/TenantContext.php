@@ -10,7 +10,53 @@ use Illuminate\Support\Facades\DB;
 
 class TenantContext
 {
+    /**
+     * RFC 1035 DNS label limit: 1 to 63 lowercase alphanumeric characters or internal hyphens.
+     */
+    public const SLUG_REGEX = '/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/';
+
+    /**
+     * Reserved platform subdomains that cannot be claimed by tenant clinics.
+     * Kept in sync with frontend/src/lib/tenant.ts.
+     *
+     * @var list<string>
+     */
+    public const RESERVED_SUBDOMAINS = [
+        'www',
+        'api',
+        'app',
+        'admin',
+        'ngititap',
+        'mail',
+        'dev',
+        'staging',
+        'status',
+        'docs',
+        'support',
+        'billing',
+    ];
+
     private ?Clinic $clinic = null;
+
+    public static function normalizeSlug(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $normalized = strtolower(trim($value));
+
+        if ($normalized === '' || preg_match(self::SLUG_REGEX, $normalized) !== 1) {
+            return null;
+        }
+
+        return $normalized;
+    }
+
+    public static function isReservedSlug(string $slug): bool
+    {
+        return in_array(strtolower(trim($slug)), self::RESERVED_SUBDOMAINS, true);
+    }
 
     public function set(?Clinic $clinic): void
     {
@@ -89,9 +135,9 @@ class TenantContext
             return null;
         }
 
-        // Support {slug}.localhost, {slug}.ngititap.localhost, {slug}.lvh.me, {slug}.ngititap.com
-        $candidate = $parts[0];
-        if (in_array($candidate, ['www', 'api', 'app', 'admin', 'ngititap'], true)) {
+        // Support {slug}.localhost, {slug}.ngititap.localhost, {slug}.lvh.me, {slug}.ngititap.live, {slug}.ngititap.com
+        $candidate = self::normalizeSlug($parts[0]);
+        if ($candidate === null || self::isReservedSlug($candidate)) {
             return null;
         }
 

@@ -13,6 +13,7 @@ return [
     'allowed_origins_patterns' => [
         '#^https?://[a-z0-9-]+\.lvh\.me(:\d+)?$#i',
         '#^https?://[a-z0-9-]+\.ngititap\.localhost(:\d+)?$#i',
+        '#^https?://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)?ngititap\.live(:\d+)?$#i',
     ],
 
     'allowed_headers' => ['*'],

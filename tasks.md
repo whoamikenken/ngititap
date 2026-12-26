@@ -85,9 +85,9 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 
 ### Cloudflare Dev Domain & Automatic Clinic Subdomains (`ngititap.live`)
 - [ ] Cloudflare & Tunnel: Create `ngititap-dev` Cloudflare Tunnel via `cloudflared` and configure proxied DNS `CNAME` records for `ngititap.live` (`@`) and `*.ngititap.live` (`*`) (staying on 1st-level subdomains for Cloudflare Free Universal SSL), routing both to `http://127.0.0.1:5173` (optional: add Cloudflare Access Zero Trust policy to restrict public access to dev)
-- [ ] Frontend: Add env-gated HTTPS HMR config (`hmr: { clientPort: 443 }`) in `frontend/vite.config.ts`, tighten DNS-label slug regex in `frontend/src/lib/tenant.ts` to max 63 characters (RFC 1035), and show a clean "Clinic not found" view when an unknown `*.ngititap.live` subdomain returns `404`
-- [ ] Backend: Allow `ngititap.live` and `*.ngititap.live` in `backend/config/cors.php` and `SANCTUM_STATEFUL_DOMAINS` (`backend/.env.example`), and configure `$middleware->trustProxies(...)` in `backend/bootstrap/app.php` so HTTPS scheme and real client IPs (RA 10173 `patient_consents.ip_address`, rate limiting) are preserved behind Cloudflare
-- [ ] Clinic Provisioning: Add clinic onboarding API endpoint / Artisan command with strict DNS-safe unique slug validation (max 63 chars, rejecting reserved slugs `www`, `api`, `app`, `admin`, `ngititap`, `mail`, `dev`, `staging`) that provisions `clinics`, default `clinic_landing_configs`, and owner `clinic_memberships` in one transaction so `https://{slug}.ngititap.live` activates automatically via wildcard DNS
+- [x] Frontend: Add env-gated HTTPS HMR config (`hmr: { clientPort: 443 }`) in `frontend/vite.config.ts`, tighten DNS-label slug regex in `frontend/src/lib/tenant.ts` to max 63 characters (RFC 1035), and show a clean "Clinic not found" view when an unknown `*.ngititap.live` subdomain returns `404`
+- [x] Backend: Allow `ngititap.live` and `*.ngititap.live` in `backend/config/cors.php` and `SANCTUM_STATEFUL_DOMAINS` (`backend/.env.example`), and configure `$middleware->trustProxies(...)` in `backend/bootstrap/app.php` so HTTPS scheme and real client IPs (RA 10173 `patient_consents.ip_address`, rate limiting) are preserved behind Cloudflare
+- [x] Clinic Provisioning: Add clinic onboarding API endpoint / Artisan command with strict DNS-safe unique slug validation (max 63 chars, rejecting reserved slugs `www`, `api`, `app`, `admin`, `ngititap`, `mail`, `dev`, `staging`) that provisions `clinics`, default `clinic_landing_configs`, and owner `clinic_memberships` in one transaction so `https://{slug}.ngititap.live` activates automatically via wildcard DNS
 
 ### Offline Outbox Sync Engine
 - [ ] Implement Dexie `outbox` background sync worker in `frontend/src/lib/sync.ts` with idempotency keys (`X-Idempotency-Key`), exponential backoff, and online-event auto-flush
@@ -105,9 +105,9 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
   - Zone 3 login, walk-in patient creation, allergy banner, and cross-tenant isolation
 
 ### CI/CD & Production Hardening
-- [ ] Add `.github/workflows/ci.yml` running:
+- [x] Add `.github/workflows/ci.yml` running:
   - PostgreSQL 18 service container initialized with `docker/postgres/init.sql`
   - `cd backend && php artisan migrate --database=pgsql_migrations && php artisan test`
   - `cd frontend && npm ci && npm run lint && npx tsc --noEmit && npm run build`
-- [ ] Add Laravel Pint (`./vendor/bin/pint --test`) check to CI
-- [ ] Add production deployment checklist (HTTPS wildcard subdomains, managed PostgreSQL with `ngititap_app` `NOBYPASSRLS`, S3/R2 private bucket CORS & lifecycle, Redis TLS, queue worker supervision)
+- [x] Add Laravel Pint (`./vendor/bin/pint --test`) check to CI
+- [x] Add production deployment checklist (HTTPS wildcard subdomains, managed PostgreSQL with `ngititap_app` `NOBYPASSRLS`, S3/R2 private bucket CORS & lifecycle, Redis TLS, queue worker supervision)

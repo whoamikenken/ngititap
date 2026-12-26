@@ -1,9 +1,23 @@
 import type { AllowedClinicFont } from '../types/api'
 
-const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/
+// RFC 1035 DNS label limit: 1 to 63 lowercase alphanumeric characters or internal hyphens
+export const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/
 const ALLOWED_FONTS: readonly AllowedClinicFont[] = ['inter', 'plus-jakarta', 'dm-sans', 'lora']
-const RESERVED_SUBDOMAINS = new Set(['www', 'api', 'app', 'admin', 'ngititap'])
+export const RESERVED_SUBDOMAINS = new Set([
+  'www',
+  'api',
+  'app',
+  'admin',
+  'ngititap',
+  'mail',
+  'dev',
+  'staging',
+  'status',
+  'docs',
+  'support',
+  'billing',
+])
 const SESSION_KEY = 'ngititap_active_clinic_slug'
 
 export function normalizeClinicSlug(value: string | null | undefined): string | null {
@@ -15,7 +29,7 @@ export function normalizeClinicSlug(value: string | null | undefined): string | 
 /**
  * Resolves the active clinic slug from:
  * 1. Explicit `?clinic=<slug>` query param (instant localhost:5173 switching without /etc/hosts)
- * 2. Subdomain of `lvh.me`, `ngititap.localhost`, or production domain (`{slug}.lvh.me`)
+ * 2. Subdomain of `lvh.me`, `ngititap.localhost`, `ngititap.live`, or production domain (`{slug}.ngititap.live`)
  * 3. Tab-scoped sessionStorage fallback (preserves `?clinic=` across client-side navigations)
  * 4. `VITE_DEFAULT_CLINIC_SLUG` env fallback (defaults to `smilecare`)
  */
@@ -65,6 +79,27 @@ export function isSubdomainTenantHost(hostname: string = window.location.hostnam
   if (parts.length < 2) return false
   const candidate = normalizeClinicSlug(parts[0])
   return Boolean(candidate && !RESERVED_SUBDOMAINS.has(candidate))
+}
+
+/**
+ * Returns the apex/root domain URL when currently visiting a clinic subdomain host
+ * (e.g. `unknown.ngititap.live` -> `https://ngititap.live`).
+ */
+export function getRootDomainUrl(
+  hostname: string = window.location.hostname,
+  protocol: string = window.location.protocol,
+  port: string = window.location.port,
+): string | null {
+  if (!isSubdomainTenantHost(hostname)) {
+    return null
+  }
+  const parts = hostname.toLowerCase().split('.')
+  if (parts.length < 3) {
+    return null
+  }
+  const rootHost = parts.slice(1).join('.')
+  const portSuffix = port ? `:${port}` : ''
+  return `${protocol}//${rootHost}${portSuffix}`
 }
 
 /**

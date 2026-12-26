@@ -1,9 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
-import { CalendarClock, CheckCircle2, Clock, MapPin, Phone, ShieldCheck, Stethoscope } from 'lucide-react'
+import {
+  AlertCircle,
+  Building2,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  Globe,
+  MapPin,
+  Phone,
+  RefreshCw,
+  ShieldCheck,
+  Stethoscope,
+} from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { fetchClinicLanding } from '../../lib/api'
+import { ApiRequestError, fetchClinicLanding } from '../../lib/api'
 import {
+  getRootDomainUrl,
   isSubdomainTenantHost,
   resolveClinicSlug,
   sanitizeFontToken,
@@ -17,10 +30,12 @@ export function ClinicLandingRenderer() {
   const location = useLocation()
   const clinicSlug = resolveClinicSlug(location.search)
 
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['clinic', clinicSlug, 'landing'],
     queryFn: () => fetchClinicLanding(clinicSlug),
     staleTime: 60_000,
+    retry: (failureCount, err) =>
+      !(err instanceof ApiRequestError && err.status === 404) && failureCount < 1,
   })
 
   if (isLoading) {
@@ -35,30 +50,100 @@ export function ClinicLandingRenderer() {
   }
 
   if (isError || !data) {
+    const isNotFound = error instanceof ApiRequestError && error.status === 404
+    const onSubdomain = isSubdomainTenantHost()
+    const rootDomainUrl = getRootDomainUrl()
+    const requestedHost = window.location.hostname
+
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-6">
-        <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-8 shadow-sm text-center space-y-4">
-          <h1 className="text-xl font-semibold text-slate-900">Clinic Not Found</h1>
-          <p className="text-sm text-slate-600">
-            {error instanceof Error
-              ? error.message
-              : `We could not find a clinic matching "${clinicSlug}".`}
-          </p>
-          <div className="flex justify-center gap-3 pt-2">
-            <a
-              href="/?clinic=smilecare"
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-            >
-              SmileCare Demo
-            </a>
-            <a
-              href="/?clinic=brighttooth"
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              BrightTooth Demo
-            </a>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-6 py-12">
+        <div
+          role="alert"
+          className="max-w-lg w-full rounded-2xl border border-slate-200 bg-white p-8 shadow-sm text-center space-y-5"
+        >
+          <div
+            className={`mx-auto flex h-12 w-12 items-center justify-center rounded-2xl ${
+              isNotFound ? 'bg-slate-100 text-slate-700' : 'bg-amber-50 text-amber-700'
+            }`}
+            aria-hidden="true"
+          >
+            {isNotFound ? <Building2 className="h-6 w-6" /> : <AlertCircle className="h-6 w-6" />}
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              {isNotFound ? '404 · NgitiTap Clinic Directory' : 'Connection Notice'}
+            </p>
+            <h1 className="text-2xl font-bold text-slate-900">
+              {isNotFound ? 'Clinic Not Found' : 'Unable to Load Clinic Page'}
+            </h1>
+            {isNotFound ? (
+              <p className="text-sm text-slate-600 leading-relaxed">
+                {onSubdomain ? (
+                  <>
+                    No NgitiTap dental clinic is currently registered at{' '}
+                    <span className="font-mono font-semibold text-slate-900">{requestedHost}</span>.
+                    Please check the clinic web address for typos or contact your dental clinic
+                    directly.
+                  </>
+                ) : (
+                  <>
+                    We could not find a registered clinic matching{' '}
+                    <span className="font-mono font-semibold text-slate-900">{clinicSlug}</span>.
+                  </>
+                )}
+              </p>
+            ) : (
+              <p className="text-sm text-slate-600 leading-relaxed">
+                {error instanceof Error
+                  ? error.message
+                  : 'We had trouble reaching NgitiTap. Please check your internet connection and try again.'}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap justify-center gap-3 pt-1">
+            {!isNotFound && (
+              <button
+                type="button"
+                onClick={() => void refetch()}
+                className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                Try Again
+              </button>
+            )}
+
+            {onSubdomain && rootDomainUrl ? (
+              <a
+                href={rootDomainUrl}
+                className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+              >
+                <Globe className="h-4 w-4" aria-hidden="true" />
+                Go to NgitiTap Home
+              </a>
+            ) : (
+              <>
+                <a
+                  href="/?clinic=smilecare"
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+                >
+                  SmileCare Demo
+                </a>
+                <a
+                  href="/?clinic=brighttooth"
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  BrightTooth Demo
+                </a>
+              </>
+            )}
           </div>
         </div>
+
+        <p className="mt-6 text-xs text-slate-400">
+          Powered by NgitiTap Multi-Tenant Dental Cloud
+        </p>
       </div>
     )
   }

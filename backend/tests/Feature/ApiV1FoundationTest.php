@@ -11,6 +11,7 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ApiV1FoundationTest extends TestCase
@@ -133,7 +134,7 @@ class ApiV1FoundationTest extends TestCase
             'password' => Hash::make('Password123!'),
         ]);
         DB::connection('pgsql_migrations')->table('clinic_memberships')->insert([
-            'id' => (string) \Illuminate\Support\Str::uuid(),
+            'id' => (string) Str::uuid(),
             'clinic_id' => $smilecare->id,
             'user_id' => $receptionist->id,
             'role' => ClinicMembership::ROLE_RECEPTIONIST,
