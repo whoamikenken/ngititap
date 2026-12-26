@@ -8,6 +8,7 @@ import type {
   CreateAppointmentPayload,
   CreateInvoicePayload,
   CreateOdontogramEntryPayload,
+  CreateReminderPayload,
   CreateWalkInPatientPayload,
   InvoiceListResponse,
   InvoiceRecord,
@@ -25,6 +26,11 @@ import type {
   PatientRegistrationResponse,
   PaymentRecord,
   RecordPaymentPayload,
+  ReminderChannel,
+  ReminderListResponse,
+  ReminderRecord,
+  ReminderStatus,
+  ReminderType,
   ToothNotationSystem,
   TransitionAppointmentStatusPayload,
   UpdateAppointmentPayload,
@@ -535,6 +541,74 @@ export function archivePatientFile(
     `/api/v1/patients/${encodeURIComponent(patientId)}/files/${encodeURIComponent(fileId)}`,
     {
       method: 'DELETE',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function fetchReminders(
+  token: string,
+  clinicSlug: string,
+  params: {
+    q?: string
+    type?: ReminderType | 'all'
+    status?: ReminderStatus | 'all'
+    channel?: ReminderChannel | 'all'
+    patient_id?: string
+  } = {},
+): Promise<ReminderListResponse> {
+  const qs = new URLSearchParams()
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params.type && params.type !== 'all') qs.set('type', params.type)
+  if (params.status && params.status !== 'all') qs.set('status', params.status)
+  if (params.channel && params.channel !== 'all') qs.set('channel', params.channel)
+  if (params.patient_id) qs.set('patient_id', params.patient_id)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+
+  return apiFetch<ReminderListResponse>(`/api/v1/reminders${suffix}`, {
+    token,
+    clinicSlug,
+  })
+}
+
+export function createReminder(
+  token: string,
+  clinicSlug: string,
+  payload: CreateReminderPayload,
+): Promise<{ message: string; reminder: ReminderRecord }> {
+  return apiFetch<{ message: string; reminder: ReminderRecord }>('/api/v1/reminders', {
+    method: 'POST',
+    body: payload,
+    token,
+    clinicSlug,
+  })
+}
+
+export function sendReminderNow(
+  token: string,
+  clinicSlug: string,
+  reminderId: string,
+): Promise<{ message: string; reminder: ReminderRecord }> {
+  return apiFetch<{ message: string; reminder: ReminderRecord }>(
+    `/api/v1/reminders/${encodeURIComponent(reminderId)}/send-now`,
+    {
+      method: 'POST',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function cancelReminder(
+  token: string,
+  clinicSlug: string,
+  reminderId: string,
+): Promise<{ message: string; reminder: ReminderRecord }> {
+  return apiFetch<{ message: string; reminder: ReminderRecord }>(
+    `/api/v1/reminders/${encodeURIComponent(reminderId)}/cancel`,
+    {
+      method: 'POST',
       token,
       clinicSlug,
     },

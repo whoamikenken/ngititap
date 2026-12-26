@@ -69,10 +69,10 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 - [x] Frontend: Clinical media gallery & upload dropzone inside the Patient Chart (never caching signed clinical media in Service Worker)
 
 ### Vertical Slice 7 — Reminders & Background Jobs (Redis Queues)
-- [ ] Migration: `reminders` table (`id`, `clinic_id`, `patient_id`, `appointment_id`, `type` [`appointment_24h`, `recall_6m`, `braces_adjustment`], `channel` [`email`, `sms`], `scheduled_for`, `sent_at`, `status`, timestamps) + PostgreSQL RLS policies
-- [ ] Backend: Tenant-safe queued job (`SendPatientReminderJob`) that re-establishes `TenantContext::runInTransaction($clinic, ...)` inside the worker, sends via Mailpit (and pluggable SMS adapter), and logs to `audit_logs`
-- [ ] Backend: Console scheduler (`reminders:dispatch`) and PHPUnit job tests
-- [ ] Frontend: Reminders queue & recall tracker in Zone 3 (`Reminders` tab)
+- [x] Migration: `reminders` table (`id`, `clinic_id`, `patient_id`, `appointment_id`, `type` [`appointment_24h`, `recall_6m`, `braces_adjustment`], `channel` [`email`, `sms`], `scheduled_for`, `sent_at`, `status`, timestamps) + PostgreSQL RLS policies
+- [x] Backend: Tenant-safe queued job (`SendPatientReminderJob`) that re-establishes `TenantContext::runInTransaction($clinic, ...)` inside the worker, sends via Mailpit (and pluggable SMS adapter), and logs to `audit_logs`
+- [x] Backend: Console scheduler (`reminders:dispatch`) and PHPUnit job tests
+- [x] Frontend: Reminders queue & recall tracker in Zone 3 (`Reminders` tab)
 
 ### Vertical Slice 8 — Clinic Settings, Staff Invites & Full Landing Builder
 - [ ] Backend: Staff invitation & role management endpoints (`owner` only: invite, change role, deactivate `clinic_memberships`, prevent removing last active `owner`)

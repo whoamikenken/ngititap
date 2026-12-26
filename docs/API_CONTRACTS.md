@@ -367,3 +367,85 @@ All clinical photos, X-rays, scanned charts, and sealed RA 10173 consent PDFs ar
 - **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **`owner` and `associate_dentist` only** (`receptionist`, `hygienist`, and `patient` receive `403 Forbidden`)
 - **Behavior**: Performs **RA 9484 soft-delete ONLY** (`deleted_at` tombstone) — NEVER hard-deletes the database row and NEVER deletes the underlying S3/MinIO object. Appends `audit_logs` (`patient_file.archived` with `s3_object_preserved: true`).
 - **Response (`200 OK`)**: `{ "message": "Clinical file archived (retained under RA 9484 10-year retention policy; private storage object preserved)." }`
+
+---
+
+## Patient Reminders & Background Jobs (Vertical Slice 7)
+
+All reminder records are protected by PostgreSQL `FORCE ROW LEVEL SECURITY`. Background delivery runs via `App\Jobs\SendPatientReminderJob` (implementing `ShouldQueue` and `ShouldQueueAfterCommit`), which receives scalar `clinicId` and `reminderId` values and re-establishes transaction-local `app.current_clinic_id` via `TenantContext::runInTransaction($clinic, ...)` inside Redis queue workers. Scheduled dispatch runs every 5 minutes via `php artisan reminders:dispatch` (registered in `routes/console.php`). Email reminders send via Laravel Mail (`PatientReminderMail` -> Mailpit in local dev); SMS reminders send via the pluggable `App\Contracts\SmsTransportInterface` (`LogSmsTransport` by default).
+
+### 28. `GET /api/v1/reminders`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` gets `403`)
+- **Query Params**:
+  - `type` (`appointment_24h` | `recall_6m` | `braces_adjustment`, optional)
+  - `status` (`pending` | `queued` | `sent` | `failed` | `cancelled`, optional)
+  - `channel` (`email` | `sms`, optional)
+  - `patient_id` (UUID, optional)
+  - `q` (string, optional — searches patient name, phone, email, or reminder message)
+- **Response (`200 OK`)**:
+```json
+{
+  "data": [
+    {
+      "id": "uuid",
+      "clinic_id": "uuid",
+      "patient_id": "uuid",
+      "appointment_id": "uuid|null",
+      "type": "appointment_24h",
+      "channel": "email",
+      "scheduled_for": "2026-12-28T01:00:00+00:00",
+      "sent_at": null,
+      "status": "pending",
+      "message": "Hi Clarissa, this is a friendly reminder from SmileCare Dental Studio...",
+      "failure_reason": null,
+      "created_at": "2026-12-27T00:00:00+00:00",
+      "updated_at": "2026-12-27T00:00:00+00:00",
+      "patient": {
+        "id": "uuid",
+        "first_name": "Clarissa",
+        "last_name": "Mendoza",
+        "phone": "+639175001122",
+        "email": "clarissa.mendoza@example.test"
+      },
+      "appointment": {
+        "id": "uuid",
+        "scheduled_start": "2026-12-29T01:00:00+00:00",
+        "scheduled_end": "2026-12-29T01:45:00+00:00",
+        "chair_label": "Chair 1",
+        "status": "scheduled"
+      }
+    }
+  ],
+  "meta": {
+    "total": 1,
+    "pending_count": 1,
+    "queued_count": 0,
+    "sent_count": 0,
+    "failed_count": 0,
+    "cancelled_count": 0,
+    "due_pending_count": 0
+  }
+}
+```
+
+### 29. `POST /api/v1/reminders`
+- **Auth**: Staff roles only + Tenant Context
+- **Request Body**:
+  - `patient_id` (UUID, required — must belong to active clinic under PostgreSQL RLS; returns `404` otherwise)
+  - `appointment_id` (UUID, nullable — if provided, must belong to active clinic under RLS and match `patient_id`)
+  - `type` (`appointment_24h` | `recall_6m` | `braces_adjustment`, required)
+  - `channel` (`email` | `sms`, required)
+  - `scheduled_for` (ISO-8601 timestamptz, required)
+  - `message` (string, nullable, max 2000 — falls back to a clinic-branded template when omitted)
+- **Effects**: Inserts a `pending` row into `reminders` and appends `audit_logs` (`reminder.created`).
+- **Response (`201 Created`)**: `{ "message": "Reminder scheduled successfully.", "reminder": ReminderRecord }`
+
+### 30. `POST /api/v1/reminders/{reminderId}/send-now`
+- **Auth**: Staff roles only + Tenant Context (PostgreSQL RLS returns `404` for other clinics' UUIDs)
+- **Behavior**: Accepts `pending` or `failed` reminders (`422` if `sent`, `queued`, or `cancelled`), updates `status = 'queued'`, clears `failure_reason`, appends `audit_logs` (`reminder.queued`), and dispatches `SendPatientReminderJob($clinic->id, $reminder->id, $user->id)` after transaction commit. Upon delivery, the worker updates `status = 'sent'` + `sent_at` (or `status = 'failed'` + `failure_reason`) and appends `audit_logs` (`reminder.sent` or `reminder.failed`).
+- **Response (`202 Accepted`)**: `{ "message": "Reminder queued for immediate delivery.", "reminder": ReminderRecord }`
+
+### 31. `POST /api/v1/reminders/{reminderId}/cancel`
+- **Auth**: Staff roles only + Tenant Context (PostgreSQL RLS returns `404` for other clinics' UUIDs)
+- **Behavior**: Cancels a `pending`, `queued`, or `failed` reminder (`422` if already `sent` or `cancelled`), updates `status = 'cancelled'`, and appends `audit_logs` (`reminder.cancelled`).
+- **Response (`200 OK`)**: `{ "message": "Reminder cancelled.", "reminder": ReminderRecord }`

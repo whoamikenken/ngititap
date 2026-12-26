@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\OdontogramController;
 use App\Http\Controllers\Api\V1\PatientController;
 use App\Http\Controllers\Api\V1\PatientFileController;
 use App\Http\Controllers\Api\V1\PatientRegistrationController;
+use App\Http\Controllers\Api\V1\ReminderController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
@@ -119,6 +120,18 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/invoices/{invoiceId}/void', [BillingController::class, 'void'])
                 ->whereUuid('invoiceId')
                 ->name('api.v1.invoices.void');
+
+            // Patient Reminders & Background Delivery Queue (Redis Queues + Mail/SMS adapters)
+            Route::get('/reminders', [ReminderController::class, 'index'])
+                ->name('api.v1.reminders.index');
+            Route::post('/reminders', [ReminderController::class, 'store'])
+                ->name('api.v1.reminders.store');
+            Route::post('/reminders/{reminderId}/send-now', [ReminderController::class, 'sendNow'])
+                ->whereUuid('reminderId')
+                ->name('api.v1.reminders.send-now');
+            Route::post('/reminders/{reminderId}/cancel', [ReminderController::class, 'cancel'])
+                ->whereUuid('reminderId')
+                ->name('api.v1.reminders.cancel');
         });
     });
 });

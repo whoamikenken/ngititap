@@ -482,3 +482,65 @@ export interface PatientFileSignedUrlResponse {
   expires_at: string
   ttl_seconds: number
 }
+
+export type ReminderType = 'appointment_24h' | 'recall_6m' | 'braces_adjustment'
+
+export type ReminderChannel = 'email' | 'sms'
+
+export type ReminderStatus = 'pending' | 'queued' | 'sent' | 'failed' | 'cancelled'
+
+export interface ReminderPatientSummary {
+  id: string
+  first_name: string
+  last_name: string
+  phone: string
+  email: string | null
+}
+
+export interface ReminderAppointmentSummary {
+  id: string
+  scheduled_start: string | null
+  scheduled_end: string | null
+  chair_label: string | null
+  status: AppointmentStatus
+}
+
+export interface ReminderRecord {
+  id: string
+  clinic_id: string
+  patient_id: string
+  appointment_id: string | null
+  type: ReminderType
+  channel: ReminderChannel
+  scheduled_for: string
+  sent_at: string | null
+  status: ReminderStatus
+  message: string | null
+  failure_reason: string | null
+  created_at: string | null
+  updated_at: string | null
+  patient: ReminderPatientSummary | null
+  appointment: ReminderAppointmentSummary | null
+}
+
+export interface ReminderListResponse {
+  data: ReminderRecord[]
+  meta: {
+    total: number
+    pending_count: number
+    queued_count: number
+    sent_count: number
+    failed_count: number
+    cancelled_count: number
+    due_pending_count: number
+  }
+}
+
+export interface CreateReminderPayload {
+  patient_id: string
+  appointment_id?: string | null
+  type: ReminderType
+  channel: ReminderChannel
+  scheduled_for: string
+  message?: string | null
+}

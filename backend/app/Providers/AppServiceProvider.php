@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Contracts\SmsTransportInterface;
+use App\Services\Sms\LogSmsTransport;
 use App\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -15,6 +17,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(TenantContext::class, fn (): TenantContext => new TenantContext);
+        $this->app->singleton(SmsTransportInterface::class, LogSmsTransport::class);
     }
 
     public function boot(): void

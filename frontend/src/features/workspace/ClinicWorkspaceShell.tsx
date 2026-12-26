@@ -24,6 +24,7 @@ import { BillingLedgerView } from '../billing/BillingLedgerView'
 import { OdontogramChartView } from '../odontogram/OdontogramChartView'
 import { PatientDirectoryView } from '../patients/PatientDirectoryView'
 import { PatientPortalView } from '../patients/PatientPortalView'
+import { RemindersQueueView } from '../reminders/RemindersQueueView'
 import { ScheduleQueueView } from '../schedule/ScheduleQueueView'
 
 type WorkspaceTab =
@@ -347,6 +348,12 @@ export function ClinicWorkspaceShell() {
             />
           ) : activeTab === 'billing' && token && activeClinicId && activeMembership ? (
             <BillingLedgerView
+              token={token}
+              clinicSlug={activeClinicSlug}
+              clinicName={activeMembership.clinic_name}
+            />
+          ) : activeTab === 'reminders' && token && activeClinicId && activeMembership ? (
+            <RemindersQueueView
               token={token}
               clinicSlug={activeClinicSlug}
               clinicName={activeMembership.clinic_name}
