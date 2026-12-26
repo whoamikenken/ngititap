@@ -18,7 +18,7 @@ return [
 
     'allowed_headers' => ['*'],
 
-    'exposed_headers' => ['X-Clinic-Slug'],
+    'exposed_headers' => ['X-Clinic-Slug', 'X-Idempotency-Replayed'],
 
     'max_age' => 0,
 

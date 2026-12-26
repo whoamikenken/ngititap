@@ -6,12 +6,21 @@ import type {
   PatientRecord,
 } from '../types/api'
 
+export type OutboxHttpMethod = 'POST' | 'PATCH' | 'PUT' | 'DELETE'
+
 export interface OutboxMutation {
   id?: number
   type: string
+  idempotencyKey?: string
+  method?: OutboxHttpMethod
+  path?: string
+  body?: Record<string, unknown>
   payload: Record<string, unknown>
   createdAt: string
   status: 'pending' | 'syncing' | 'failed'
+  attempts?: number
+  nextRetryAt?: string | null
+  lastError?: string | null
 }
 
 export interface OfflineMetaRecord {
@@ -25,6 +34,8 @@ export interface CachedPatientRow {
   lastName: string
   phone: string
   updatedAt: string
+  pendingSync?: boolean
+  outboxId?: number
   record: PatientRecord
 }
 
@@ -34,6 +45,8 @@ export interface CachedAppointmentRow {
   status: string
   visitType: string
   updatedAt: string
+  pendingSync?: boolean
+  outboxId?: number
   record: AppointmentRecord
 }
 
@@ -78,6 +91,13 @@ export class NgitiTapClinicDb extends Dexie {
     })
     this.version(4).stores({
       outbox: '++id, type, status, createdAt',
+      clinicMeta: '&key, updatedAt',
+      patientsCache: '&id, lastName, phone, updatedAt',
+      appointmentsCache: '&id, scheduledStart, status, visitType, updatedAt',
+      odontogramCache: '&id, patientId, [patientId+toothFdi], recordedAt',
+    })
+    this.version(5).stores({
+      outbox: '++id, type, status, idempotencyKey, nextRetryAt, createdAt',
       clinicMeta: '&key, updatedAt',
       patientsCache: '&id, lastName, phone, updatedAt',
       appointmentsCache: '&id, scheduledStart, status, visitType, updatedAt',

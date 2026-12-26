@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import {
+  AlertTriangle,
   Bell,
   Building2,
   CalendarDays,
   ClipboardList,
+  CloudUpload,
   Database,
   LogOut,
   Receipt,
+  RefreshCw,
   Settings,
   Smile,
   Users,
@@ -18,6 +21,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { fetchClinicLanding } from '../../lib/api'
 import { useAuth } from '../../lib/auth-context'
 import { getClinicDb } from '../../lib/dexie'
+import { useOutboxSync } from '../../lib/sync'
 import { resolveClinicSlug, withTenantPath } from '../../lib/tenant'
 import { BillingLedgerView } from '../billing/BillingLedgerView'
 import { ClinicalWorkspaceView } from '../clinical/ClinicalWorkspaceView'
@@ -114,6 +118,13 @@ export function ClinicWorkspaceShell() {
 
   const activeClinicId = activeMembership?.clinic_id ?? null
   const activeClinicSlug = activeMembership?.clinic_slug ?? clinicSlug
+  const isPatientRole = activeMembership?.role === 'patient'
+
+  const outboxSync = useOutboxSync(
+    !isPatientRole ? activeClinicId : null,
+    !isPatientRole ? activeClinicSlug : null,
+    !isPatientRole ? token : null,
+  )
 
   // Initialize strictly tenant-isolated Dexie IndexedDB (`ngititap_${clinicId}`)
   useEffect(() => {
@@ -158,7 +169,6 @@ export function ClinicWorkspaceShell() {
   }
 
   const currentModule = MODULES.find((m) => m.id === activeTab) ?? MODULES[0]
-  const isPatientRole = activeMembership?.role === 'patient'
   const resolvedClinicName =
     landingData?.clinic.name ?? activeMembership?.clinic_name ?? activeClinicSlug
 
@@ -185,7 +195,7 @@ export function ClinicWorkspaceShell() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Online / Offline Connectivity Badge */}
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
@@ -201,6 +211,60 @@ export function ClinicWorkspaceShell() {
               )}
               {isOnline ? 'Online' : 'Offline Mode'}
             </span>
+
+            {/* Tenant-Isolated Offline Outbox Status Badge + Manual Sync Now */}
+            {!isPatientRole && (
+              <div className="inline-flex items-center gap-1.5">
+                <span
+                  aria-live="polite"
+                  title={
+                    outboxSync.failedCount > 0 && outboxSync.lastError
+                      ? outboxSync.lastError
+                      : outboxSync.lastSyncedAt
+                        ? `Last synced ${new Date(outboxSync.lastSyncedAt).toLocaleTimeString()}`
+                        : 'Local tenant Dexie outbox queue'
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                    outboxSync.failedCount > 0
+                      ? 'bg-red-50 text-red-700 ring-1 ring-red-200'
+                      : outboxSync.pendingCount > 0
+                        ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-300'
+                        : 'bg-slate-100 text-slate-600 ring-1 ring-slate-200'
+                  }`}
+                >
+                  {outboxSync.failedCount > 0 ? (
+                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <CloudUpload className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {outboxSync.failedCount > 0
+                    ? `${outboxSync.pendingCount > 0 ? `${outboxSync.pendingCount} pending · ` : ''}${outboxSync.failedCount} failed`
+                    : `${outboxSync.pendingCount} pending`}
+                </span>
+
+                <button
+                  type="button"
+                  disabled={!isOnline || outboxSync.isSyncing}
+                  onClick={() => void outboxSync.syncNow()}
+                  title={
+                    !isOnline
+                      ? 'Reconnect to the internet to sync queued changes'
+                      : 'Flush queued offline outbox mutations now'
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                    outboxSync.totalCount > 0
+                      ? 'bg-amber-500 text-white hover:bg-amber-600'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${outboxSync.isSyncing ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  {outboxSync.isSyncing ? 'Syncing…' : 'Sync Now'}
+                </button>
+              </div>
+            )}
 
             <Link
               to={withTenantPath('/', activeClinicSlug)}
@@ -264,6 +328,15 @@ export function ClinicWorkspaceShell() {
               Tenant IndexedDB Isolation
             </div>
             <p className="font-mono text-[11px] text-slate-500 break-all">{dexieStatus}</p>
+            <p className="text-[11px] text-slate-600">
+              Outbox: <strong>{outboxSync.pendingCount}</strong> pending
+              {outboxSync.failedCount > 0 ? (
+                <span className="text-red-700"> · <strong>{outboxSync.failedCount}</strong> failed</span>
+              ) : null}
+              {outboxSync.lastSyncedAt
+                ? ` · Last synced ${new Date(outboxSync.lastSyncedAt).toLocaleTimeString()}`
+                : ''}
+            </p>
             <p className="text-[11px] text-slate-500">
               API clinical responses bypass Service Worker Cache Storage (`NetworkOnly`).
             </p>

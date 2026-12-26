@@ -8,6 +8,25 @@ Endpoints resolve the active clinic via:
 2. `X-Clinic-Slug` header (recommended for local dev on `localhost`)
 3. Subdomain in `Host` header (e.g., `smilecare.lvh.me`, `smilecare.ngititap.localhost`)
 
+## Idempotency & Offline Sync Headers
+Offline-capable clinical mutation endpoints support safe retry semantics via `App\Http\Middleware\EnsureIdempotency` (`idempotent` middleware alias):
+
+- **Supported Endpoints**:
+  - `POST /api/v1/patients`
+  - `POST /api/v1/patients/{patientId}/odontogram`
+  - `POST /api/v1/appointments`
+  - `PATCH /api/v1/appointments/{appointmentId}/status`
+- **Request Header — `X-Idempotency-Key`** (optional, backwards-compatible when omitted):
+  - Must be 1–128 printable ASCII characters with no whitespace (client-generated UUID v4 recommended).
+  - Strictly scoped per **clinic + authenticated user + HTTP method + path** under tenant-prefixed cache keys (`clinic:{clinic_id}:idempotency:{sha256}`), guaranteeing zero cross-tenant collision or leakage.
+  - Successful (`2xx`) responses are cached for **24 hours** along with a canonicalized SHA-256 hash of the request payload.
+- **Response Header — `X-Idempotency-Replayed`** (exposed via CORS `exposed_headers`):
+  - Omitted on first execution.
+  - Set to `true` when an identical retry replays the cached status code and JSON body without re-executing the database mutation or duplicating `audit_logs`.
+- **Error Responses**:
+  - `400 Bad Request`: `X-Idempotency-Key` is empty, exceeds 128 characters, or contains whitespace / non-ASCII characters.
+  - `409 Conflict`: The same `X-Idempotency-Key` was previously used with a different request payload, or an identical in-flight request is still executing.
+
 ---
 
 ## Endpoints

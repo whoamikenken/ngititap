@@ -11,7 +11,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ApiRequestError,
   archivePatient,
@@ -21,7 +21,12 @@ import {
   updatePatient,
 } from '../../lib/api'
 import { getClinicDb } from '../../lib/dexie'
-import type { ClinicRole, PatientRecord } from '../../types/api'
+import {
+  enqueueWalkInPatient,
+  isOfflineNetworkError,
+  subscribeOutboxChanges,
+} from '../../lib/sync'
+import type { ClinicRole, CreateWalkInPatientPayload, PatientRecord } from '../../types/api'
 import { canAccessClinicalSoapNotes } from '../clinical/clinicalRbac'
 import { SoapNotesPanel } from '../clinical/SoapNotesPanel'
 import { TreatmentPlansPanel } from '../clinical/TreatmentPlansPanel'
@@ -55,6 +60,8 @@ export function PatientDirectoryView({
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [actionNotice, setActionNotice] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [cachedPatients, setCachedPatients] = useState<PatientRecord[]>([])
+  const [pendingWalkIns, setPendingWalkIns] = useState<PatientRecord[]>([])
 
   // Walk-in create form state
   const [firstName, setFirstName] = useState('')
@@ -81,6 +88,59 @@ export function PatientDirectoryView({
     queryFn: () => fetchPatients(token, clinicSlug, { q: search, archived: archiveFilter }),
   })
 
+  const loadDexiePatients = useCallback(async () => {
+    try {
+      const db = getClinicDb(clinicId)
+      const rows = await db.patientsCache.toArray()
+      const synced: PatientRecord[] = []
+      const pending: PatientRecord[] = []
+      for (const row of rows) {
+        if (row.pendingSync) {
+          pending.push({ ...row.record, pending_sync: true })
+        } else {
+          synced.push(row.record)
+        }
+      }
+      setCachedPatients(synced)
+      setPendingWalkIns(pending)
+    } catch {
+      // Ignore IndexedDB errors
+    }
+  }, [clinicId])
+
+  useEffect(() => {
+    let cancelled = false
+    const readCache = () => {
+      const db = getClinicDb(clinicId)
+      db.patientsCache
+        .toArray()
+        .then((rows) => {
+          if (cancelled) return
+          const synced: PatientRecord[] = []
+          const pending: PatientRecord[] = []
+          for (const row of rows) {
+            if (row.pendingSync) {
+              pending.push({ ...row.record, pending_sync: true })
+            } else {
+              synced.push(row.record)
+            }
+          }
+          setCachedPatients(synced)
+          setPendingWalkIns(pending)
+        })
+        .catch(() => {
+          // Ignore IndexedDB errors
+        })
+    }
+
+    readCache()
+    const unsubscribe = subscribeOutboxChanges(clinicId, readCache)
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [clinicId])
+
   // Mirror active patient list into tenant-scoped Dexie cache (`ngititap_${clinicId}`)
   useEffect(() => {
     if (!data?.data || archiveFilter !== 'exclude') return
@@ -90,20 +150,40 @@ export function PatientDirectoryView({
       lastName: record.last_name,
       phone: record.phone,
       updatedAt: record.updated_at ?? new Date().toISOString(),
+      pendingSync: false,
       record,
     }))
-    db.patientsCache.bulkPut(rows).catch(() => {
-      // Ignore IndexedDB quota/privacy errors
-    })
-  }, [clinicId, data, archiveFilter])
+    db.patientsCache
+      .bulkPut(rows)
+      .then(() => loadDexiePatients())
+      .catch(() => {
+        // Ignore IndexedDB quota/privacy errors
+      })
+  }, [clinicId, data, archiveFilter, loadDexiePatients])
 
-  const patients = data?.data ?? []
+  const usingOfflineCache = isError && (cachedPatients.length > 0 || pendingWalkIns.length > 0)
+  const patients = useMemo(() => {
+    const base = data?.data ?? (usingOfflineCache ? cachedPatients : [])
+    if (archiveFilter === 'only') return base
+    const query = search.trim().toLowerCase()
+    const visiblePending = query
+      ? pendingWalkIns.filter(
+          (p) =>
+            p.first_name.toLowerCase().includes(query) ||
+            p.last_name.toLowerCase().includes(query) ||
+            p.phone.toLowerCase().includes(query) ||
+            (p.email ?? '').toLowerCase().includes(query),
+        )
+      : pendingWalkIns
+    return [...visiblePending, ...base]
+  }, [archiveFilter, cachedPatients, data?.data, pendingWalkIns, search, usingOfflineCache])
+
   const selectedPatient: PatientRecord | null =
     patients.find((p) => p.id === selectedId) ?? patients[0] ?? null
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      createWalkInPatient(token, clinicSlug, {
+    mutationFn: async () => {
+      const payload: CreateWalkInPatientPayload = {
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         birthdate,
@@ -116,10 +196,28 @@ export function PatientDirectoryView({
           .map((s) => s.trim())
           .filter(Boolean),
         medical_history_json: medicalNotes.trim() ? { notes: medicalNotes.trim() } : {},
-      }),
-    onSuccess: (res) => {
+      }
+
+      const idempotencyKey = crypto.randomUUID()
+
+      if (!navigator.onLine) {
+        const queued = await enqueueWalkInPatient(clinicId, payload, idempotencyKey)
+        return { queuedOffline: true as const, localPatientId: queued.localPatientId, payload }
+      }
+
+      try {
+        const res = await createWalkInPatient(token, clinicSlug, payload, idempotencyKey)
+        return { queuedOffline: false as const, res }
+      } catch (err) {
+        if (isOfflineNetworkError(err)) {
+          const queued = await enqueueWalkInPatient(clinicId, payload, idempotencyKey)
+          return { queuedOffline: true as const, localPatientId: queued.localPatientId, payload }
+        }
+        throw err
+      }
+    },
+    onSuccess: (result) => {
       setActionError(null)
-      setActionNotice(`Created walk-in chart for ${res.patient.first_name} ${res.patient.last_name}.`)
       setShowCreateForm(false)
       setFirstName('')
       setLastName('')
@@ -129,7 +227,20 @@ export function PatientDirectoryView({
       setGuardianName('')
       setAllergiesCsv('')
       setMedicalNotes('')
-      setSelectedId(res.patient.id)
+
+      if (result.queuedOffline) {
+        setActionNotice(
+          `Offline mode: queued walk-in chart for ${result.payload.first_name} ${result.payload.last_name} in local Dexie outbox. It will sync automatically when online.`,
+        )
+        setSelectedId(result.localPatientId)
+        void loadDexiePatients()
+        return
+      }
+
+      setActionNotice(
+        `Created walk-in chart for ${result.res.patient.first_name} ${result.res.patient.last_name}.`,
+      )
+      setSelectedId(result.res.patient.id)
       queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'patients'] })
     },
     onError: (err) => {
@@ -378,7 +489,7 @@ export function PatientDirectoryView({
       {/* Split Directory + Clinical Chart Detail */}
       {isLoading ? (
         <p className="text-sm text-slate-500">Loading patient directory…</p>
-      ) : isError ? (
+      ) : isError && !usingOfflineCache ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           {error instanceof Error ? error.message : 'Unable to load patients.'}
         </div>
@@ -411,6 +522,11 @@ export function PatientDirectoryView({
                         {patient.last_name}, {patient.first_name}
                       </span>
                       <div className="flex items-center gap-1.5">
+                        {patient.pending_sync && (
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                            Pending Sync
+                          </span>
+                        )}
                         {patient.deleted_at && (
                           <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-700">
                             Archived

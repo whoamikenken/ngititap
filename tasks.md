@@ -90,9 +90,9 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 - [x] Clinic Provisioning: Add clinic onboarding API endpoint / Artisan command with strict DNS-safe unique slug validation (max 63 chars, rejecting reserved slugs `www`, `api`, `app`, `admin`, `ngititap`, `mail`, `dev`, `staging`) that provisions `clinics`, default `clinic_landing_configs`, and owner `clinic_memberships` in one transaction so `https://{slug}.ngititap.live` activates automatically via wildcard DNS
 
 ### Offline Outbox Sync Engine
-- [ ] Implement Dexie `outbox` background sync worker in `frontend/src/lib/sync.ts` with idempotency keys (`X-Idempotency-Key`), exponential backoff, and online-event auto-flush
-- [ ] Add backend idempotency middleware for offline-capable clinical mutation endpoints (`POST /api/v1/patients`, odontogram entries, appointment status updates)
-- [ ] Show pending outbox count badge and manual "Sync Now" button in Zone 3 header
+- [x] Implement Dexie `outbox` background sync worker in `frontend/src/lib/sync.ts` with idempotency keys (`X-Idempotency-Key`), exponential backoff, and online-event auto-flush
+- [x] Add backend idempotency middleware for offline-capable clinical mutation endpoints (`POST /api/v1/patients`, odontogram entries, appointment status updates)
+- [x] Show pending outbox count badge and manual "Sync Now" button in Zone 3 header
 
 ### Automated Frontend & E2E Tests
 - [x] Add Vitest + Testing Library in `frontend/` with unit tests for:

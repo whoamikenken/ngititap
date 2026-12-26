@@ -15,7 +15,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ApiRequestError,
   createAppointment,
@@ -25,11 +25,19 @@ import {
   transitionAppointmentStatus,
 } from '../../lib/api'
 import { getClinicDb } from '../../lib/dexie'
+import {
+  enqueueAppointmentCreate,
+  enqueueAppointmentStatusTransition,
+  isOfflineNetworkError,
+  subscribeOutboxChanges,
+} from '../../lib/sync'
 import type {
   AppointmentRecord,
   AppointmentStatus,
   AppointmentVisitType,
+  CreateAppointmentPayload,
   ScheduleProviderSummary,
+  TransitionAppointmentStatusPayload,
 } from '../../types/api'
 import { AllergyAlertBanner } from '../patients/AllergyAlertBanner'
 
@@ -150,67 +158,104 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
     queryFn: () => fetchPatients(token, clinicSlug, { archived: 'exclude' }),
   })
 
+  const loadCachedAppointments = useCallback(async () => {
+    try {
+      const db = getClinicDb(clinicId)
+      const rows = await db.appointmentsCache.orderBy('scheduledStart').toArray()
+      const filtered = rows
+        .map((r) => (r.pendingSync ? { ...r.record, pending_sync: true } : r.record))
+        .filter((a) => {
+          if (selectedDate && !a.scheduled_start.startsWith(selectedDate)) return false
+          if (dentistFilter && a.dentist_user_id !== dentistFilter) return false
+          if (statusFilter && a.status !== statusFilter) return false
+          if (visitTypeFilter && a.visit_type !== visitTypeFilter) return false
+          return true
+        })
+      setCachedRows(filtered)
+    } catch {
+      setCachedRows([])
+    }
+  }, [clinicId, selectedDate, dentistFilter, statusFilter, visitTypeFilter])
+
   // Mirror fetched appointments into tenant-scoped Dexie cache (`ngititap_${clinicId}`)
   useEffect(() => {
     if (!appointmentsQuery.data?.data) return
     const db = getClinicDb(clinicId)
-    const rows = appointmentsQuery.data.data.map((record) => ({
-      id: record.id,
-      scheduledStart: record.scheduled_start,
-      status: record.status,
-      visitType: record.visit_type,
-      updatedAt: record.updated_at ?? new Date().toISOString(),
-      record,
-    }))
-    db.appointmentsCache.bulkPut(rows).catch(() => {
-      // Ignore IndexedDB quota/privacy mode errors
-    })
-  }, [clinicId, appointmentsQuery.data])
+    void (async () => {
+      try {
+        const existingPending = new Set(
+          (await db.appointmentsCache.toArray())
+            .filter((r) => r.pendingSync)
+            .map((r) => r.id),
+        )
+        const rows = appointmentsQuery.data.data
+          .filter((record) => !existingPending.has(record.id))
+          .map((record) => ({
+            id: record.id,
+            scheduledStart: record.scheduled_start,
+            status: record.status,
+            visitType: record.visit_type,
+            updatedAt: record.updated_at ?? new Date().toISOString(),
+            pendingSync: false,
+            record,
+          }))
+        if (rows.length > 0) {
+          await db.appointmentsCache.bulkPut(rows)
+        }
+        await loadCachedAppointments()
+      } catch {
+        // Ignore IndexedDB quota/privacy mode errors
+      }
+    })()
+  }, [clinicId, appointmentsQuery.data, loadCachedAppointments])
 
-  // Load cached rows from Dexie if network query fails (offline resilience)
+  // Load cached rows from Dexie & refresh when outbox changes
   useEffect(() => {
-    if (!appointmentsQuery.isError) {
-      return
-    }
     let cancelled = false
-    const db = getClinicDb(clinicId)
-    db.appointmentsCache
-      .orderBy('scheduledStart')
-      .toArray()
-      .then((rows) => {
-        if (cancelled) return
-        const filtered = rows
-          .map((r) => r.record)
-          .filter((a) => {
-            if (selectedDate && !a.scheduled_start.startsWith(selectedDate)) return false
-            if (dentistFilter && a.dentist_user_id !== dentistFilter) return false
-            if (statusFilter && a.status !== statusFilter) return false
-            if (visitTypeFilter && a.visit_type !== visitTypeFilter) return false
-            return true
-          })
-        setCachedRows(filtered)
-      })
-      .catch(() => {
-        if (!cancelled) setCachedRows([])
-      })
+    const readCache = () => {
+      const db = getClinicDb(clinicId)
+      db.appointmentsCache
+        .orderBy('scheduledStart')
+        .toArray()
+        .then((rows) => {
+          if (cancelled) return
+          const filtered = rows
+            .map((r) => (r.pendingSync ? { ...r.record, pending_sync: true } : r.record))
+            .filter((a) => {
+              if (selectedDate && !a.scheduled_start.startsWith(selectedDate)) return false
+              if (dentistFilter && a.dentist_user_id !== dentistFilter) return false
+              if (statusFilter && a.status !== statusFilter) return false
+              if (visitTypeFilter && a.visit_type !== visitTypeFilter) return false
+              return true
+            })
+          setCachedRows(filtered)
+        })
+        .catch(() => {
+          if (!cancelled) setCachedRows([])
+        })
+    }
 
+    readCache()
+    const unsubscribe = subscribeOutboxChanges(clinicId, readCache)
     return () => {
       cancelled = true
+      unsubscribe()
     }
-  }, [
-    appointmentsQuery.isError,
-    clinicId,
-    selectedDate,
-    dentistFilter,
-    statusFilter,
-    visitTypeFilter,
-  ])
+  }, [clinicId, selectedDate, dentistFilter, statusFilter, visitTypeFilter])
 
   const usingOfflineCache = appointmentsQuery.isError && cachedRows.length > 0
-  const appointments: AppointmentRecord[] = useMemo(
-    () => (appointmentsQuery.data?.data ?? (usingOfflineCache ? cachedRows : [])),
-    [appointmentsQuery.data, usingOfflineCache, cachedRows],
-  )
+  const appointments: AppointmentRecord[] = useMemo(() => {
+    if (!appointmentsQuery.data?.data) {
+      return usingOfflineCache ? cachedRows : []
+    }
+    const pendingById = new Map(
+      cachedRows.filter((r) => r.pending_sync).map((r) => [r.id, r]),
+    )
+    const serverMerged = appointmentsQuery.data.data.map((appt) => pendingById.get(appt.id) ?? appt)
+    const serverIds = new Set(appointmentsQuery.data.data.map((a) => a.id))
+    const localOnly = cachedRows.filter((r) => r.pending_sync && !serverIds.has(r.id))
+    return [...localOnly, ...serverMerged]
+  }, [appointmentsQuery.data, usingOfflineCache, cachedRows])
 
   const providers: ScheduleProviderSummary[] = appointmentsQuery.data?.meta.providers ?? []
   const patients = patientsQuery.data?.data ?? []
@@ -240,50 +285,99 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
   }, [appointments])
 
   const createMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!patientId) {
         throw new Error('Please select a patient first.')
       }
 
-      if (activeForm === 'walk_in') {
-        const nowIso = new Date().toISOString()
-        const isToday = selectedDate === toUtcDateInputValue(new Date())
-        const startIso = isToday ? nowIso : `${selectedDate}T${startTime}:00.000Z`
-        const endIso = isToday
-          ? new Date(Date.now() + 30 * 60_000).toISOString()
-          : `${selectedDate}T${endTime}:00.000Z`
+      const payload: CreateAppointmentPayload =
+        activeForm === 'walk_in'
+          ? (() => {
+              const nowIso = new Date().toISOString()
+              const isToday = selectedDate === toUtcDateInputValue(new Date())
+              const startIso = isToday ? nowIso : `${selectedDate}T${startTime}:00.000Z`
+              const endIso = isToday
+                ? new Date(Date.now() + 30 * 60_000).toISOString()
+                : `${selectedDate}T${endTime}:00.000Z`
 
-        return createAppointment(token, clinicSlug, {
-          patient_id: patientId,
-          dentist_user_id: dentistId || null,
-          chair_label: chairLabel.trim() || null,
-          scheduled_start: startIso,
-          scheduled_end: endIso,
-          visit_type: 'walk_in',
-          status: 'checked_in',
-          notes: notes.trim() || null,
-        })
+              return {
+                patient_id: patientId,
+                dentist_user_id: dentistId || null,
+                chair_label: chairLabel.trim() || null,
+                scheduled_start: startIso,
+                scheduled_end: endIso,
+                visit_type: 'walk_in' as const,
+                status: 'checked_in' as const,
+                notes: notes.trim() || null,
+              }
+            })()
+          : {
+              patient_id: patientId,
+              dentist_user_id: dentistId || null,
+              chair_label: chairLabel.trim() || null,
+              scheduled_start: new Date(`${selectedDate}T${startTime}:00`).toISOString(),
+              scheduled_end: new Date(`${selectedDate}T${endTime}:00`).toISOString(),
+              visit_type: 'appointment' as const,
+              status: 'scheduled' as const,
+              notes: notes.trim() || null,
+            }
+
+      const idempotencyKey = crypto.randomUUID()
+      const selectedPatientRecord = patients.find((p) => p.id === patientId)
+      const optimisticPatient = selectedPatientRecord
+        ? {
+            id: selectedPatientRecord.id,
+            first_name: selectedPatientRecord.first_name,
+            last_name: selectedPatientRecord.last_name,
+            phone: selectedPatientRecord.phone,
+            life_threatening_allergies: selectedPatientRecord.life_threatening_allergies,
+          }
+        : null
+      const selectedProvider = providers.find((p) => p.id === dentistId)
+      const optimisticDentist = selectedProvider
+        ? { id: selectedProvider.id, name: selectedProvider.name }
+        : null
+
+      if (!navigator.onLine) {
+        await enqueueAppointmentCreate(
+          clinicId,
+          payload,
+          optimisticPatient,
+          optimisticDentist,
+          idempotencyKey,
+        )
+        return { queuedOffline: true as const }
       }
 
-      const startIso = new Date(`${selectedDate}T${startTime}:00`).toISOString()
-      const endIso = new Date(`${selectedDate}T${endTime}:00`).toISOString()
-
-      return createAppointment(token, clinicSlug, {
-        patient_id: patientId,
-        dentist_user_id: dentistId || null,
-        chair_label: chairLabel.trim() || null,
-        scheduled_start: startIso,
-        scheduled_end: endIso,
-        visit_type: 'appointment',
-        status: 'scheduled',
-        notes: notes.trim() || null,
-      })
+      try {
+        const res = await createAppointment(token, clinicSlug, payload, idempotencyKey)
+        return { queuedOffline: false as const, res }
+      } catch (err) {
+        if (isOfflineNetworkError(err)) {
+          await enqueueAppointmentCreate(
+            clinicId,
+            payload,
+            optimisticPatient,
+            optimisticDentist,
+            idempotencyKey,
+          )
+          return { queuedOffline: true as const }
+        }
+        throw err
+      }
     },
-    onSuccess: (res) => {
+    onSuccess: (result) => {
       setActionError(null)
-      setActionNotice(res.message)
       setActiveForm('none')
       setNotes('')
+      if (result.queuedOffline) {
+        setActionNotice(
+          'Offline mode: visit queued in local Dexie outbox. It will sync automatically when online.',
+        )
+        void loadCachedAppointments()
+        return
+      }
+      setActionNotice(result.res.message)
       queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'appointments'] })
     },
     onError: (err) => {
@@ -293,18 +387,49 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
   })
 
   const transitionMutation = useMutation({
-    mutationFn: (vars: {
+    mutationFn: async (vars: {
       id: string
       status: AppointmentStatus
       chairLabel?: string | null
-    }) =>
-      transitionAppointmentStatus(token, clinicSlug, vars.id, {
+    }) => {
+      const payload: TransitionAppointmentStatusPayload = {
         status: vars.status,
         ...(vars.chairLabel !== undefined ? { chair_label: vars.chairLabel } : {}),
-      }),
-    onSuccess: (res) => {
+      }
+      const idempotencyKey = crypto.randomUUID()
+
+      if (!navigator.onLine) {
+        await enqueueAppointmentStatusTransition(clinicId, vars.id, payload, idempotencyKey)
+        return { queuedOffline: true as const, status: vars.status }
+      }
+
+      try {
+        const res = await transitionAppointmentStatus(
+          token,
+          clinicSlug,
+          vars.id,
+          payload,
+          idempotencyKey,
+        )
+        return { queuedOffline: false as const, res }
+      } catch (err) {
+        if (isOfflineNetworkError(err)) {
+          await enqueueAppointmentStatusTransition(clinicId, vars.id, payload, idempotencyKey)
+          return { queuedOffline: true as const, status: vars.status }
+        }
+        throw err
+      }
+    },
+    onSuccess: (result) => {
       setActionError(null)
-      setActionNotice(res.message)
+      if (result.queuedOffline) {
+        setActionNotice(
+          `Offline mode: status change (${STATUS_STYLES[result.status].label}) queued in local Dexie outbox.`,
+        )
+        void loadCachedAppointments()
+        return
+      }
+      setActionNotice(result.res.message)
       queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'appointments'] })
     },
     onError: (err) => {
@@ -707,6 +832,11 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                             >
                               {appt.visit_type === 'walk_in' ? 'Walk-In' : 'Scheduled'}
                             </span>
+                            {appt.pending_sync && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                Pending Sync
+                              </span>
+                            )}
                           </div>
 
                           <p className="text-sm font-bold text-slate-900">{patientName}</p>

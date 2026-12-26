@@ -150,6 +150,8 @@ export interface PatientRecord {
   updated_at: string | null
   deleted_at: string | null
   consents: PatientConsentSummary[]
+  /** Client-only flag for walk-in records queued offline in Dexie outbox */
+  pending_sync?: boolean
 }
 
 export interface PatientListResponse {
@@ -231,6 +233,8 @@ export interface AppointmentRecord {
   deleted_at: string | null
   patient: AppointmentPatientSummary | null
   dentist: AppointmentDentistSummary | null
+  /** Client-only flag for appointments or status transitions queued offline in Dexie outbox */
+  pending_sync?: boolean
 }
 
 export interface AppointmentListResponse {

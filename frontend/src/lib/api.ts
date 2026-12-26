@@ -73,14 +73,15 @@ export class ApiRequestError extends Error {
   }
 }
 
-interface RequestOptions {
+export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   body?: unknown
   token?: string | null
   clinicSlug?: string | null
+  idempotencyKey?: string
 }
 
-async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
   }
@@ -93,6 +94,9 @@ async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<
   }
   if (options.clinicSlug) {
     headers['X-Clinic-Slug'] = options.clinicSlug
+  }
+  if (options.idempotencyKey) {
+    headers['X-Idempotency-Key'] = options.idempotencyKey
   }
 
   const response = await fetch(`${API_BASE}${path}`, {
@@ -115,6 +119,8 @@ async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<
 
   return data
 }
+
+const apiFetch = apiRequest
 
 async function apiFetchFormData<T>(
   path: string,
@@ -284,12 +290,14 @@ export function createWalkInPatient(
   token: string,
   clinicSlug: string,
   payload: CreateWalkInPatientPayload,
+  idempotencyKey?: string,
 ): Promise<{ message: string; patient: PatientRecord }> {
   return apiFetch<{ message: string; patient: PatientRecord }>('/api/v1/patients', {
     method: 'POST',
     body: payload,
     token,
     clinicSlug,
+    idempotencyKey,
   })
 }
 
@@ -376,12 +384,14 @@ export function createAppointment(
   token: string,
   clinicSlug: string,
   payload: CreateAppointmentPayload,
+  idempotencyKey?: string,
 ): Promise<{ message: string; appointment: AppointmentRecord }> {
   return apiFetch<{ message: string; appointment: AppointmentRecord }>('/api/v1/appointments', {
     method: 'POST',
     body: payload,
     token,
     clinicSlug,
+    idempotencyKey,
   })
 }
 
@@ -407,6 +417,7 @@ export function transitionAppointmentStatus(
   clinicSlug: string,
   appointmentId: string,
   payload: TransitionAppointmentStatusPayload,
+  idempotencyKey?: string,
 ): Promise<{ message: string; appointment: AppointmentRecord }> {
   return apiFetch<{ message: string; appointment: AppointmentRecord }>(
     `/api/v1/appointments/${encodeURIComponent(appointmentId)}/status`,
@@ -415,6 +426,7 @@ export function transitionAppointmentStatus(
       body: payload,
       token,
       clinicSlug,
+      idempotencyKey,
     },
   )
 }
@@ -455,6 +467,7 @@ export function createOdontogramEntry(
   clinicSlug: string,
   patientId: string,
   payload: CreateOdontogramEntryPayload,
+  idempotencyKey?: string,
 ): Promise<{ message: string; entry: OdontogramEntryRecord }> {
   return apiFetch<{ message: string; entry: OdontogramEntryRecord }>(
     `/api/v1/patients/${encodeURIComponent(patientId)}/odontogram`,
@@ -463,6 +476,7 @@ export function createOdontogramEntry(
       body: payload,
       token,
       clinicSlug,
+      idempotencyKey,
     },
   )
 }

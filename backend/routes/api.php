@@ -66,6 +66,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/patients', [PatientController::class, 'index'])
                 ->name('api.v1.patients.index');
             Route::post('/patients', [PatientController::class, 'store'])
+                ->middleware('idempotent')
                 ->name('api.v1.patients.store');
             Route::get('/patients/{patientId}', [PatientController::class, 'show'])
                 ->whereUuid('patientId')
@@ -84,6 +85,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/appointments', [AppointmentController::class, 'index'])
                 ->name('api.v1.appointments.index');
             Route::post('/appointments', [AppointmentController::class, 'store'])
+                ->middleware('idempotent')
                 ->name('api.v1.appointments.store');
             Route::get('/appointments/{appointmentId}', [AppointmentController::class, 'show'])
                 ->whereUuid('appointmentId')
@@ -93,6 +95,7 @@ Route::prefix('v1')->group(function (): void {
                 ->name('api.v1.appointments.update');
             Route::patch('/appointments/{appointmentId}/status', [AppointmentController::class, 'transitionStatus'])
                 ->whereUuid('appointmentId')
+                ->middleware('idempotent')
                 ->name('api.v1.appointments.status');
             Route::delete('/appointments/{appointmentId}', [AppointmentController::class, 'destroy'])
                 ->whereUuid('appointmentId')
@@ -104,6 +107,7 @@ Route::prefix('v1')->group(function (): void {
                 ->name('api.v1.patients.odontogram.index');
             Route::post('/patients/{patientId}/odontogram', [OdontogramController::class, 'store'])
                 ->whereUuid('patientId')
+                ->middleware('idempotent')
                 ->name('api.v1.patients.odontogram.store');
             Route::delete('/patients/{patientId}/odontogram/{entryId}', [OdontogramController::class, 'destroy'])
                 ->whereUuid(['patientId', 'entryId'])

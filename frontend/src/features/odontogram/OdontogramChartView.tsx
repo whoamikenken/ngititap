@@ -14,6 +14,13 @@ import {
   fetchPatients,
 } from '../../lib/api'
 import { type CachedOdontogramRow, getClinicDb } from '../../lib/dexie'
+import {
+  enqueueOdontogramEntry,
+  flushOutbox,
+  isOfflineNetworkError,
+  removeQueuedOutboxItem,
+  subscribeOutboxChanges,
+} from '../../lib/sync'
 import type {
   ClinicRole,
   CreateOdontogramEntryPayload,
@@ -241,57 +248,33 @@ export function OdontogramChartView({
     })()
   }, [activePatientId, clinicId, odontogramData, refreshDexieEntries])
 
-  // Flush queued offline odontogram mutations from Dexie outbox (`ngititap_${clinicId}`)
+  // Refresh local pending/cached odontogram entries whenever the clinic outbox changes
+  useEffect(() => {
+    return subscribeOutboxChanges(clinicId, () => {
+      void refreshDexieEntries()
+    })
+  }, [clinicId, refreshDexieEntries])
+
+  // Flush queued offline mutations via unified sync engine (`frontend/src/lib/sync.ts`)
   const flushOfflineOutbox = useCallback(async () => {
     if (!navigator.onLine || !canMutate) return
     setIsSyncingOutbox(true)
-    const db = getClinicDb(clinicId)
-
     try {
-      const queued = await db.outbox
-        .where('type')
-        .equals('odontogram.create')
-        .toArray()
-      const pendingItems = queued.filter((item) => item.status === 'pending' || item.status === 'failed')
-      if (pendingItems.length === 0) return
-
-      let syncedCount = 0
-      const touchedPatients = new Set<string>()
-
-      for (const item of pendingItems) {
-        if (item.id === undefined) continue
-        const p = item.payload as {
-          patientId: string
-          localEntryId: string
-          entry: CreateOdontogramEntryPayload
-        }
-
-        await db.outbox.update(item.id, { status: 'syncing' })
-
-        try {
-          await createOdontogramEntry(token, clinicSlug, p.patientId, p.entry)
-          await db.outbox.delete(item.id)
-          if (p.localEntryId) {
-            await db.odontogramCache.delete(p.localEntryId)
-          }
-          touchedPatients.add(p.patientId)
-          syncedCount += 1
-        } catch (err) {
-          await db.outbox.update(item.id, { status: 'failed' })
-          if (err instanceof ApiRequestError && err.status >= 400 && err.status < 500) {
-            setErrorMsg(`Offline sync rejected (${err.status}): ${err.message}`)
-          }
-        }
-      }
-
-      if (syncedCount > 0) {
-        setNotice(`Synced ${syncedCount} queued odontogram finding${syncedCount === 1 ? '' : 's'} to server.`)
+      const result = await flushOutbox({
+        clinicId,
+        clinicSlug,
+        token,
+        queryClient,
+        ignoreBackoff: true,
+        retryFailed: true,
+      })
+      if (result.syncedCount > 0) {
+        setNotice(
+          `Synced ${result.syncedCount} queued offline change${result.syncedCount === 1 ? '' : 's'} to server.`,
+        )
         setErrorMsg(null)
-        for (const pid of touchedPatients) {
-          await queryClient.invalidateQueries({
-            queryKey: ['clinic', clinicSlug, 'odontogram', pid],
-          })
-        }
+      } else if (result.lastError) {
+        setErrorMsg(`Offline sync error: ${result.lastError}`)
       }
       await refreshDexieEntries()
     } finally {
@@ -299,61 +282,20 @@ export function OdontogramChartView({
     }
   }, [canMutate, clinicId, clinicSlug, queryClient, refreshDexieEntries, token])
 
-  useEffect(() => {
-    const onOnline = () => {
-      void flushOfflineOutbox()
-    }
-    window.addEventListener('online', onOnline)
-    return () => window.removeEventListener('online', onOnline)
-  }, [flushOfflineOutbox])
-
-  // Queue an odontogram entry offline in Dexie outbox + optimistic odontogramCache
+  // Queue an odontogram entry offline in Dexie outbox + optimistic odontogramCache via sync.ts
   const queueOfflineEntry = useCallback(
-    async (patientId: string, payload: CreateOdontogramEntryPayload) => {
-      const db = getClinicDb(clinicId)
-      const nowIso = payload.recorded_at ?? new Date().toISOString()
-      const localEntryId = `offline-${crypto.randomUUID()}`
-
-      const outboxId = await db.outbox.add({
-        type: 'odontogram.create',
-        payload: {
-          patientId,
-          localEntryId,
-          entry: { ...payload, recorded_at: nowIso },
-        },
-        createdAt: nowIso,
-        status: 'pending',
-      })
-
-      const optimisticRecord: OdontogramEntryRecord = {
-        id: localEntryId,
-        clinic_id: clinicId,
-        patient_id: patientId,
-        recorded_by_user_id: currentUserId,
-        recorded_by_name: currentUserName,
-        tooth_fdi: payload.tooth_fdi,
-        display_tooth: formatToothLabel(payload.tooth_fdi, notation),
-        notation: getToothNotationLabels(payload.tooth_fdi),
-        surface: payload.surface,
-        condition_code: payload.condition_code,
-        notes: payload.notes ?? null,
-        recorded_at: nowIso,
-        created_at: nowIso,
-        updated_at: nowIso,
-        deleted_at: null,
-        pending_sync: true,
-        outbox_id: typeof outboxId === 'number' ? outboxId : undefined,
-      }
-
-      await db.odontogramCache.put({
-        id: localEntryId,
+    async (
+      patientId: string,
+      payload: CreateOdontogramEntryPayload,
+      idempotencyKey?: string,
+    ) => {
+      await enqueueOdontogramEntry(clinicId, {
         patientId,
-        toothFdi: payload.tooth_fdi,
-        surface: payload.surface,
-        recordedAt: nowIso,
-        pendingSync: true,
-        outboxId: typeof outboxId === 'number' ? outboxId : undefined,
-        record: optimisticRecord,
+        entry: payload,
+        currentUserId,
+        currentUserName,
+        notation,
+        idempotencyKey,
       })
 
       await refreshDexieEntries()
@@ -369,19 +311,26 @@ export function OdontogramChartView({
   const recordMutation = useMutation({
     mutationFn: async (payload: CreateOdontogramEntryPayload) => {
       if (!activePatientId) throw new Error('Select a patient first.')
+      const idempotencyKey = crypto.randomUUID()
 
       if (!navigator.onLine) {
-        await queueOfflineEntry(activePatientId, payload)
+        await queueOfflineEntry(activePatientId, payload, idempotencyKey)
         return { queuedOffline: true as const }
       }
 
       try {
-        const res = await createOdontogramEntry(token, clinicSlug, activePatientId, payload)
+        const res = await createOdontogramEntry(
+          token,
+          clinicSlug,
+          activePatientId,
+          payload,
+          idempotencyKey,
+        )
         return { queuedOffline: false as const, res }
       } catch (err) {
-        // Network failure while offline: fall back cleanly to Dexie outbox
-        if (!(err instanceof ApiRequestError) && !navigator.onLine) {
-          await queueOfflineEntry(activePatientId, payload)
+        // Network failure: fall back cleanly to Dexie outbox reusing the exact same X-Idempotency-Key
+        if (isOfflineNetworkError(err)) {
+          await queueOfflineEntry(activePatientId, payload, idempotencyKey)
           return { queuedOffline: true as const }
         }
         throw err
@@ -410,11 +359,7 @@ export function OdontogramChartView({
     mutationFn: async (entry: OdontogramEntryRecord) => {
       if (!activePatientId) throw new Error('No patient selected.')
       if (entry.pending_sync) {
-        const db = getClinicDb(clinicId)
-        await db.odontogramCache.delete(entry.id)
-        if (entry.outbox_id !== undefined) {
-          await db.outbox.delete(entry.outbox_id)
-        }
+        await removeQueuedOutboxItem(clinicId, entry.outbox_id, entry.id)
         await refreshDexieEntries()
         return { message: 'Removed unsynced offline draft from local outbox.' }
       }
