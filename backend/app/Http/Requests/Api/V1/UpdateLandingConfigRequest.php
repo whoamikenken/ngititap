@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Requests\Api\V1;
+
+use App\Models\ClinicLandingConfig;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+class UpdateLandingConfigRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Strictly validate theme tokens (hex colors and allowlisted fonts only — NO raw CSS/JS).
+     *
+     * @return array<string, mixed>
+     */
+    public function rules(): array
+    {
+        return [
+            'theme_tokens' => ['sometimes', 'array'],
+            'theme_tokens.primary' => ['sometimes', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'theme_tokens.accent' => ['sometimes', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'theme_tokens.font' => ['sometimes', 'string', Rule::in(ClinicLandingConfig::ALLOWED_FONTS)],
+            'hero_title' => ['sometimes', 'string', 'min:3', 'max:200'],
+            'hero_subtitle' => ['sometimes', 'string', 'min:3', 'max:600'],
+            'about_text' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'services_json' => ['sometimes', 'array', 'max:30'],
+            'services_json.*.name' => ['required_with:services_json', 'string', 'max:120'],
+            'services_json.*.description' => ['required_with:services_json', 'string', 'max:400'],
+            'services_json.*.duration_minutes' => ['nullable', 'integer', 'min:5', 'max:480'],
+            'clinic_hours_json' => ['sometimes', 'array', 'max:14'],
+            'clinic_hours_json.*.day' => ['required_with:clinic_hours_json', 'string', 'max:80'],
+            'clinic_hours_json.*.hours' => ['required_with:clinic_hours_json', 'string', 'max:80'],
+            'contact_info_json' => ['sometimes', 'array'],
+            'contact_info_json.phone' => ['nullable', 'string', 'max:30'],
+            'contact_info_json.email' => ['nullable', 'email', 'max:160'],
+            'contact_info_json.address' => ['nullable', 'string', 'max:300'],
+            'show_doctors_section' => ['sometimes', 'boolean'],
+        ];
+    }
+}
