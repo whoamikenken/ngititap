@@ -123,5 +123,5 @@ npm run dev
 
 | Clinic Slug | Clinic Name | Plan Tier | Owner Email | Password |
 | :--- | :--- | :--- | :--- | :--- |
-| `smilecare` | SmileCare Dental Studio | `reverse_trial` | `dr.santos@smilecare.test` | `Password123!` |
-| `brighttooth` | BrightTooth Family & Braces | `solo` | `dr.reyes@brighttooth.test` | `Password123!` |
+| `smilecare` | SmileCare Dental Studio | `reverse_trial` | `admin@smilecare.com` | `password` |
+| `brighttooth` | BrightTooth Family & Braces | `solo` | `admin@brighttooth.com` | `password` |

@@ -39,7 +39,7 @@ class DatabaseSeeder extends Seeder
                 ],
                 ownerAttributes: [
                     'name' => 'Dr. Maria Santos, DMD',
-                    'email' => 'dr.santos@smilecare.test',
+                    'email' => 'admin@smilecare.com',
                     'phone' => '+639171234567',
                 ],
                 landingAttributes: [
@@ -123,7 +123,7 @@ class DatabaseSeeder extends Seeder
                 ],
                 ownerAttributes: [
                     'name' => 'Dr. Paolo Reyes, DMD',
-                    'email' => 'dr.reyes@brighttooth.test',
+                    'email' => 'admin@brighttooth.com',
                     'phone' => '+639189876543',
                 ],
                 landingAttributes: [
@@ -205,7 +205,7 @@ class DatabaseSeeder extends Seeder
             [
                 'name' => $ownerAttributes['name'],
                 'phone' => $ownerAttributes['phone'],
-                'password' => Hash::make('Password123!'),
+                'password' => Hash::make('password'),
                 'email_verified_at' => now(),
             ],
         );

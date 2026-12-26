@@ -45,8 +45,8 @@ class OdontogramTest extends TestCase
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
         $brighttooth = Clinic::query()->where('slug', 'brighttooth')->firstOrFail();
 
-        $smilecareOwner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
-        $brighttoothOwner = User::query()->where('email', 'dr.reyes@brighttooth.test')->firstOrFail();
+        $smilecareOwner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
+        $brighttoothOwner = User::query()->where('email', 'admin@brighttooth.com')->firstOrFail();
 
         $migrator = DB::connection('pgsql_migrations');
         $smilecarePatientId = (string) $migrator->table('patients')
@@ -154,7 +154,7 @@ class OdontogramTest extends TestCase
     public function test_clinical_staff_can_record_read_and_soft_delete_odontogram_entries_with_audit_logs(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $patientId = (string) DB::connection('pgsql_migrations')
             ->table('patients')
             ->where('clinic_id', $smilecare->id)
@@ -250,7 +250,7 @@ class OdontogramTest extends TestCase
     public function test_rbac_strictly_blocks_receptionist_and_patient_on_clinical_mutations(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
 
         // Register a patient account
         $reg = $this->postJson('/api/v1/clinics/smilecare/patients/register', [
@@ -331,7 +331,7 @@ class OdontogramTest extends TestCase
     public function test_fdi_validation_rejects_invalid_tooth_codes_surfaces_and_conditions(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $patientId = (string) DB::connection('pgsql_migrations')
             ->table('patients')
             ->where('clinic_id', $smilecare->id)

@@ -80,11 +80,11 @@ Both clinics are seeded by `DatabaseSeeder`. You can switch tenants either with 
 - **SmileCare Dental Studio (Teal theme, Reverse Trial)**:
   - Landing (Zone 1): `http://localhost:5173/?clinic=smilecare`
   - Locked Patient Signup (Zone 2): `http://localhost:5173/patient/signup?clinic=smilecare`
-  - Staff Login (Zone 2): `http://localhost:5173/login?clinic=smilecare` (`dr.santos@smilecare.test` / `Password123!`)
+  - Staff Login (Zone 2): `http://localhost:5173/login?clinic=smilecare` (`admin@smilecare.com` / `password`)
 - **BrightTooth Family & Braces (Indigo/Amber theme, Solo Plan)**:
   - Landing (Zone 1): `http://localhost:5173/?clinic=brighttooth`
   - Locked Patient Signup (Zone 2): `http://localhost:5173/patient/signup?clinic=brighttooth`
-  - Staff Login (Zone 2): `http://localhost:5173/login?clinic=brighttooth` (`dr.reyes@brighttooth.test` / `Password123!`)
+  - Staff Login (Zone 2): `http://localhost:5173/login?clinic=brighttooth` (`admin@brighttooth.com` / `password`)
 
 ### Wildcard Subdomain Mode (`lvh.me` resolves to `127.0.0.1`)
 - `http://smilecare.lvh.me:5173/`

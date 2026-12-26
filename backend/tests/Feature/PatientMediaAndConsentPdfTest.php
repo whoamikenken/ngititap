@@ -58,8 +58,8 @@ class PatientMediaAndConsentPdfTest extends TestCase
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
         $brighttooth = Clinic::query()->where('slug', 'brighttooth')->firstOrFail();
 
-        $smilecareOwner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
-        $brighttoothOwner = User::query()->where('email', 'dr.reyes@brighttooth.test')->firstOrFail();
+        $smilecareOwner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
+        $brighttoothOwner = User::query()->where('email', 'admin@brighttooth.com')->firstOrFail();
 
         $migrator = DB::connection('pgsql_migrations');
         $smilecarePatientId = (string) $migrator->table('patients')
@@ -185,7 +185,7 @@ class PatientMediaAndConsentPdfTest extends TestCase
         Carbon::setTestNow($frozenNow);
 
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $patientId = (string) DB::connection('pgsql_migrations')
             ->table('patients')
             ->where('clinic_id', $smilecare->id)
@@ -418,7 +418,7 @@ class PatientMediaAndConsentPdfTest extends TestCase
 
         // Verify staff can retrieve the sealed consent PDF with a short-lived signed URL
         $this->app['auth']->forgetGuards();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $ownerToken = $owner->createToken('test')->plainTextToken;
 
         $this->withToken($ownerToken)

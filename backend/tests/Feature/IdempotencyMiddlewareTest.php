@@ -32,7 +32,7 @@ class IdempotencyMiddlewareTest extends TestCase
     public function test_duplicate_walkin_patient_creation_replays_original_response_without_creating_duplicate(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $migrator = DB::connection('pgsql_migrations');
@@ -89,7 +89,7 @@ class IdempotencyMiddlewareTest extends TestCase
     public function test_same_idempotency_key_with_different_payload_returns_409_conflict(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $migrator = DB::connection('pgsql_migrations');
@@ -131,8 +131,8 @@ class IdempotencyMiddlewareTest extends TestCase
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
         $brighttooth = Clinic::query()->where('slug', 'brighttooth')->firstOrFail();
 
-        $smilecareOwner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
-        $brighttoothOwner = User::query()->where('email', 'dr.reyes@brighttooth.test')->firstOrFail();
+        $smilecareOwner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
+        $brighttoothOwner = User::query()->where('email', 'admin@brighttooth.com')->firstOrFail();
 
         // Also grant SmileCare owner a membership in BrightTooth to verify same-user cross-clinic isolation
         DB::connection('pgsql_migrations')->table('clinic_memberships')->insert([
@@ -208,7 +208,7 @@ class IdempotencyMiddlewareTest extends TestCase
     public function test_duplicate_odontogram_entry_with_same_idempotency_key_does_not_duplicate(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $migrator = DB::connection('pgsql_migrations');
@@ -259,7 +259,7 @@ class IdempotencyMiddlewareTest extends TestCase
     public function test_appointment_creation_and_status_transition_idempotency(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $migrator = DB::connection('pgsql_migrations');
@@ -340,7 +340,7 @@ class IdempotencyMiddlewareTest extends TestCase
 
     public function test_missing_idempotency_key_passes_through_and_invalid_key_is_rejected(): void
     {
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         // Backwards compatible: no X-Idempotency-Key header passes through normally

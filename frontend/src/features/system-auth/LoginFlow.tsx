@@ -141,9 +141,9 @@ export function LoginFlow() {
           </form>
 
           <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 space-y-1">
-            <p className="font-semibold text-slate-800">Local Demo Clinic Owners (Password: Password123!)</p>
-            <p>SmileCare: <code>dr.santos@smilecare.test</code></p>
-            <p>BrightTooth: <code>dr.reyes@brighttooth.test</code></p>
+            <p className="font-semibold text-slate-800">Local Demo Clinic Owners (Password: password)</p>
+            <p>SmileCare: <code>admin@smilecare.com</code></p>
+            <p>BrightTooth: <code>admin@brighttooth.com</code></p>
           </div>
 
           <p className="mt-5 text-center text-xs text-slate-600">

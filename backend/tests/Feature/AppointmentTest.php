@@ -52,8 +52,8 @@ class AppointmentTest extends TestCase
             ->where('clinic_id', $brighttooth->id)
             ->value('id');
 
-        $smilecareOwner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
-        $brighttoothOwner = User::query()->where('email', 'dr.reyes@brighttooth.test')->firstOrFail();
+        $smilecareOwner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
+        $brighttoothOwner = User::query()->where('email', 'admin@brighttooth.com')->firstOrFail();
 
         $smilecareApptId = (string) Str::uuid();
         $brighttoothApptId = (string) Str::uuid();
@@ -164,7 +164,7 @@ class AppointmentTest extends TestCase
     public function test_rbac_permits_staff_roles_and_blocks_patient_role(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
 
         // Register a real patient via public endpoint
         $reg = $this->postJson('/api/v1/clinics/smilecare/patients/register', [
@@ -268,7 +268,7 @@ class AppointmentTest extends TestCase
     public function test_walk_in_queue_creation_filters_and_status_transitions_with_audit_logs(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $patientIds = DB::connection('pgsql_migrations')
@@ -392,7 +392,7 @@ class AppointmentTest extends TestCase
     public function test_scheduling_conflict_validation_for_dentist_and_chair(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $patientIds = DB::connection('pgsql_migrations')
@@ -487,7 +487,7 @@ class AppointmentTest extends TestCase
     public function test_soft_delete_retains_ra9484_tombstone_and_frees_slot(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $patientId = (string) DB::connection('pgsql_migrations')
@@ -549,7 +549,7 @@ class AppointmentTest extends TestCase
 
     public function test_cross_tenant_patient_id_is_rejected_on_appointment_creation(): void
     {
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $brighttoothPatientId = (string) DB::connection('pgsql_migrations')

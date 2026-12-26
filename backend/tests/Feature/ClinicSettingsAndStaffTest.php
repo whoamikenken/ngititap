@@ -101,7 +101,7 @@ class ClinicSettingsAndStaffTest extends TestCase
         $this->assertTrue($insertBlocked, 'PostgreSQL RLS WITH CHECK must block cross-tenant clinic_memberships INSERT.');
 
         // HTTP-level isolation: SmileCare owner cannot see or modify BrightTooth staff
-        $smilecareOwner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $smilecareOwner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $smilecareToken = $smilecareOwner->createToken('test')->plainTextToken;
 
         $staffList = $this->withToken($smilecareToken)
@@ -127,7 +127,7 @@ class ClinicSettingsAndStaffTest extends TestCase
 
         // BrightTooth owner targeting SmileCare endpoints receives 403 Forbidden
         $this->app['auth']->forgetGuards();
-        $brighttoothOwner = User::query()->where('email', 'dr.reyes@brighttooth.test')->firstOrFail();
+        $brighttoothOwner = User::query()->where('email', 'admin@brighttooth.com')->firstOrFail();
         $brighttoothToken = $brighttoothOwner->createToken('test')->plainTextToken;
 
         $this->withToken($brighttoothToken)
@@ -165,7 +165,7 @@ class ClinicSettingsAndStaffTest extends TestCase
     public function test_owner_can_view_and_update_clinic_settings_and_invalidate_landing_cache(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $ownerToken = $owner->createToken('test')->plainTextToken;
 
         // Warm public landing cache first
@@ -304,7 +304,7 @@ class ClinicSettingsAndStaffTest extends TestCase
     public function test_owner_can_invite_new_and_existing_staff_and_list_roster(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $ownerToken = $owner->createToken('test')->plainTextToken;
         $migrator = DB::connection('pgsql_migrations');
 
@@ -366,7 +366,7 @@ class ClinicSettingsAndStaffTest extends TestCase
             ->withHeader('X-Clinic-Slug', 'smilecare')
             ->postJson('/api/v1/clinic/staff/invite', [
                 'name' => 'Dr. Paolo Reyes',
-                'email' => 'dr.reyes@brighttooth.test',
+                'email' => 'admin@brighttooth.com',
                 'role' => ClinicMembership::ROLE_HYGIENIST,
             ])
             ->assertCreated()
@@ -376,8 +376,8 @@ class ClinicSettingsAndStaffTest extends TestCase
 
         // Existing user's original password still works and login returns memberships for both clinics
         $multiClinicLogin = $this->postJson('/api/v1/auth/login', [
-            'email' => 'dr.reyes@brighttooth.test',
-            'password' => 'Password123!',
+            'email' => 'admin@brighttooth.com',
+            'password' => 'password',
         ])->assertOk();
 
         $slugs = collect($multiClinicLogin->json('memberships'))->pluck('clinic_slug')->all();
@@ -405,16 +405,16 @@ class ClinicSettingsAndStaffTest extends TestCase
             ->assertJsonPath('meta.active_owner_count', 1);
 
         $rosterEmails = collect($roster->json('data'))->pluck('user.email')->all();
-        $this->assertContains('dr.santos@smilecare.test', $rosterEmails);
+        $this->assertContains('admin@smilecare.com', $rosterEmails);
         $this->assertContains('dr.carla@smilecare.test', $rosterEmails);
-        $this->assertContains('dr.reyes@brighttooth.test', $rosterEmails);
+        $this->assertContains('admin@brighttooth.com', $rosterEmails);
         $this->assertNotContains('patient.only@smilecare.test', $rosterEmails);
     }
 
     public function test_owner_can_change_staff_role_deactivate_reactivate_and_reinvite_inactive(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $ownerToken = $owner->createToken('test')->plainTextToken;
         $migrator = DB::connection('pgsql_migrations');
 
@@ -509,7 +509,7 @@ class ClinicSettingsAndStaffTest extends TestCase
     public function test_last_active_owner_cannot_be_demoted_or_deactivated(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $ownerToken = $owner->createToken('test')->plainTextToken;
         $migrator = DB::connection('pgsql_migrations');
 
@@ -616,7 +616,7 @@ class ClinicSettingsAndStaffTest extends TestCase
     public function test_owner_can_update_full_landing_builder_fields(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $ownerToken = $owner->createToken('test')->plainTextToken;
 
         $this->getJson('/api/v1/clinics/smilecare/landing')->assertOk();

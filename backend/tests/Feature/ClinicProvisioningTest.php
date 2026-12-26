@@ -272,4 +272,23 @@ class ClinicProvisioningTest extends TestCase
         $this->assertNotNull($audit);
         $this->assertSame('203.177.10.25', $audit->ip_address);
     }
+
+    public function test_provisioning_uses_default_admin_email_and_password_when_omitted(): void
+    {
+        $this->artisan('clinic:provision', [
+            'slug' => 'fresh-smiles',
+            'name' => 'Fresh Smiles Dental',
+        ])->assertSuccessful();
+
+        $owner = User::query()->where('email', 'admin@fresh-smiles.com')->firstOrFail();
+        $this->assertSame('Fresh Smiles Dental Admin', $owner->name);
+
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'admin@fresh-smiles.com',
+            'password' => 'password',
+        ])
+            ->assertOk()
+            ->assertJsonPath('memberships.0.clinic_slug', 'fresh-smiles')
+            ->assertJsonPath('memberships.0.role', 'owner');
+    }
 }

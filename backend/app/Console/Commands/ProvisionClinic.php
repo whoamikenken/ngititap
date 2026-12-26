@@ -13,9 +13,9 @@ class ProvisionClinic extends Command
     protected $signature = 'clinic:provision
         {slug : DNS-safe unique clinic subdomain slug (max 63 chars, lowercase letters, digits, hyphens)}
         {name : Display name of the dental clinic}
-        {--owner-email= : Email address of the clinic owner}
-        {--owner-password= : Password for the clinic owner account (min 8 chars; required for new users)}
-        {--owner-name= : Full name of the clinic owner}
+        {--owner-email= : Email address of the clinic owner (defaults to admin@<slug>.com)}
+        {--owner-password= : Password for the clinic owner account (min 8 chars; defaults to "password" for new users)}
+        {--owner-name= : Full name of the clinic owner (defaults to "<name> Admin")}
         {--owner-phone= : Optional Philippine mobile number (+639XXXXXXXXX or 09XXXXXXXXX)}
         {--tax-status=non_vat : Clinic tax status (non_vat or vat_registered)}
         {--notation=fdi : Default tooth notation (fdi, universal, or palmer)}

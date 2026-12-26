@@ -100,12 +100,12 @@ class ApiV1FoundationTest extends TestCase
     public function test_login_returns_memberships_and_logout_revokes_token(): void
     {
         $login = $this->postJson('/api/v1/auth/login', [
-            'email' => 'dr.santos@smilecare.test',
-            'password' => 'Password123!',
+            'email' => 'admin@smilecare.com',
+            'password' => 'password',
         ]);
 
         $login->assertOk()
-            ->assertJsonPath('user.email', 'dr.santos@smilecare.test')
+            ->assertJsonPath('user.email', 'admin@smilecare.com')
             ->assertJsonPath('memberships.0.clinic_slug', 'smilecare')
             ->assertJsonPath('memberships.0.role', 'owner');
 
@@ -156,7 +156,7 @@ class ApiV1FoundationTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         // Owner token
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $ownerToken = $owner->createToken('test')->plainTextToken;
 
         // Invalid CSS injection in theme_tokens must fail validation (422)

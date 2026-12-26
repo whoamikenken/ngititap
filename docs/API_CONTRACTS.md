@@ -516,7 +516,7 @@ All endpoints below require `auth:sanctum`, active Tenant Context (`X-Clinic-Slu
       "user": {
         "id": "user-uuid",
         "name": "Dr. Maria Santos, DMD",
-        "email": "dr.santos@smilecare.test",
+        "email": "admin@smilecare.com",
         "phone": "+639171234567"
       },
       "created_at": "2026-12-26T00:00:00+00:00",

@@ -47,8 +47,8 @@ class ClinicalNotesAndTreatmentPlansTest extends TestCase
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
         $brighttooth = Clinic::query()->where('slug', 'brighttooth')->firstOrFail();
 
-        $smilecareOwner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
-        $brighttoothOwner = User::query()->where('email', 'dr.reyes@brighttooth.test')->firstOrFail();
+        $smilecareOwner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
+        $brighttoothOwner = User::query()->where('email', 'admin@brighttooth.com')->firstOrFail();
 
         $migrator = DB::connection('pgsql_migrations');
         $smilecarePatientId = (string) $migrator->table('patients')
@@ -261,7 +261,7 @@ class ClinicalNotesAndTreatmentPlansTest extends TestCase
     public function test_rbac_strictly_blocks_receptionist_and_patient_from_private_clinical_soap_notes(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
 
         // Register a patient so we can verify both patient & receptionist RBAC
         $reg = $this->postJson('/api/v1/clinics/smilecare/patients/register', [
@@ -459,7 +459,7 @@ class ClinicalNotesAndTreatmentPlansTest extends TestCase
     public function test_clinical_staff_crud_soap_notes_with_appointment_link_soft_delete_and_audit_logs(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
 
         $migrator = DB::connection('pgsql_migrations');
         $clarissaId = (string) $migrator->table('patients')
@@ -587,7 +587,7 @@ class ClinicalNotesAndTreatmentPlansTest extends TestCase
     public function test_phased_treatment_plan_crud_approval_item_management_and_soft_delete(): void
     {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
 
         $migrator = DB::connection('pgsql_migrations');
         $clarissaId = (string) $migrator->table('patients')

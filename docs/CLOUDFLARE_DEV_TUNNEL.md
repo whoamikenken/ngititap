@@ -112,8 +112,8 @@ Because `*.ngititap.live` already resolves through the wildcard CNAME, provision
 ```bash
 cd backend
 php artisan clinic:provision makati-smiles "Makati Smiles Dental Clinic" \
-  --owner-email="dr.lim@makatismiles.test" \
-  --owner-password="Password123!" \
+  --owner-email="admin@makati-smiles.com" \
+  --owner-password="password" \
   --owner-name="Dr. Andrea Lim, DMD" \
   --owner-phone="09171234567"
 ```

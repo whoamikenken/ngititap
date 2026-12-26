@@ -31,7 +31,7 @@ class PatientDirectoryTest extends TestCase
 
     public function test_staff_directory_is_strictly_isolated_by_clinic_rls(): void
     {
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $response = $this->withToken($token)
@@ -62,7 +62,7 @@ class PatientDirectoryTest extends TestCase
 
     public function test_staff_can_create_walkin_update_soft_delete_and_restore_patient(): void
     {
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         // 1. Create walk-in patient
@@ -204,7 +204,7 @@ class PatientDirectoryTest extends TestCase
                 'patient_cap' => 2,
             ]);
 
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $this->withToken($token)

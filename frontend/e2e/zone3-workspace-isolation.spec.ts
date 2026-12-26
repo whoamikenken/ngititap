@@ -16,8 +16,8 @@ test.describe('Zone 3 — Staff Workspace, Allergy Alert Banner & Cross-Tenant I
       const smilecarePage = await smilecareContext.newPage()
       await smilecarePage.goto('/login?clinic=smilecare')
 
-      await smilecarePage.fill('#login_email', 'dr.santos@smilecare.test')
-      await smilecarePage.fill('#login_password', 'Password123!')
+      await smilecarePage.fill('#login_email', 'admin@smilecare.com')
+      await smilecarePage.fill('#login_password', 'password')
       await smilecarePage.getByRole('button', { name: 'Sign In' }).click()
 
       await expect(smilecarePage).toHaveURL(/\/app/)
@@ -63,8 +63,8 @@ test.describe('Zone 3 — Staff Workspace, Allergy Alert Banner & Cross-Tenant I
       const brighttoothPage = await brighttoothContext.newPage()
       await brighttoothPage.goto('/login?clinic=brighttooth')
 
-      await brighttoothPage.fill('#login_email', 'dr.reyes@brighttooth.test')
-      await brighttoothPage.fill('#login_password', 'Password123!')
+      await brighttoothPage.fill('#login_email', 'admin@brighttooth.com')
+      await brighttoothPage.fill('#login_password', 'password')
       await brighttoothPage.getByRole('button', { name: 'Sign In' }).click()
 
       await expect(brighttoothPage).toHaveURL(/\/app/)

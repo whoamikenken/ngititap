@@ -19,6 +19,8 @@ use Illuminate\Validation\ValidationException;
 
 class ClinicProvisioningService
 {
+    public const DEFAULT_OWNER_PASSWORD = 'password';
+
     /**
      * Default patient caps by subscription plan tier.
      *
@@ -69,9 +71,14 @@ class ClinicProvisioningService
     {
         $slug = strtolower(trim((string) ($input['slug'] ?? '')));
         $name = trim((string) ($input['name'] ?? ''));
-        $ownerEmail = strtolower(trim((string) ($input['owner_email'] ?? '')));
+        $rawOwnerEmail = strtolower(trim((string) ($input['owner_email'] ?? '')));
+        $ownerEmail = $rawOwnerEmail !== ''
+            ? $rawOwnerEmail
+            : ($slug !== '' ? "admin@{$slug}.com" : '');
         $ownerName = trim((string) ($input['owner_name'] ?? ''));
-        $ownerPassword = isset($input['owner_password']) ? (string) $input['owner_password'] : null;
+        $rawOwnerPassword = isset($input['owner_password']) && (string) $input['owner_password'] !== ''
+            ? (string) $input['owner_password']
+            : null;
         $rawOwnerPhone = isset($input['owner_phone']) && trim((string) $input['owner_phone']) !== ''
             ? trim((string) $input['owner_phone'])
             : null;
@@ -85,11 +92,13 @@ class ClinicProvisioningService
             ? User::on($connectionName)->where('email', $ownerEmail)->first()
             : null;
 
+        $ownerPassword = $rawOwnerPassword ?? ($existingOwner === null ? self::DEFAULT_OWNER_PASSWORD : null);
+
         $data = [
             'slug' => $slug,
             'name' => $name,
             'owner_email' => $ownerEmail,
-            'owner_name' => $ownerName !== '' ? $ownerName : ($existingOwner?->name ?? ''),
+            'owner_name' => $ownerName !== '' ? $ownerName : ($existingOwner?->name ?? ($name !== '' ? "{$name} Admin" : '')),
             'owner_password' => $ownerPassword,
             'owner_phone' => $rawOwnerPhone,
             'tax_status' => (string) ($input['tax_status'] ?? 'non_vat'),

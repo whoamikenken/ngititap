@@ -51,8 +51,8 @@ class RemindersAndJobsTest extends TestCase
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
         $brighttooth = Clinic::query()->where('slug', 'brighttooth')->firstOrFail();
 
-        $smilecareOwner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
-        $brighttoothOwner = User::query()->where('email', 'dr.reyes@brighttooth.test')->firstOrFail();
+        $smilecareOwner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
+        $brighttoothOwner = User::query()->where('email', 'admin@brighttooth.com')->firstOrFail();
 
         $smilecarePatientId = (string) DB::connection('pgsql_migrations')
             ->table('patients')
@@ -164,7 +164,7 @@ class RemindersAndJobsTest extends TestCase
         Queue::fake();
 
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $owner = User::query()->where('email', 'dr.santos@smilecare.test')->firstOrFail();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $token = $owner->createToken('test')->plainTextToken;
 
         $patientId = (string) DB::connection('pgsql_migrations')
