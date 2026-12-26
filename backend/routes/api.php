@@ -6,6 +6,8 @@ use App\Http\Controllers\Api\V1\AppointmentController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BillingController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
+use App\Http\Controllers\Api\V1\ClinicSettingsController;
+use App\Http\Controllers\Api\V1\ClinicStaffController;
 use App\Http\Controllers\Api\V1\OdontogramController;
 use App\Http\Controllers\Api\V1\PatientController;
 use App\Http\Controllers\Api\V1\PatientFileController;
@@ -40,6 +42,19 @@ Route::prefix('v1')->group(function (): void {
         Route::middleware('tenant')->group(function (): void {
             Route::patch('/clinic/landing-config', [ClinicLandingController::class, 'update'])
                 ->name('api.v1.clinic.landing-config.update');
+
+            // Owner-only Clinic Profile Settings & Staff Roster Management
+            Route::get('/clinic/settings', [ClinicSettingsController::class, 'show'])
+                ->name('api.v1.clinic.settings.show');
+            Route::patch('/clinic/settings', [ClinicSettingsController::class, 'update'])
+                ->name('api.v1.clinic.settings.update');
+            Route::get('/clinic/staff', [ClinicStaffController::class, 'index'])
+                ->name('api.v1.clinic.staff.index');
+            Route::post('/clinic/staff/invite', [ClinicStaffController::class, 'invite'])
+                ->name('api.v1.clinic.staff.invite');
+            Route::patch('/clinic/staff/{membershipId}', [ClinicStaffController::class, 'update'])
+                ->whereUuid('membershipId')
+                ->name('api.v1.clinic.staff.update');
 
             // Patient Portal self-view
             Route::get('/patient/me', [PatientController::class, 'me'])

@@ -24,6 +24,13 @@ class ClinicMembership extends Model
 
     public const ROLE_PATIENT = 'patient';
 
+    public const STAFF_ROLES = [
+        self::ROLE_OWNER,
+        self::ROLE_ASSOCIATE_DENTIST,
+        self::ROLE_HYGIENIST,
+        self::ROLE_RECEPTIONIST,
+    ];
+
     public const ROLES = [
         self::ROLE_OWNER,
         self::ROLE_ASSOCIATE_DENTIST,
@@ -51,6 +58,15 @@ class ClinicMembership extends Model
         return [
             'is_active' => 'boolean',
         ];
+    }
+
+    public static function isActiveOwnerForUser(string $userId): bool
+    {
+        return self::query()
+            ->where('user_id', $userId)
+            ->where('role', self::ROLE_OWNER)
+            ->where('is_active', true)
+            ->exists();
     }
 
     public function user(): BelongsTo

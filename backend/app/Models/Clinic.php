@@ -13,6 +13,27 @@ class Clinic extends Model
 {
     use HasUuids;
 
+    public const TAX_STATUS_NON_VAT = 'non_vat';
+
+    public const TAX_STATUS_VAT_REGISTERED = 'vat_registered';
+
+    public const TAX_STATUSES = [
+        self::TAX_STATUS_NON_VAT,
+        self::TAX_STATUS_VAT_REGISTERED,
+    ];
+
+    public const TOOTH_NOTATION_FDI = 'fdi';
+
+    public const TOOTH_NOTATION_UNIVERSAL = 'universal';
+
+    public const TOOTH_NOTATION_PALMER = 'palmer';
+
+    public const TOOTH_NOTATIONS = [
+        self::TOOTH_NOTATION_FDI,
+        self::TOOTH_NOTATION_UNIVERSAL,
+        self::TOOTH_NOTATION_PALMER,
+    ];
+
     public $incrementing = false;
 
     protected $keyType = 'string';

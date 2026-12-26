@@ -5,11 +5,15 @@ import type {
   AppointmentStatus,
   AppointmentVisitType,
   ClinicLandingResponse,
+  ClinicSettingsRecord,
+  ClinicSettingsResponse,
   CreateAppointmentPayload,
   CreateInvoicePayload,
   CreateOdontogramEntryPayload,
   CreateReminderPayload,
   CreateWalkInPatientPayload,
+  InviteStaffPayload,
+  InviteStaffResponse,
   InvoiceListResponse,
   InvoiceRecord,
   InvoiceStatus,
@@ -31,10 +35,15 @@ import type {
   ReminderRecord,
   ReminderStatus,
   ReminderType,
+  StaffListResponse,
   ToothNotationSystem,
   TransitionAppointmentStatusPayload,
   UpdateAppointmentPayload,
+  UpdateClinicSettingsPayload,
+  UpdateLandingConfigPayload,
   UpdatePatientPayload,
+  UpdateStaffMembershipPayload,
+  UpdateStaffMembershipResponse,
   VoidInvoicePayload,
 } from '../types/api'
 
@@ -168,10 +177,73 @@ export function logoutUser(token: string): Promise<{ message: string }> {
 export function updateClinicLandingConfig(
   token: string,
   clinicSlug: string,
-  payload: Record<string, unknown>,
+  payload: UpdateLandingConfigPayload,
 ): Promise<{ message: string; landing: ClinicLandingResponse['landing'] }> {
   return apiFetch<{ message: string; landing: ClinicLandingResponse['landing'] }>(
     '/api/v1/clinic/landing-config',
+    {
+      method: 'PATCH',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function fetchClinicSettings(
+  token: string,
+  clinicSlug: string,
+): Promise<ClinicSettingsResponse> {
+  return apiFetch<ClinicSettingsResponse>('/api/v1/clinic/settings', {
+    token,
+    clinicSlug,
+  })
+}
+
+export function updateClinicSettings(
+  token: string,
+  clinicSlug: string,
+  payload: UpdateClinicSettingsPayload,
+): Promise<{ message: string; clinic: ClinicSettingsRecord }> {
+  return apiFetch<{ message: string; clinic: ClinicSettingsRecord }>('/api/v1/clinic/settings', {
+    method: 'PATCH',
+    body: payload,
+    token,
+    clinicSlug,
+  })
+}
+
+export function fetchClinicStaff(
+  token: string,
+  clinicSlug: string,
+): Promise<StaffListResponse> {
+  return apiFetch<StaffListResponse>('/api/v1/clinic/staff', {
+    token,
+    clinicSlug,
+  })
+}
+
+export function inviteClinicStaff(
+  token: string,
+  clinicSlug: string,
+  payload: InviteStaffPayload,
+): Promise<InviteStaffResponse> {
+  return apiFetch<InviteStaffResponse>('/api/v1/clinic/staff/invite', {
+    method: 'POST',
+    body: payload,
+    token,
+    clinicSlug,
+  })
+}
+
+export function updateClinicStaffMembership(
+  token: string,
+  clinicSlug: string,
+  membershipId: string,
+  payload: UpdateStaffMembershipPayload,
+): Promise<UpdateStaffMembershipResponse> {
+  return apiFetch<UpdateStaffMembershipResponse>(
+    `/api/v1/clinic/staff/${encodeURIComponent(membershipId)}`,
     {
       method: 'PATCH',
       body: payload,

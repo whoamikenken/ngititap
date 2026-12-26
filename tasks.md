@@ -75,9 +75,9 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 - [x] Frontend: Reminders queue & recall tracker in Zone 3 (`Reminders` tab)
 
 ### Vertical Slice 8 — Clinic Settings, Staff Invites & Full Landing Builder
-- [ ] Backend: Staff invitation & role management endpoints (`owner` only: invite, change role, deactivate `clinic_memberships`, prevent removing last active `owner`)
-- [ ] Backend: Clinic profile settings endpoint (`tax_status`, `default_tooth_notation`, `name`)
-- [ ] Frontend: Expand Zone 3 `Settings / Landing Builder` tab to edit `about_text`, `services_json`, `clinic_hours_json`, `contact_info_json`, `show_doctors_section`, clinic tax/notation settings, and staff roster
+- [x] Backend: Staff invitation & role management endpoints (`owner` only: invite, change role, deactivate `clinic_memberships`, prevent removing last active `owner`)
+- [x] Backend: Clinic profile settings endpoint (`tax_status`, `default_tooth_notation`, `name`)
+- [x] Frontend: Expand Zone 3 `Settings / Landing Builder` tab to edit `about_text`, `services_json`, `clinic_hours_json`, `contact_info_json`, `show_doctors_section`, clinic tax/notation settings, and staff roster
 
 ---
 

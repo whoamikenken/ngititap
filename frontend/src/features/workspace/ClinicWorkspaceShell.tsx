@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
   Bell,
   Building2,
@@ -13,19 +13,19 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react'
-import { type FormEvent, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { fetchClinicLanding, updateClinicLandingConfig } from '../../lib/api'
+import { fetchClinicLanding } from '../../lib/api'
 import { useAuth } from '../../lib/auth-context'
 import { getClinicDb } from '../../lib/dexie'
 import { resolveClinicSlug, withTenantPath } from '../../lib/tenant'
-import type { AllowedClinicFont } from '../../types/api'
 import { BillingLedgerView } from '../billing/BillingLedgerView'
 import { OdontogramChartView } from '../odontogram/OdontogramChartView'
 import { PatientDirectoryView } from '../patients/PatientDirectoryView'
 import { PatientPortalView } from '../patients/PatientPortalView'
 import { RemindersQueueView } from '../reminders/RemindersQueueView'
 import { ScheduleQueueView } from '../schedule/ScheduleQueueView'
+import { ClinicSettingsView } from '../settings/ClinicSettingsView'
 
 type WorkspaceTab =
   | 'patients'
@@ -76,7 +76,7 @@ const MODULES: { id: WorkspaceTab; label: string; description: string; icon: typ
   {
     id: 'settings',
     label: 'Settings / Landing Builder',
-    description: 'Owner-only Zone 1 theme tokens, hero copy, and cache invalidation.',
+    description: 'Owner-only Zone 1 landing builder, clinic tax/notation settings, and staff roster.',
     icon: Settings,
   },
 ]
@@ -89,8 +89,7 @@ const MODULES: { id: WorkspaceTab; label: string; description: string; icon: typ
 export function ClinicWorkspaceShell() {
   const location = useLocation()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const { isAuthenticated, user, token, memberships, logout } = useAuth()
+  const { isAuthenticated, user, token, memberships, setSession, logout } = useAuth()
   const clinicSlug = resolveClinicSlug(location.search)
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('patients')
@@ -148,42 +147,6 @@ export function ClinicWorkspaceShell() {
     enabled: Boolean(activeClinicSlug),
   })
 
-  // Owner Landing Builder overrides (null = use latest server value)
-  const [heroTitleDraft, setHeroTitleDraft] = useState<string | null>(null)
-  const [heroSubtitleDraft, setHeroSubtitleDraft] = useState<string | null>(null)
-  const [primaryHexDraft, setPrimaryHexDraft] = useState<string | null>(null)
-  const [accentHexDraft, setAccentHexDraft] = useState<string | null>(null)
-  const [fontChoiceDraft, setFontChoiceDraft] = useState<AllowedClinicFont | null>(null)
-  const [saveNotice, setSaveNotice] = useState<string | null>(null)
-
-  const heroTitle = heroTitleDraft ?? landingData?.landing.hero_title ?? ''
-  const heroSubtitle = heroSubtitleDraft ?? landingData?.landing.hero_subtitle ?? ''
-  const primaryHex = primaryHexDraft ?? landingData?.landing.theme_tokens.primary ?? '#0F766E'
-  const accentHex = accentHexDraft ?? landingData?.landing.theme_tokens.accent ?? '#14B8A6'
-  const fontChoice = fontChoiceDraft ?? landingData?.landing.theme_tokens.font ?? 'plus-jakarta'
-
-  const updateLandingMutation = useMutation({
-    mutationFn: () => {
-      if (!token) throw new Error('Missing auth token')
-      return updateClinicLandingConfig(token, activeClinicSlug, {
-        hero_title: heroTitle,
-        hero_subtitle: heroSubtitle,
-        theme_tokens: {
-          primary: primaryHex,
-          accent: accentHex,
-          font: fontChoice,
-        },
-      })
-    },
-    onSuccess: () => {
-      setSaveNotice('Landing page updated and clinic cache busted!')
-      queryClient.invalidateQueries({ queryKey: ['clinic', activeClinicSlug, 'landing'] })
-    },
-    onError: (err) => {
-      setSaveNotice(err instanceof Error ? err.message : 'Failed to update landing config.')
-    },
-  })
-
   if (!isAuthenticated || !user) {
     return <Navigate to={withTenantPath('/login', clinicSlug)} replace />
   }
@@ -193,15 +156,10 @@ export function ClinicWorkspaceShell() {
     navigate(withTenantPath('/', activeClinicSlug), { replace: true })
   }
 
-  function handleSaveLanding(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    setSaveNotice(null)
-    updateLandingMutation.mutate()
-  }
-
   const currentModule = MODULES.find((m) => m.id === activeTab) ?? MODULES[0]
-  const isOwner = activeMembership?.role === 'owner'
   const isPatientRole = activeMembership?.role === 'patient'
+  const resolvedClinicName =
+    landingData?.clinic.name ?? activeMembership?.clinic_name ?? activeClinicSlug
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
@@ -215,7 +173,7 @@ export function ClinicWorkspaceShell() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold text-slate-900">
-                  {activeMembership?.clinic_name ?? activeClinicSlug}
+                  {resolvedClinicName}
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold capitalize text-slate-700">
                   <Building2 className="h-3 w-3" aria-hidden="true" />
@@ -350,109 +308,34 @@ export function ClinicWorkspaceShell() {
             <BillingLedgerView
               token={token}
               clinicSlug={activeClinicSlug}
-              clinicName={activeMembership.clinic_name}
+              clinicName={resolvedClinicName}
             />
           ) : activeTab === 'reminders' && token && activeClinicId && activeMembership ? (
             <RemindersQueueView
               token={token}
               clinicSlug={activeClinicSlug}
-              clinicName={activeMembership.clinic_name}
+              clinicName={resolvedClinicName}
             />
-          ) : activeTab === 'settings' ? (
-            <div className="mt-6 max-w-xl">
-              {!isOwner ? (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                  Only clinic <strong>owners</strong> can customize the Zone 1 clinic landing page.
-                </div>
-              ) : (
-                <form onSubmit={handleSaveLanding} className="space-y-4">
-                  {saveNotice && (
-                    <div className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900">
-                      {saveNotice}
-                    </div>
-                  )}
-
-                  <div>
-                    <label htmlFor="hero_title" className="block text-sm font-medium text-slate-800">
-                      Hero Headline
-                    </label>
-                    <input
-                      id="hero_title"
-                      type="text"
-                      value={heroTitle}
-                      onChange={(e) => setHeroTitleDraft(e.target.value)}
-                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="hero_subtitle" className="block text-sm font-medium text-slate-800">
-                      Hero Subtitle
-                    </label>
-                    <textarea
-                      id="hero_subtitle"
-                      rows={3}
-                      value={heroSubtitle}
-                      onChange={(e) => setHeroSubtitleDraft(e.target.value)}
-                      className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm"
-                    />
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <div>
-                      <label htmlFor="primary_color" className="block text-sm font-medium text-slate-800">
-                        Primary Color
-                      </label>
-                      <input
-                        id="primary_color"
-                        type="color"
-                        value={primaryHex}
-                        onChange={(e) => setPrimaryHexDraft(e.target.value.toUpperCase())}
-                        className="mt-1.5 h-10 w-full cursor-pointer rounded-lg border border-slate-300 p-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="accent_color" className="block text-sm font-medium text-slate-800">
-                        Accent Color
-                      </label>
-                      <input
-                        id="accent_color"
-                        type="color"
-                        value={accentHex}
-                        onChange={(e) => setAccentHexDraft(e.target.value.toUpperCase())}
-                        className="mt-1.5 h-10 w-full cursor-pointer rounded-lg border border-slate-300 p-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="font_token" className="block text-sm font-medium text-slate-800">
-                        Font Family
-                      </label>
-                      <select
-                        id="font_token"
-                        value={fontChoice}
-                        onChange={(e) => setFontChoiceDraft(e.target.value as AllowedClinicFont)}
-                        className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                      >
-                        <option value="plus-jakarta">Plus Jakarta Sans</option>
-                        <option value="inter">Inter</option>
-                        <option value="dm-sans">DM Sans</option>
-                        <option value="lora">Lora</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={updateLandingMutation.isPending}
-                    className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-                  >
-                    {updateLandingMutation.isPending ? 'Saving…' : 'Save & Bust Clinic Cache'}
-                  </button>
-                </form>
-              )}
-            </div>
+          ) : activeTab === 'settings' && token && activeMembership ? (
+            <ClinicSettingsView
+              token={token}
+              clinicSlug={activeClinicSlug}
+              role={activeMembership.role}
+              currentUserId={user.id}
+              onClinicUpdated={(updatedClinic) => {
+                if (updatedClinic.name !== activeMembership.clinic_name) {
+                  setSession({
+                    token,
+                    user,
+                    memberships: memberships.map((m) =>
+                      m.clinic_id === updatedClinic.id
+                        ? { ...m, clinic_name: updatedClinic.name }
+                        : m,
+                    ),
+                  })
+                }
+              }}
+            />
           ) : (
             <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center space-y-2">
               <p className="text-sm font-semibold text-slate-800">

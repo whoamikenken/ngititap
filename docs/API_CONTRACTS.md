@@ -449,3 +449,88 @@ All reminder records are protected by PostgreSQL `FORCE ROW LEVEL SECURITY`. Bac
 - **Auth**: Staff roles only + Tenant Context (PostgreSQL RLS returns `404` for other clinics' UUIDs)
 - **Behavior**: Cancels a `pending`, `queued`, or `failed` reminder (`422` if already `sent` or `cancelled`), updates `status = 'cancelled'`, and appends `audit_logs` (`reminder.cancelled`).
 - **Response (`200 OK`)**: `{ "message": "Reminder cancelled.", "reminder": ReminderRecord }`
+
+---
+
+## Clinic Profile Settings & Staff Management (Vertical Slice 8)
+
+All endpoints below require `auth:sanctum`, active Tenant Context (`X-Clinic-Slug` or subdomain), and an active **`owner`** membership in the resolved clinic. Non-owners (`associate_dentist`, `hygienist`, `receptionist`, `patient`, or owners of another clinic) strictly receive `403 Forbidden`.
+
+### 32. `GET /api/v1/clinic/settings` & `PATCH /api/v1/clinic/settings`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **`owner` role only**
+- **`GET` Response (`200 OK`)**:
+```json
+{
+  "clinic": {
+    "id": "uuid",
+    "slug": "smilecare",
+    "name": "SmileCare Dental Studio",
+    "tax_status": "non_vat",
+    "default_tooth_notation": "fdi",
+    "plan_tier": "reverse_trial",
+    "trial_ends_at": "2027-01-09T00:00:00+00:00",
+    "patient_cap": 50,
+    "updated_at": "2026-12-26T00:00:00+00:00"
+  }
+}
+```
+- **`PATCH` Request Body**:
+  - `name` (string, optional, 2–160 chars)
+  - `tax_status` (`non_vat` | `vat_registered`, optional)
+  - `default_tooth_notation` (`fdi` | `universal` | `palmer`, optional)
+- **Effects**: Updates the active `clinics` record, invalidates the `clinic:{clinic_id}:landing` Redis cache key, and appends `audit_logs` (`clinic.settings_updated`).
+- **`PATCH` Response (`200 OK`)**: `{ "message": "Clinic profile settings updated.", "clinic": ClinicSettingsRecord }`
+
+### 33. `GET /api/v1/clinic/staff`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **`owner` role only**
+- **Behavior**: Lists all active and inactive staff `clinic_memberships` (`owner`, `associate_dentist`, `hygienist`, `receptionist`; excludes `patient` accounts) in the active clinic (enforced by PostgreSQL RLS) joined with `users` (`id`, `name`, `email`, `phone`).
+- **Response (`200 OK`)**:
+```json
+{
+  "data": [
+    {
+      "id": "membership-uuid",
+      "clinic_id": "clinic-uuid",
+      "user_id": "user-uuid",
+      "role": "owner",
+      "is_active": true,
+      "user": {
+        "id": "user-uuid",
+        "name": "Dr. Maria Santos, DMD",
+        "email": "dr.santos@smilecare.test",
+        "phone": "+639171234567"
+      },
+      "created_at": "2026-12-26T00:00:00+00:00",
+      "updated_at": "2026-12-26T00:00:00+00:00"
+    }
+  ],
+  "meta": {
+    "total": 1,
+    "active_count": 1,
+    "active_owner_count": 1
+  }
+}
+```
+
+### 34. `POST /api/v1/clinic/staff/invite`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **`owner` role only**
+- **Request Body**:
+  - `name` (string, required, 2–160 chars)
+  - `email` (email, required)
+  - `role` (`owner` | `associate_dentist` | `hygienist` | `receptionist`, required)
+  - `phone` (string, nullable — normalized to Philippine E.164 `+639XXXXXXXXX`)
+  - `password` (string, nullable, min 8 chars — if omitted for a newly created user, a secure temporary password is generated and returned once)
+- **Transactional Effects**:
+  1. Reuses an existing global `users` row by `email` (without altering their password) or creates a new global `users` row.
+  2. Creates or reactivates the `clinic_memberships` row inside the active `TenantContext`. Rejects with `422` if the user is already an active staff member of the clinic.
+  3. Appends `audit_logs` (`staff.invited`).
+- **Response (`201 Created`)**: `{ "message", "staff": StaffMemberRecord, "user_created": bool, "reactivated": bool, "temporary_password": string | null }`
+
+### 35. `PATCH /api/v1/clinic/staff/{membershipId}`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **`owner` role only** (PostgreSQL RLS returns `404` for other clinics' UUIDs)
+- **Request Body**:
+  - `role` (`owner` | `associate_dentist` | `hygienist` | `receptionist`, optional)
+  - `is_active` (boolean, optional)
+- **Critical Guard — Last Active Owner Protection (`422 Unprocessable Entity`)**: Strictly refuses any update that would demote or deactivate the last active `owner` in the clinic (checked with `FOR UPDATE` row lock inside the tenant transaction).
+- **Effects**: Updates `clinic_memberships` and appends `audit_logs` (`staff.role_updated`, `staff.deactivated`, and/or `staff.reactivated`).
+- **Response (`200 OK`)**: `{ "message": "Staff membership updated.", "staff": StaffMemberRecord, "meta": { "active_owner_count": int } }`

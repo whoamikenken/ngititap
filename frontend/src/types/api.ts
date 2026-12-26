@@ -544,3 +544,94 @@ export interface CreateReminderPayload {
   scheduled_for: string
   message?: string | null
 }
+
+export type StaffRole = 'owner' | 'associate_dentist' | 'hygienist' | 'receptionist'
+
+export interface UpdateLandingConfigPayload {
+  theme_tokens?: Partial<ThemeTokens>
+  hero_title?: string
+  hero_subtitle?: string
+  about_text?: string | null
+  services_json?: ClinicServiceItem[]
+  clinic_hours_json?: ClinicHoursItem[]
+  contact_info_json?: ClinicContactInfo
+  show_doctors_section?: boolean
+}
+
+export interface ClinicSettingsRecord {
+  id: string
+  slug: string
+  name: string
+  tax_status: TaxStatus
+  default_tooth_notation: ToothNotationSystem
+  plan_tier: 'reverse_trial' | 'free_capped' | 'solo' | 'clinic' | 'pro'
+  trial_ends_at: string | null
+  patient_cap: number
+  updated_at: string | null
+}
+
+export interface ClinicSettingsResponse {
+  clinic: ClinicSettingsRecord
+}
+
+export interface UpdateClinicSettingsPayload {
+  name?: string
+  tax_status?: TaxStatus
+  default_tooth_notation?: ToothNotationSystem
+}
+
+export interface StaffMemberUserSummary {
+  id: string
+  name: string
+  email: string
+  phone: string | null
+}
+
+export interface StaffMemberRecord {
+  id: string
+  clinic_id: string
+  user_id: string
+  role: StaffRole
+  is_active: boolean
+  user: StaffMemberUserSummary | null
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface StaffListResponse {
+  data: StaffMemberRecord[]
+  meta: {
+    total: number
+    active_count: number
+    active_owner_count: number
+  }
+}
+
+export interface InviteStaffPayload {
+  name: string
+  email: string
+  role: StaffRole
+  phone?: string | null
+  password?: string | null
+}
+
+export interface InviteStaffResponse {
+  message: string
+  staff: StaffMemberRecord
+  user_created: boolean
+  reactivated: boolean
+  temporary_password: string | null
+}
+
+export interface UpdateStaffMembershipPayload {
+  role?: StaffRole
+  is_active?: boolean
+}
+
+export interface UpdateStaffMembershipResponse {
+  message: string
+  staff: StaffMemberRecord
+  meta: {
+    active_owner_count: number
+  }
+}
