@@ -269,3 +269,102 @@ export interface TransitionAppointmentStatusPayload {
   chair_label?: string | null
   notes?: string | null
 }
+
+export type TaxStatus = 'non_vat' | 'vat_registered'
+
+export type InvoiceStatus = 'draft' | 'issued' | 'partially_paid' | 'paid' | 'voided'
+
+export type PaymentMethod = 'cash' | 'gcash' | 'maya' | 'bank_transfer' | 'card' | 'hmo'
+
+export interface InvoicePatientSummary {
+  id: string
+  first_name: string
+  last_name: string
+  phone: string
+}
+
+export interface InvoiceItemRecord {
+  id: string
+  description: string
+  quantity: number
+  unit_price_centavos: number
+  line_total_centavos: number
+}
+
+export interface PaymentRecord {
+  id: string
+  invoice_id: string
+  recorded_by_user_id: string | null
+  recorded_by_name: string | null
+  amount_centavos: number
+  method: PaymentMethod
+  reference_number: string | null
+  paid_at: string | null
+  notes: string | null
+  created_at: string | null
+}
+
+export interface InvoiceRecord {
+  id: string
+  clinic_id: string
+  patient_id: string
+  patient: InvoicePatientSummary | null
+  invoice_number: string
+  tax_status_snapshot: TaxStatus
+  is_senior_or_pwd: boolean
+  senior_pwd_id_number: string | null
+  subtotal_centavos: number
+  vatable_sales_centavos: number
+  vat_exempt_sales_centavos: number
+  less_vat_centavos: number
+  vat_centavos: number
+  discount_centavos: number
+  total_centavos: number
+  amount_paid_centavos: number
+  balance_due_centavos: number
+  status: InvoiceStatus
+  void_reason: string | null
+  issued_at: string | null
+  voided_at: string | null
+  created_at: string | null
+  updated_at: string | null
+  items: InvoiceItemRecord[]
+  payments: PaymentRecord[]
+}
+
+export interface InvoiceListResponse {
+  data: InvoiceRecord[]
+  meta: {
+    clinic_tax_status: TaxStatus
+    invoice_count: number
+    total_billed_centavos: number
+    total_collected_centavos: number
+    total_outstanding_centavos: number
+  }
+}
+
+export interface CreateInvoiceLineItemPayload {
+  description: string
+  quantity: number
+  unit_price_centavos: number
+}
+
+export interface CreateInvoicePayload {
+  patient_id: string
+  is_senior_or_pwd: boolean
+  senior_pwd_id_number?: string | null
+  status?: 'draft' | 'issued'
+  items: CreateInvoiceLineItemPayload[]
+}
+
+export interface RecordPaymentPayload {
+  amount_centavos: number
+  method: PaymentMethod
+  reference_number?: string | null
+  paid_at?: string | null
+  notes?: string | null
+}
+
+export interface VoidInvoicePayload {
+  void_reason: string
+}

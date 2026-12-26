@@ -186,3 +186,59 @@ Endpoints resolve the active clinic via:
 ### 15. `DELETE /api/v1/appointments/{appointmentId}`
 - **Auth**: Staff roles only + Tenant Context
 - **Behavior**: Soft-deletes the appointment (`deleted_at` tombstone — NEVER hard-deletes, RA 9484), freeing the dentist/chair time slot, and appends `audit_logs` (`appointment.deleted`).
+
+---
+
+## Billing Ledger & Philippine BIR / SC-PWD Math (Vertical Slice 5)
+
+All monetary amounts in requests, responses, and database columns are stored and computed in **exact integer centavos** (`BIGINT`, `1 PHP = 100 centavos`) using exact half-up integer arithmetic (`PhilippineBillingCalculator`) to eliminate floating-point rounding drift.
+
+### BIR Tax & Statutory Discount Rules
+Clinic prices on `vat_registered` clinics follow standard Philippine dental clinic **12% VAT-inclusive** pricing. Each invoice captures `tax_status_snapshot` from `clinics.tax_status` at creation time.
+
+| Clinic Tax Status | Patient Type | VATable / VAT-Exempt Sales | 12% VAT | 20% SC/PWD Discount | Final Total |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `non_vat` | Standard | — | `0` | `0` | `subtotal` |
+| `non_vat` | Senior / PWD (RA 9994 / RA 10754) | — | `0` | `round(subtotal * 0.20)` | `subtotal - discount` |
+| `vat_registered` | Standard | `vatable_sales = round(subtotal / 1.12)` | `subtotal - vatable_sales` | `0` | `subtotal` |
+| `vat_registered` | Senior / PWD (RA 9994 / RA 10754) | `vat_exempt_sales = round(subtotal / 1.12)` (`less_vat = subtotal - vat_exempt_sales`) | `0` (VAT-exempt) | `round(vat_exempt_sales * 0.20)` | `vat_exempt_sales - discount` |
+
+### 16. `GET /api/v1/invoices`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` gets `403`)
+- **Query Params**: `status` (`draft` | `issued` | `partially_paid` | `paid` | `voided`), `patient_id` (UUID), `q` (search invoice number, patient name, or phone)
+- **Response (`200 OK`)**: `{ "data": [InvoiceRecord], "meta": { "clinic_tax_status", "invoice_count", "total_billed_centavos", "total_collected_centavos", "total_outstanding_centavos" } }`
+
+### 17. `POST /api/v1/invoices`
+- **Auth**: Staff roles only + Tenant Context
+- **Request Body**:
+  - `patient_id` (UUID, required — must belong to active clinic under PostgreSQL RLS)
+  - `is_senior_or_pwd` (boolean, optional, defaults to `false`)
+  - `senior_pwd_id_number` (string, required when `is_senior_or_pwd` is `true`, max 80)
+  - `status` (`draft` | `issued`, optional, defaults to `issued`)
+  - `items` (non-empty array of `{ "description": string, "quantity": int >= 1, "unit_price_centavos": int >= 0 }`)
+- **Transactional Effects**:
+  1. Snapshots `clinics.tax_status` into `invoices.tax_status_snapshot` and computes exact centavo totals via `PhilippineBillingCalculator`.
+  2. Persists `invoices` and `invoice_items` rows under PostgreSQL RLS.
+  3. Appends `audit_logs` record (`invoice.created`).
+- **Response (`201 Created`)**: Returns serialized `invoice` including `vatable_sales_centavos`, `vat_exempt_sales_centavos`, `less_vat_centavos`, `amount_paid_centavos`, `balance_due_centavos`, `items`, and `payments`.
+
+### 18. `GET /api/v1/invoices/{invoiceId}`
+- **Auth**: Staff roles only + Tenant Context (PostgreSQL RLS returns `404` for other clinics' UUIDs)
+- **Response (`200 OK`)**: `{ "invoice": InvoiceRecord }`
+
+### 19. `POST /api/v1/invoices/{invoiceId}/payments`
+- **Auth**: Staff roles only + Tenant Context
+- **Request Body**:
+  - `amount_centavos` (integer, required, `>= 1`, must not exceed remaining `balance_due_centavos`)
+  - `method` (`cash` | `gcash` | `maya` | `bank_transfer` | `card` | `hmo`, required)
+  - `reference_number` (string, nullable, max 120)
+  - `paid_at` (ISO-8601 datetime, nullable, defaults to current UTC timestamp)
+  - `notes` (string, nullable, max 500)
+- **Behavior**: Rejects payments on `voided` or already `paid` invoices (`422`), rejects overpayments (`422`), records a `payments` row, auto-transitions invoice `status` to `partially_paid` or `paid`, and appends `audit_logs` (`invoice.payment_recorded`).
+- **Response (`201 Created`)**: `{ "message", "payment", "invoice" }`
+
+### 20. `POST /api/v1/invoices/{invoiceId}/void`
+- **Auth**: Staff roles only + Tenant Context
+- **Request Body**: `{ "void_reason": string (min 3, max 500) }`
+- **Behavior**: Marks invoice `status = 'voided'` with `void_reason` and `voided_at` (**never hard-deletes**), sets `balance_due_centavos = 0`, and appends `audit_logs` (`invoice.voided`). Returns `422` if already voided.
+- **Response (`200 OK`)**: `{ "message", "invoice" }`

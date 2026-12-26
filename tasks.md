@@ -54,12 +54,12 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 - [ ] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
 ### Vertical Slice 5 — Billing Ledger & Philippine BIR / SC-PWD Math
-- [ ] Migration: `invoices`, `invoice_items`, and `payments` tables (`clinic_id`, `patient_id`, `tax_status_snapshot`, `is_senior_or_pwd`, `senior_pwd_id_number`, `subtotal_centavos`, `vat_centavos`, `discount_centavos`, `total_centavos`, `status` [`draft`, `issued`, `partially_paid`, `paid`, `voided`], `void_reason`, timestamps) + PostgreSQL RLS policies (no hard-deletes)
-- [ ] Backend: `PhilippineBillingCalculator` service (exact integer centavo math for `non_vat` vs `vat_registered` + **20% Senior Citizen / PWD discount & 12% VAT exemption**)
-- [ ] Backend: `BillingController` (`/api/v1/invoices`, `/api/v1/invoices/{id}/payments`, `/api/v1/invoices/{id}/void`) with `audit_logs` and installment ledger balance tracking
-- [ ] Backend: Unit tests for all BIR VAT / Non-VAT / SC-PWD edge cases + PHPUnit RLS tests
-- [ ] Frontend: Billing Ledger UI in Zone 3 (`Billing Ledger & SC/PWD Math` tab) with live receipt preview, SC/PWD toggle, and installment payment recording
-- [ ] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
+- [x] Migration: `invoices`, `invoice_items`, and `payments` tables (`clinic_id`, `patient_id`, `tax_status_snapshot`, `is_senior_or_pwd`, `senior_pwd_id_number`, `subtotal_centavos`, `vat_centavos`, `discount_centavos`, `total_centavos`, `status` [`draft`, `issued`, `partially_paid`, `paid`, `voided`], `void_reason`, timestamps) + PostgreSQL RLS policies (no hard-deletes)
+- [x] Backend: `PhilippineBillingCalculator` service (exact integer centavo math for `non_vat` vs `vat_registered` + **20% Senior Citizen / PWD discount & 12% VAT exemption**)
+- [x] Backend: `BillingController` (`/api/v1/invoices`, `/api/v1/invoices/{id}/payments`, `/api/v1/invoices/{id}/void`) with `audit_logs` and installment ledger balance tracking
+- [x] Backend: Unit tests for all BIR VAT / Non-VAT / SC-PWD edge cases + PHPUnit RLS tests
+- [x] Frontend: Billing Ledger UI in Zone 3 (`Billing Ledger & SC/PWD Math` tab) with live receipt preview, SC/PWD toggle, and installment payment recording
+- [x] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
 ### Vertical Slice 6 — Private Clinical Media & Sealed Consent PDFs (MinIO / S3)
 - [ ] Migration: `patient_files` table (`id`, `clinic_id`, `patient_id`, `uploaded_by_user_id`, `category` [`intraoral_photo`, `xray`, `scanned_chart`, `sealed_consent_pdf`], `storage_key`, `mime_type`, `size_bytes`, `sha256_hash`, timestamps, `softDeletes`) + PostgreSQL RLS policies

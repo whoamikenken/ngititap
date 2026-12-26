@@ -6,15 +6,22 @@ import type {
   AppointmentVisitType,
   ClinicLandingResponse,
   CreateAppointmentPayload,
+  CreateInvoicePayload,
   CreateWalkInPatientPayload,
+  InvoiceListResponse,
+  InvoiceRecord,
+  InvoiceStatus,
   LoginResponse,
   PatientListResponse,
   PatientRecord,
   PatientRegistrationPayload,
   PatientRegistrationResponse,
+  PaymentRecord,
+  RecordPaymentPayload,
   TransitionAppointmentStatusPayload,
   UpdateAppointmentPayload,
   UpdatePatientPayload,
+  VoidInvoicePayload,
 } from '../types/api'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
@@ -287,6 +294,80 @@ export function deleteAppointment(
     `/api/v1/appointments/${encodeURIComponent(appointmentId)}`,
     {
       method: 'DELETE',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function fetchInvoices(
+  token: string,
+  clinicSlug: string,
+  params: { q?: string; status?: InvoiceStatus | 'all'; patient_id?: string } = {},
+): Promise<InvoiceListResponse> {
+  const qs = new URLSearchParams()
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params.status && params.status !== 'all') qs.set('status', params.status)
+  if (params.patient_id) qs.set('patient_id', params.patient_id)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return apiFetch<InvoiceListResponse>(`/api/v1/invoices${suffix}`, {
+    token,
+    clinicSlug,
+  })
+}
+
+export function fetchInvoice(
+  token: string,
+  clinicSlug: string,
+  invoiceId: string,
+): Promise<{ invoice: InvoiceRecord }> {
+  return apiFetch<{ invoice: InvoiceRecord }>(`/api/v1/invoices/${encodeURIComponent(invoiceId)}`, {
+    token,
+    clinicSlug,
+  })
+}
+
+export function createInvoice(
+  token: string,
+  clinicSlug: string,
+  payload: CreateInvoicePayload,
+): Promise<{ message: string; invoice: InvoiceRecord }> {
+  return apiFetch<{ message: string; invoice: InvoiceRecord }>('/api/v1/invoices', {
+    method: 'POST',
+    body: payload,
+    token,
+    clinicSlug,
+  })
+}
+
+export function recordInvoicePayment(
+  token: string,
+  clinicSlug: string,
+  invoiceId: string,
+  payload: RecordPaymentPayload,
+): Promise<{ message: string; payment: PaymentRecord; invoice: InvoiceRecord }> {
+  return apiFetch<{ message: string; payment: PaymentRecord; invoice: InvoiceRecord }>(
+    `/api/v1/invoices/${encodeURIComponent(invoiceId)}/payments`,
+    {
+      method: 'POST',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function voidInvoice(
+  token: string,
+  clinicSlug: string,
+  invoiceId: string,
+  payload: VoidInvoicePayload,
+): Promise<{ message: string; invoice: InvoiceRecord }> {
+  return apiFetch<{ message: string; invoice: InvoiceRecord }>(
+    `/api/v1/invoices/${encodeURIComponent(invoiceId)}/void`,
+    {
+      method: 'POST',
+      body: payload,
       token,
       clinicSlug,
     },

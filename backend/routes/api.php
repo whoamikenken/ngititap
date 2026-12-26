@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\AppointmentController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BillingController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
 use App\Http\Controllers\Api\V1\PatientController;
 use App\Http\Controllers\Api\V1\PatientRegistrationController;
@@ -76,6 +77,21 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/appointments/{appointmentId}', [AppointmentController::class, 'destroy'])
                 ->whereUuid('appointmentId')
                 ->name('api.v1.appointments.destroy');
+
+            // Billing Ledger, Philippine BIR / SC-PWD Math & Installments (no hard deletes)
+            Route::get('/invoices', [BillingController::class, 'index'])
+                ->name('api.v1.invoices.index');
+            Route::post('/invoices', [BillingController::class, 'store'])
+                ->name('api.v1.invoices.store');
+            Route::get('/invoices/{invoiceId}', [BillingController::class, 'show'])
+                ->whereUuid('invoiceId')
+                ->name('api.v1.invoices.show');
+            Route::post('/invoices/{invoiceId}/payments', [BillingController::class, 'storePayment'])
+                ->whereUuid('invoiceId')
+                ->name('api.v1.invoices.payments.store');
+            Route::post('/invoices/{invoiceId}/void', [BillingController::class, 'void'])
+                ->whereUuid('invoiceId')
+                ->name('api.v1.invoices.void');
         });
     });
 });

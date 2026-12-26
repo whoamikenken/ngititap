@@ -20,6 +20,7 @@ import { useAuth } from '../../lib/auth-context'
 import { getClinicDb } from '../../lib/dexie'
 import { resolveClinicSlug, withTenantPath } from '../../lib/tenant'
 import type { AllowedClinicFont } from '../../types/api'
+import { BillingLedgerView } from '../billing/BillingLedgerView'
 import { PatientDirectoryView } from '../patients/PatientDirectoryView'
 import { PatientPortalView } from '../patients/PatientPortalView'
 import { ScheduleQueueView } from '../schedule/ScheduleQueueView'
@@ -325,6 +326,12 @@ export function ClinicWorkspaceShell() {
               token={token}
               clinicId={activeClinicId}
               clinicSlug={activeClinicSlug}
+            />
+          ) : activeTab === 'billing' && token && activeClinicId && activeMembership ? (
+            <BillingLedgerView
+              token={token}
+              clinicSlug={activeClinicSlug}
+              clinicName={activeMembership.clinic_name}
             />
           ) : activeTab === 'settings' ? (
             <div className="mt-6 max-w-xl">
