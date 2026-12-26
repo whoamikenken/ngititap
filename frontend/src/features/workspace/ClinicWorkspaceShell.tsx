@@ -22,6 +22,7 @@ import { resolveClinicSlug, withTenantPath } from '../../lib/tenant'
 import type { AllowedClinicFont } from '../../types/api'
 import { PatientDirectoryView } from '../patients/PatientDirectoryView'
 import { PatientPortalView } from '../patients/PatientPortalView'
+import { ScheduleQueueView } from '../schedule/ScheduleQueueView'
 
 type WorkspaceTab =
   | 'patients'
@@ -318,6 +319,12 @@ export function ClinicWorkspaceShell() {
               clinicId={activeClinicId}
               clinicSlug={activeClinicSlug}
               role={activeMembership.role}
+            />
+          ) : activeTab === 'schedule' && token && activeClinicId ? (
+            <ScheduleQueueView
+              token={token}
+              clinicId={activeClinicId}
+              clinicSlug={activeClinicSlug}
             />
           ) : activeTab === 'settings' ? (
             <div className="mt-6 max-w-xl">

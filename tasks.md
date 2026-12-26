@@ -32,11 +32,11 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 ## Pending — Phase-1 MVP Core Modules
 
 ### Vertical Slice 2 — Schedule & Walk-In Queue
-- [ ] Migration: `appointments` table (`id`, `clinic_id`, `patient_id`, `dentist_user_id`, `chair_label`, `scheduled_start`, `scheduled_end`, `status` [`scheduled`, `checked_in`, `in_chair`, `completed`, `cancelled`, `no_show`], `visit_type` [`appointment`, `walk_in`], `notes`, timestamps, `softDeletes`) + PostgreSQL RLS policies
-- [ ] Backend: `Appointment` model (`BelongsToClinic`, `SoftDeletes`), Form Requests, `AppointmentController` (`/api/v1/appointments`, status transition endpoint, dentist/date filters, `audit_logs`)
-- [ ] Backend: PHPUnit RLS & scheduling conflict/status tests as `ngititap_app`
-- [ ] Frontend: Daily schedule & live walk-in queue UI in Zone 3 (`Schedule` tab) with quick check-in/in-chair/complete transitions and Dexie offline cache
-- [ ] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
+- [x] Migration: `appointments` table (`id`, `clinic_id`, `patient_id`, `dentist_user_id`, `chair_label`, `scheduled_start`, `scheduled_end`, `status` [`scheduled`, `checked_in`, `in_chair`, `completed`, `cancelled`, `no_show`], `visit_type` [`appointment`, `walk_in`], `notes`, timestamps, `softDeletes`) + PostgreSQL RLS policies
+- [x] Backend: `Appointment` model (`BelongsToClinic`, `SoftDeletes`), Form Requests, `AppointmentController` (`/api/v1/appointments`, status transition endpoint, dentist/date filters, `audit_logs`)
+- [x] Backend: PHPUnit RLS & scheduling conflict/status tests as `ngititap_app`
+- [x] Frontend: Daily schedule & live walk-in queue UI in Zone 3 (`Schedule` tab) with quick check-in/in-chair/complete transitions and Dexie offline cache
+- [x] Docs: Update [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 
 ### Vertical Slice 3 — 5-Surface FDI Odontogram
 - [ ] Migration: `odontogram_entries` table (`id`, `clinic_id`, `patient_id`, `recorded_by_user_id`, `tooth_fdi` [11–48, 51–85], `surface` [`occlusal`, `mesial`, `distal`, `buccal`, `lingual`, `whole`], `condition_code`, `notes`, `recorded_at`, timestamps, `softDeletes`) + PostgreSQL RLS policies
@@ -82,6 +82,12 @@ Tracks completed vertical slices and all remaining Phase-1 MVP, offline resilien
 ---
 
 ## Pending — Offline Resilience, Testing & DevOps
+
+### Cloudflare Dev Domain & Automatic Clinic Subdomains (`ngititap.live`)
+- [ ] Cloudflare & Tunnel: Create `ngititap-dev` Cloudflare Tunnel via `cloudflared` and configure proxied DNS `CNAME` records for `ngititap.live` (`@`) and `*.ngititap.live` (`*`) (staying on 1st-level subdomains for Cloudflare Free Universal SSL), routing both to `http://127.0.0.1:5173` (optional: add Cloudflare Access Zero Trust policy to restrict public access to dev)
+- [ ] Frontend: Add env-gated HTTPS HMR config (`hmr: { clientPort: 443 }`) in `frontend/vite.config.ts`, tighten DNS-label slug regex in `frontend/src/lib/tenant.ts` to max 63 characters (RFC 1035), and show a clean "Clinic not found" view when an unknown `*.ngititap.live` subdomain returns `404`
+- [ ] Backend: Allow `ngititap.live` and `*.ngititap.live` in `backend/config/cors.php` and `SANCTUM_STATEFUL_DOMAINS` (`backend/.env.example`), and configure `$middleware->trustProxies(...)` in `backend/bootstrap/app.php` so HTTPS scheme and real client IPs (RA 10173 `patient_consents.ip_address`, rate limiting) are preserved behind Cloudflare
+- [ ] Clinic Provisioning: Add clinic onboarding API endpoint / Artisan command with strict DNS-safe unique slug validation (max 63 chars, rejecting reserved slugs `www`, `api`, `app`, `admin`, `ngititap`, `mail`, `dev`, `staging`) that provisions `clinics`, default `clinic_landing_configs`, and owner `clinic_memberships` in one transaction so `https://{slug}.ngititap.live` activates automatically via wildcard DNS
 
 ### Offline Outbox Sync Engine
 - [ ] Implement Dexie `outbox` background sync worker in `frontend/src/lib/sync.ts` with idempotency keys (`X-Idempotency-Key`), exponential backoff, and online-event auto-flush

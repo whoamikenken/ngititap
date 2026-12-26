@@ -105,3 +105,84 @@ Endpoints resolve the active clinic via:
 ### 10. `GET /api/v1/patient/me`
 - **Auth**: Bearer token (`auth:sanctum`) + Tenant Context
 - **Behavior**: Returns only the authenticated user's own patient chart and RA 10173 consent record in the active clinic.
+
+---
+
+### 11. `GET /api/v1/appointments`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` gets `403`)
+- **Query Params**:
+  - `date` (`YYYY-MM-DD`, optional — filters visits overlapping that calendar day)
+  - `dentist_user_id` (UUID, optional)
+  - `patient_id` (UUID, optional)
+  - `status` (`scheduled` | `checked_in` | `in_chair` | `completed` | `cancelled` | `no_show`, or comma-separated list)
+  - `visit_type` (`appointment` | `walk_in`)
+- **Response (`200 OK`)**:
+```json
+{
+  "data": [
+    {
+      "id": "uuid",
+      "clinic_id": "uuid",
+      "patient_id": "uuid",
+      "dentist_user_id": "uuid",
+      "chair_label": "Chair 1",
+      "scheduled_start": "2026-12-28T09:00:00+00:00",
+      "scheduled_end": "2026-12-28T09:45:00+00:00",
+      "status": "scheduled",
+      "visit_type": "appointment",
+      "notes": "Routine scaling & polishing",
+      "patient": {
+        "id": "uuid",
+        "first_name": "Clarissa",
+        "last_name": "Mendoza",
+        "phone": "+639175001122",
+        "life_threatening_allergies": ["Penicillin", "Latex"]
+      },
+      "dentist": {
+        "id": "uuid",
+        "name": "Dr. Maria Santos, DMD"
+      }
+    }
+  ],
+  "meta": {
+    "total": 1,
+    "walk_in_waiting_count": 0,
+    "in_chair_count": 0,
+    "completed_count": 0,
+    "providers": [{ "id": "uuid", "name": "Dr. Maria Santos, DMD", "role": "owner" }]
+  }
+}
+```
+
+### 12. `POST /api/v1/appointments`
+- **Auth**: Staff roles only + Tenant Context
+- **Request Body**:
+  - `patient_id` (UUID, required — must exist in the active clinic under PostgreSQL RLS)
+  - `dentist_user_id` (UUID, nullable — if supplied, must be an active `owner`, `associate_dentist`, or `hygienist` in the clinic)
+  - `chair_label` (string, nullable, max 64)
+  - `scheduled_start` (ISO-8601 timestamptz — required for `appointment`; defaults to `now()` when omitted for `walk_in`)
+  - `scheduled_end` (ISO-8601 timestamptz, must be after `scheduled_start` — defaults to `+30 minutes` when omitted for `walk_in`)
+  - `visit_type` (`appointment` | `walk_in`, defaults to `appointment`)
+  - `status` (`scheduled` | `checked_in`, defaults to `scheduled` for `appointment` and `checked_in` for `walk_in`)
+  - `notes` (string, nullable, max 2000)
+- **Conflict Validation (`422 Unprocessable Entity`)**: Rejects overlapping half-open time slots (`existing.start < new.end AND existing.end > new.start`) for the same `dentist_user_id` or case-insensitive `chair_label` among active visits (`scheduled`, `checked_in`, `in_chair`). Back-to-back slots do not conflict; `completed`, `cancelled`, `no_show`, and soft-deleted visits free their slot.
+- **Effects**: Inserts row into `appointments` and appends `audit_logs` (`appointment.created`).
+- **Response (`201 Created`)**: `{ "message": "...", "appointment": AppointmentRecord }`
+
+### 13. `GET /api/v1/appointments/{appointmentId}` & `PATCH /api/v1/appointments/{appointmentId}`
+- **Auth**: Staff roles only + Tenant Context (PostgreSQL RLS returns `404` for other clinics' UUIDs)
+- **Behavior**: Reads or updates `patient_id`, `dentist_user_id`, `chair_label`, `scheduled_start`, `scheduled_end`, `visit_type`, and `notes`. Updates re-validate dentist/chair time conflicts (excluding the appointment itself) and append `audit_logs` (`appointment.updated`).
+
+### 14. `PATCH /api/v1/appointments/{appointmentId}/status`
+- **Auth**: Staff roles only + Tenant Context
+- **Request Body**: `{ "status": "checked_in" | "in_chair" | "completed" | "cancelled" | "no_show", "dentist_user_id"?: "uuid|null", "chair_label"?: "string|null", "notes"?: "string|null" }`
+- **Workflow Transitions**:
+  - `scheduled` → `checked_in`, `in_chair`, `cancelled`, `no_show`
+  - `checked_in` → `in_chair`, `cancelled`, `no_show`
+  - `in_chair` → `completed`, `checked_in`, `cancelled`
+  - `completed`, `cancelled`, `no_show` → terminal (`422` on further transitions)
+- **Effects**: Re-checks dentist/chair overlap conflicts when transitioning into an active status with a newly assigned provider/chair, updates status, and appends `audit_logs` (`appointment.status_changed`).
+
+### 15. `DELETE /api/v1/appointments/{appointmentId}`
+- **Auth**: Staff roles only + Tenant Context
+- **Behavior**: Soft-deletes the appointment (`deleted_at` tombstone — NEVER hard-deletes, RA 9484), freeing the dentist/chair time slot, and appends `audit_logs` (`appointment.deleted`).

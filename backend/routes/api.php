@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\AppointmentController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
 use App\Http\Controllers\Api\V1\PatientController;
@@ -57,6 +58,24 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/patients/{patientId}/restore', [PatientController::class, 'restore'])
                 ->whereUuid('patientId')
                 ->name('api.v1.patients.restore');
+
+            // Staff Schedule & Walk-In Queue (soft-delete only; RA 9484)
+            Route::get('/appointments', [AppointmentController::class, 'index'])
+                ->name('api.v1.appointments.index');
+            Route::post('/appointments', [AppointmentController::class, 'store'])
+                ->name('api.v1.appointments.store');
+            Route::get('/appointments/{appointmentId}', [AppointmentController::class, 'show'])
+                ->whereUuid('appointmentId')
+                ->name('api.v1.appointments.show');
+            Route::patch('/appointments/{appointmentId}', [AppointmentController::class, 'update'])
+                ->whereUuid('appointmentId')
+                ->name('api.v1.appointments.update');
+            Route::patch('/appointments/{appointmentId}/status', [AppointmentController::class, 'transitionStatus'])
+                ->whereUuid('appointmentId')
+                ->name('api.v1.appointments.status');
+            Route::delete('/appointments/{appointmentId}', [AppointmentController::class, 'destroy'])
+                ->whereUuid('appointmentId')
+                ->name('api.v1.appointments.destroy');
         });
     });
 });

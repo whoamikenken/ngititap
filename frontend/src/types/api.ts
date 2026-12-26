@@ -183,3 +183,89 @@ export interface UpdatePatientPayload {
   life_threatening_allergies?: string[]
   medical_history_json?: Record<string, unknown>
 }
+
+export type AppointmentStatus =
+  | 'scheduled'
+  | 'checked_in'
+  | 'in_chair'
+  | 'completed'
+  | 'cancelled'
+  | 'no_show'
+
+export type AppointmentVisitType = 'appointment' | 'walk_in'
+
+export interface AppointmentPatientSummary {
+  id: string
+  first_name: string
+  last_name: string
+  phone: string
+  life_threatening_allergies: string[]
+}
+
+export interface AppointmentDentistSummary {
+  id: string
+  name: string
+}
+
+export interface ScheduleProviderSummary {
+  id: string
+  name: string
+  role: ClinicRole
+}
+
+export interface AppointmentRecord {
+  id: string
+  clinic_id: string
+  patient_id: string
+  dentist_user_id: string | null
+  chair_label: string | null
+  scheduled_start: string
+  scheduled_end: string
+  status: AppointmentStatus
+  visit_type: AppointmentVisitType
+  notes: string | null
+  created_at: string | null
+  updated_at: string | null
+  deleted_at: string | null
+  patient: AppointmentPatientSummary | null
+  dentist: AppointmentDentistSummary | null
+}
+
+export interface AppointmentListResponse {
+  data: AppointmentRecord[]
+  meta: {
+    total: number
+    walk_in_waiting_count: number
+    in_chair_count: number
+    completed_count: number
+    providers: ScheduleProviderSummary[]
+  }
+}
+
+export interface CreateAppointmentPayload {
+  patient_id: string
+  dentist_user_id?: string | null
+  chair_label?: string | null
+  scheduled_start?: string
+  scheduled_end?: string
+  visit_type?: AppointmentVisitType
+  status?: 'scheduled' | 'checked_in'
+  notes?: string | null
+}
+
+export interface UpdateAppointmentPayload {
+  patient_id?: string
+  dentist_user_id?: string | null
+  chair_label?: string | null
+  scheduled_start?: string
+  scheduled_end?: string
+  visit_type?: AppointmentVisitType
+  notes?: string | null
+}
+
+export interface TransitionAppointmentStatusPayload {
+  status: AppointmentStatus
+  dentist_user_id?: string | null
+  chair_label?: string | null
+  notes?: string | null
+}

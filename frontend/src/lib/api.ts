@@ -1,12 +1,19 @@
 import type {
   ApiErrorPayload,
+  AppointmentListResponse,
+  AppointmentRecord,
+  AppointmentStatus,
+  AppointmentVisitType,
   ClinicLandingResponse,
+  CreateAppointmentPayload,
   CreateWalkInPatientPayload,
   LoginResponse,
   PatientListResponse,
   PatientRecord,
   PatientRegistrationPayload,
   PatientRegistrationResponse,
+  TransitionAppointmentStatusPayload,
+  UpdateAppointmentPayload,
   UpdatePatientPayload,
 } from '../types/api'
 
@@ -197,4 +204,91 @@ export function fetchMyPatientProfile(
     token,
     clinicSlug,
   })
+}
+
+export function fetchAppointments(
+  token: string,
+  clinicSlug: string,
+  params: {
+    date?: string
+    dentist_user_id?: string
+    status?: AppointmentStatus | ''
+    visit_type?: AppointmentVisitType | ''
+    patient_id?: string
+  } = {},
+): Promise<AppointmentListResponse> {
+  const qs = new URLSearchParams()
+  if (params.date) qs.set('date', params.date)
+  if (params.dentist_user_id) qs.set('dentist_user_id', params.dentist_user_id)
+  if (params.status) qs.set('status', params.status)
+  if (params.visit_type) qs.set('visit_type', params.visit_type)
+  if (params.patient_id) qs.set('patient_id', params.patient_id)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+
+  return apiFetch<AppointmentListResponse>(`/api/v1/appointments${suffix}`, {
+    token,
+    clinicSlug,
+  })
+}
+
+export function createAppointment(
+  token: string,
+  clinicSlug: string,
+  payload: CreateAppointmentPayload,
+): Promise<{ message: string; appointment: AppointmentRecord }> {
+  return apiFetch<{ message: string; appointment: AppointmentRecord }>('/api/v1/appointments', {
+    method: 'POST',
+    body: payload,
+    token,
+    clinicSlug,
+  })
+}
+
+export function updateAppointment(
+  token: string,
+  clinicSlug: string,
+  appointmentId: string,
+  payload: UpdateAppointmentPayload,
+): Promise<{ message: string; appointment: AppointmentRecord }> {
+  return apiFetch<{ message: string; appointment: AppointmentRecord }>(
+    `/api/v1/appointments/${encodeURIComponent(appointmentId)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function transitionAppointmentStatus(
+  token: string,
+  clinicSlug: string,
+  appointmentId: string,
+  payload: TransitionAppointmentStatusPayload,
+): Promise<{ message: string; appointment: AppointmentRecord }> {
+  return apiFetch<{ message: string; appointment: AppointmentRecord }>(
+    `/api/v1/appointments/${encodeURIComponent(appointmentId)}/status`,
+    {
+      method: 'PATCH',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function deleteAppointment(
+  token: string,
+  clinicSlug: string,
+  appointmentId: string,
+): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(
+    `/api/v1/appointments/${encodeURIComponent(appointmentId)}`,
+    {
+      method: 'DELETE',
+      token,
+      clinicSlug,
+    },
+  )
 }
