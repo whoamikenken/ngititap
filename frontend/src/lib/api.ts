@@ -1,9 +1,13 @@
 import type {
   ApiErrorPayload,
   ClinicLandingResponse,
+  CreateWalkInPatientPayload,
   LoginResponse,
+  PatientListResponse,
+  PatientRecord,
   PatientRegistrationPayload,
   PatientRegistrationResponse,
+  UpdatePatientPayload,
 } from '../types/api'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
@@ -111,4 +115,86 @@ export function updateClinicLandingConfig(
       clinicSlug,
     },
   )
+}
+
+export function fetchPatients(
+  token: string,
+  clinicSlug: string,
+  params: { q?: string; archived?: 'exclude' | 'only' | 'with' } = {},
+): Promise<PatientListResponse> {
+  const qs = new URLSearchParams()
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params.archived && params.archived !== 'exclude') qs.set('archived', params.archived)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return apiFetch<PatientListResponse>(`/api/v1/patients${suffix}`, {
+    token,
+    clinicSlug,
+  })
+}
+
+export function createWalkInPatient(
+  token: string,
+  clinicSlug: string,
+  payload: CreateWalkInPatientPayload,
+): Promise<{ message: string; patient: PatientRecord }> {
+  return apiFetch<{ message: string; patient: PatientRecord }>('/api/v1/patients', {
+    method: 'POST',
+    body: payload,
+    token,
+    clinicSlug,
+  })
+}
+
+export function updatePatient(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  payload: UpdatePatientPayload,
+): Promise<{ message: string; patient: PatientRecord }> {
+  return apiFetch<{ message: string; patient: PatientRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function archivePatient(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(`/api/v1/patients/${encodeURIComponent(patientId)}`, {
+    method: 'DELETE',
+    token,
+    clinicSlug,
+  })
+}
+
+export function restorePatient(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+): Promise<{ message: string; patient: PatientRecord }> {
+  return apiFetch<{ message: string; patient: PatientRecord }>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/restore`,
+    {
+      method: 'POST',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function fetchMyPatientProfile(
+  token: string,
+  clinicSlug: string,
+): Promise<{ patient: PatientRecord }> {
+  return apiFetch<{ patient: PatientRecord }>('/api/v1/patient/me', {
+    token,
+    clinicSlug,
+  })
 }

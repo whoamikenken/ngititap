@@ -33,6 +33,15 @@ class PatientRegistrationController extends Controller
         $clinic = $this->tenantContext->clinic();
         abort_if($clinic === null, Response::HTTP_NOT_FOUND, 'Clinic not found.');
 
+        $capEnforced = $clinic->plan_tier === 'free_capped'
+            || ($clinic->plan_tier === 'reverse_trial' && $clinic->trial_ends_at !== null && $clinic->trial_ends_at->isPast());
+
+        if ($capEnforced && Patient::query()->count() >= $clinic->patient_cap) {
+            return response()->json([
+                'message' => 'This clinic has reached its active patient registration limit. Please contact the clinic front desk.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
         $data = $request->validated();
 
         $user = User::query()->where('email', $data['email'])->first();

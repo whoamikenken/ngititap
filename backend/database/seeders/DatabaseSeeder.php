@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\Clinic;
 use App\Models\ClinicLandingConfig;
 use App\Models\ClinicMembership;
+use App\Models\Patient;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -84,6 +85,30 @@ class DatabaseSeeder extends Seeder
                     ],
                     'show_doctors_section' => true,
                 ],
+                samplePatients: [
+                    [
+                        'first_name' => 'Clarissa',
+                        'last_name' => 'Mendoza',
+                        'birthdate' => '1991-08-19',
+                        'sex' => 'female',
+                        'phone' => '+639175001122',
+                        'email' => 'clarissa.mendoza@example.test',
+                        'guardian_name' => null,
+                        'life_threatening_allergies' => ['Penicillin', 'Latex'],
+                        'medical_history_json' => ['hypertension' => false, 'asthma' => true, 'notes' => 'Mild seasonal asthma; uses inhaler PRN.'],
+                    ],
+                    [
+                        'first_name' => 'Mateo',
+                        'last_name' => 'Villanueva',
+                        'birthdate' => '2016-04-07',
+                        'sex' => 'male',
+                        'phone' => '+639175003344',
+                        'email' => null,
+                        'guardian_name' => 'Elena Villanueva (Mother)',
+                        'life_threatening_allergies' => [],
+                        'medical_history_json' => ['notes' => 'Pediatric walk-in patient for pit-and-fissure sealants.'],
+                    ],
+                ],
             );
 
             $this->seedClinic(
@@ -139,6 +164,19 @@ class DatabaseSeeder extends Seeder
                     ],
                     'show_doctors_section' => true,
                 ],
+                samplePatients: [
+                    [
+                        'first_name' => 'Rafael',
+                        'last_name' => 'Aquino',
+                        'birthdate' => '2004-11-28',
+                        'sex' => 'male',
+                        'phone' => '+639186007788',
+                        'email' => 'rafael.aquino@example.test',
+                        'guardian_name' => null,
+                        'life_threatening_allergies' => ['Lidocaine (Epinephrine-sensitive)'],
+                        'medical_history_json' => ['notes' => 'Self-ligating upper & lower braces adjustment plan.'],
+                    ],
+                ],
             );
         } finally {
             DB::setDefaultConnection($previousDefault);
@@ -149,11 +187,13 @@ class DatabaseSeeder extends Seeder
      * @param  array<string, mixed>  $clinicAttributes
      * @param  array{name: string, email: string, phone: string}  $ownerAttributes
      * @param  array<string, mixed>  $landingAttributes
+     * @param  list<array<string, mixed>>  $samplePatients
      */
     private function seedClinic(
         array $clinicAttributes,
         array $ownerAttributes,
         array $landingAttributes,
+        array $samplePatients = [],
     ): void {
         $clinic = Clinic::query()->updateOrCreate(
             ['slug' => $clinicAttributes['slug']],
@@ -201,6 +241,17 @@ class DatabaseSeeder extends Seeder
                 'metadata_json' => ['slug' => $clinic->slug, 'plan_tier' => $clinic->plan_tier],
                 'ip_address' => '127.0.0.1',
             ]);
+        }
+
+        foreach ($samplePatients as $patientData) {
+            Patient::withTrashed()->updateOrCreate(
+                [
+                    'clinic_id' => $clinic->id,
+                    'phone' => $patientData['phone'],
+                    'first_name' => $patientData['first_name'],
+                ],
+                array_merge($patientData, ['clinic_id' => $clinic->id]),
+            );
         }
     }
 }

@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import type { PatientRecord } from '../types/api'
 
 export interface OutboxMutation {
   id?: number
@@ -14,6 +15,14 @@ export interface OfflineMetaRecord {
   updatedAt: string
 }
 
+export interface CachedPatientRow {
+  id: string
+  lastName: string
+  phone: string
+  updatedAt: string
+  record: PatientRecord
+}
+
 /**
  * Strict per-tenant Dexie IndexedDB database (`ngititap_${clinicId}`).
  * Prevents cross-tenant clinical cache or offline outbox bleed on shared clinic tablets.
@@ -21,12 +30,18 @@ export interface OfflineMetaRecord {
 export class NgitiTapClinicDb extends Dexie {
   outbox!: EntityTable<OutboxMutation, 'id'>
   clinicMeta!: EntityTable<OfflineMetaRecord, 'key'>
+  patientsCache!: EntityTable<CachedPatientRow, 'id'>
 
   constructor(clinicId: string) {
     super(`ngititap_${clinicId}`)
     this.version(1).stores({
       outbox: '++id, type, status, createdAt',
       clinicMeta: '&key, updatedAt',
+    })
+    this.version(2).stores({
+      outbox: '++id, type, status, createdAt',
+      clinicMeta: '&key, updatedAt',
+      patientsCache: '&id, lastName, phone, updatedAt',
     })
   }
 }

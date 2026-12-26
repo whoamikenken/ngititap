@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
+use App\Http\Controllers\Api\V1\PatientController;
 use App\Http\Controllers\Api\V1\PatientRegistrationController;
 use Illuminate\Support\Facades\Route;
 
@@ -34,6 +35,28 @@ Route::prefix('v1')->group(function (): void {
         Route::middleware('tenant')->group(function (): void {
             Route::patch('/clinic/landing-config', [ClinicLandingController::class, 'update'])
                 ->name('api.v1.clinic.landing-config.update');
+
+            // Patient Portal self-view
+            Route::get('/patient/me', [PatientController::class, 'me'])
+                ->name('api.v1.patient.me');
+
+            // Staff Patient Directory & Clinical Chart CRUD (soft-delete only; RA 9484)
+            Route::get('/patients', [PatientController::class, 'index'])
+                ->name('api.v1.patients.index');
+            Route::post('/patients', [PatientController::class, 'store'])
+                ->name('api.v1.patients.store');
+            Route::get('/patients/{patientId}', [PatientController::class, 'show'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.show');
+            Route::patch('/patients/{patientId}', [PatientController::class, 'update'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.update');
+            Route::delete('/patients/{patientId}', [PatientController::class, 'destroy'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.destroy');
+            Route::post('/patients/{patientId}/restore', [PatientController::class, 'restore'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.restore');
         });
     });
 });

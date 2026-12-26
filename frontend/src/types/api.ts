@@ -123,3 +123,63 @@ export interface ApiErrorPayload {
   message?: string
   errors?: Record<string, string[]>
 }
+
+export interface PatientConsentSummary {
+  id: string
+  consent_version: string
+  consented_at: string | null
+}
+
+export interface PatientRecord {
+  id: string
+  clinic_id: string
+  user_id: string | null
+  first_name: string
+  last_name: string
+  birthdate: string | null
+  sex: 'male' | 'female' | 'other' | 'prefer_not_to_say'
+  phone: string
+  email: string | null
+  guardian_name: string | null
+  life_threatening_allergies: string[]
+  medical_history_json: Record<string, unknown>
+  is_walk_in: boolean
+  created_at: string | null
+  updated_at: string | null
+  deleted_at: string | null
+  consents: PatientConsentSummary[]
+}
+
+export interface PatientListResponse {
+  data: PatientRecord[]
+  meta: {
+    active_count: number
+    patient_cap: number
+    plan_tier: string
+    cap_enforced: boolean
+  }
+}
+
+export interface CreateWalkInPatientPayload {
+  first_name: string
+  last_name: string
+  birthdate: string
+  sex: 'male' | 'female' | 'other' | 'prefer_not_to_say'
+  phone: string
+  email?: string | null
+  guardian_name?: string | null
+  life_threatening_allergies?: string[]
+  medical_history_json?: Record<string, unknown>
+}
+
+export interface UpdatePatientPayload {
+  first_name?: string
+  last_name?: string
+  birthdate?: string
+  sex?: 'male' | 'female' | 'other' | 'prefer_not_to_say'
+  phone?: string
+  email?: string | null
+  guardian_name?: string | null
+  life_threatening_allergies?: string[]
+  medical_history_json?: Record<string, unknown>
+}

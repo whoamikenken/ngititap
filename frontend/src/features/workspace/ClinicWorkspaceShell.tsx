@@ -9,6 +9,7 @@ import {
   Receipt,
   Settings,
   Smile,
+  Users,
   Wifi,
   WifiOff,
 } from 'lucide-react'
@@ -19,8 +20,11 @@ import { useAuth } from '../../lib/auth-context'
 import { getClinicDb } from '../../lib/dexie'
 import { resolveClinicSlug, withTenantPath } from '../../lib/tenant'
 import type { AllowedClinicFont } from '../../types/api'
+import { PatientDirectoryView } from '../patients/PatientDirectoryView'
+import { PatientPortalView } from '../patients/PatientPortalView'
 
 type WorkspaceTab =
+  | 'patients'
   | 'schedule'
   | 'odontogram'
   | 'treatments'
@@ -29,6 +33,12 @@ type WorkspaceTab =
   | 'settings'
 
 const MODULES: { id: WorkspaceTab; label: string; description: string; icon: typeof CalendarDays }[] = [
+  {
+    id: 'patients',
+    label: 'Patients & Charts',
+    description: 'Walk-in & portal patient directory, persistent allergy alerts, and RA 9484 archiving.',
+    icon: Users,
+  },
   {
     id: 'schedule',
     label: 'Schedule & Queue',
@@ -79,7 +89,7 @@ export function ClinicWorkspaceShell() {
   const { isAuthenticated, user, token, memberships, logout } = useAuth()
   const clinicSlug = resolveClinicSlug(location.search)
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('schedule')
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('patients')
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine)
   const [dexieStatus, setDexieStatus] = useState<string>('Initializing…')
 
@@ -186,6 +196,7 @@ export function ClinicWorkspaceShell() {
 
   const currentModule = MODULES.find((m) => m.id === activeTab) ?? MODULES[0]
   const isOwner = activeMembership?.role === 'owner'
+  const isPatientRole = activeMembership?.role === 'patient'
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
@@ -247,6 +258,17 @@ export function ClinicWorkspaceShell() {
       </header>
 
       {/* Main Workspace Grid */}
+      {isPatientRole && token ? (
+        <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <PatientPortalView
+              token={token}
+              clinicSlug={activeClinicSlug}
+              clinicName={activeMembership?.clinic_name ?? activeClinicSlug}
+            />
+          </div>
+        </main>
+      ) : (
       <div className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[260px_1fr]">
         <aside className="space-y-4">
           <nav aria-label="Phase-1 MVP Modules" className="rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
@@ -290,7 +312,14 @@ export function ClinicWorkspaceShell() {
             <p className="mt-1 text-sm text-slate-600">{currentModule.description}</p>
           </div>
 
-          {activeTab === 'settings' ? (
+          {activeTab === 'patients' && token && activeClinicId && activeMembership ? (
+            <PatientDirectoryView
+              token={token}
+              clinicId={activeClinicId}
+              clinicSlug={activeClinicSlug}
+              role={activeMembership.role}
+            />
+          ) : activeTab === 'settings' ? (
             <div className="mt-6 max-w-xl">
               {!isOwner ? (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -399,6 +428,7 @@ export function ClinicWorkspaceShell() {
           )}
         </main>
       </div>
+      )}
     </div>
   )
 }
