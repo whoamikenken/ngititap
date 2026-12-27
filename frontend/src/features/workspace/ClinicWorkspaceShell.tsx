@@ -32,6 +32,7 @@ import { useAuth } from '../../lib/auth-context'
 import { getClinicDb } from '../../lib/dexie'
 import { useOutboxSync } from '../../lib/sync'
 import { resolveClinicSlug, withTenantPath } from '../../lib/tenant'
+import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { useWorkspaceTheme } from '../../lib/workspaceTheme'
 import type { ClinicRole } from '../../types/api'
 import { BillingLedgerView } from '../billing/BillingLedgerView'
@@ -267,6 +268,18 @@ export function ClinicWorkspaceShell() {
     [canSwitchPortal],
   )
 
+  const currentModule =
+    visibleModules.find((m) => m.id === effectiveTab) ?? visibleModules[0] ?? MODULES[0]
+  const resolvedClinicName =
+    landingData?.clinic.name ?? activeMembership?.clinic_name ?? activeClinicSlug
+  const workspaceTabTitle = isPatientRole
+    ? `Patient Portal — ${resolvedClinicName}`
+    : portalMode === 'dentist'
+      ? `Dentist Portal — ${resolvedClinicName}`
+      : `${currentModule.label} — ${resolvedClinicName}`
+
+  useDocumentTitle(isAuthenticated && user ? workspaceTabTitle : undefined)
+
   if (!isAuthenticated || !user) {
     return <Navigate to={withTenantPath('/login', clinicSlug)} replace />
   }
@@ -276,10 +289,6 @@ export function ClinicWorkspaceShell() {
     navigate(withTenantPath('/', activeClinicSlug), { replace: true })
   }
 
-  const currentModule =
-    visibleModules.find((m) => m.id === effectiveTab) ?? visibleModules[0] ?? MODULES[0]
-  const resolvedClinicName =
-    landingData?.clinic.name ?? activeMembership?.clinic_name ?? activeClinicSlug
   const defaultToothNotation = landingData?.clinic.default_tooth_notation ?? 'fdi'
 
   const sharedViewProps: WorkspaceModuleViewProps | null =

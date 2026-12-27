@@ -3,6 +3,7 @@ import { AlertCircle, Building2, Globe, RefreshCw } from 'lucide-react'
 import { type CSSProperties, type ComponentType, Suspense, lazy } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ApiRequestError, fetchClinicLanding } from '../../lib/api'
+import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import {
   getRootDomainUrl,
   isSubdomainTenantHost,
@@ -71,6 +72,12 @@ export function ClinicLandingRenderer() {
     retry: (failureCount, err) =>
       !(err instanceof ApiRequestError && err.status === 404) && failureCount < 1,
   })
+
+  const isNotFoundError = error instanceof ApiRequestError && error.status === 404
+  useDocumentTitle(
+    data?.clinic.name ??
+      (isError ? (isNotFoundError ? 'Clinic Not Found — NgitiTap' : 'NgitiTap') : undefined),
+  )
 
   if (isLoading) {
     return <LandingLoadingState />

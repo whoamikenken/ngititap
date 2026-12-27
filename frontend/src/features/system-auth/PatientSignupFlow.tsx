@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ApiRequestError, fetchClinicLanding, registerPatient } from '../../lib/api'
 import { useAuth } from '../../lib/auth-context'
 import { resolveClinicSlug, withTenantPath } from '../../lib/tenant'
+import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { ClinicTrustHeader } from './ClinicTrustHeader'
 
 /**
@@ -25,6 +26,8 @@ export function PatientSignupFlow() {
   })
 
   const clinicName = landingData?.clinic.name ?? clinicSlug
+
+  useDocumentTitle(`Patient Registration — ${clinicName}`)
 
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
