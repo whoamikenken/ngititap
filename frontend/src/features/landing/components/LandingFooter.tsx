@@ -8,6 +8,7 @@ const CURRENT_YEAR = new Date().getFullYear()
 export interface LandingFooterProps {
   clinic: ClinicSummary
   monogram: string
+  logoSrc?: string
   signupPath: string
   loginPath: string
   navLinks?: readonly LandingNavLink[]
@@ -18,6 +19,7 @@ export interface LandingFooterProps {
 export function LandingFooter({
   clinic,
   monogram,
+  logoSrc,
   signupPath,
   loginPath,
   navLinks = [],
@@ -35,13 +37,25 @@ export function LandingFooter({
           {/* Column 1: Clinic Identity & Compliance */}
           <div className="space-y-3">
             <div className="flex items-center gap-3">
-              <span
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-white"
-                style={{ backgroundColor: 'var(--clinic-primary)' }}
-                aria-hidden="true"
-              >
-                {monogram}
-              </span>
+              {logoSrc ? (
+                <img
+                  src={logoSrc}
+                  alt={`${clinic.name} logo`}
+                  width={36}
+                  height={36}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-9 w-9 shrink-0 rounded-xl border border-[#BEC9C8] object-cover"
+                />
+              ) : (
+                <span
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-white"
+                  style={{ backgroundColor: 'var(--clinic-primary)' }}
+                  aria-hidden="true"
+                >
+                  {monogram}
+                </span>
+              )}
               <span className="text-[15px] font-semibold text-[#181C1C]">{clinic.name}</span>
             </div>
             {contactInfo?.address ? (

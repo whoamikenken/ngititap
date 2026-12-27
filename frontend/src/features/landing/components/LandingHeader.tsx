@@ -9,6 +9,7 @@ import type { LandingNavLink } from './types'
 export interface LandingHeaderProps {
   clinic: ClinicSummary
   monogram: string
+  logoSrc?: string
   signupPath?: string
   loginPath?: string
   navLinks?: readonly LandingNavLink[]
@@ -23,6 +24,7 @@ export interface LandingHeaderProps {
 export function LandingHeader({
   clinic,
   monogram,
+  logoSrc,
   signupPath,
   loginPath,
   navLinks = [],
@@ -68,13 +70,25 @@ export function LandingHeader({
           href="#top"
           className="flex min-w-0 items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clinic-primary)] focus-visible:ring-offset-2"
         >
-          <span
-            className={`flex h-10 w-10 shrink-0 items-center justify-center text-sm font-bold text-white shadow-xs ${monogramShape}`}
-            style={{ backgroundColor: 'var(--clinic-primary)' }}
-            aria-hidden="true"
-          >
-            {monogram}
-          </span>
+          {logoSrc ? (
+            <img
+              src={logoSrc}
+              alt={`${clinic.name} logo`}
+              width={40}
+              height={40}
+              loading="eager"
+              decoding="async"
+              className={`h-10 w-10 shrink-0 border border-[#BEC9C8] object-cover shadow-xs ${monogramShape}`}
+            />
+          ) : (
+            <span
+              className={`flex h-10 w-10 shrink-0 items-center justify-center text-sm font-bold text-white shadow-xs ${monogramShape}`}
+              style={{ backgroundColor: 'var(--clinic-primary)' }}
+              aria-hidden="true"
+            >
+              {monogram}
+            </span>
+          )}
           <span className="min-w-0">
             <span className="block truncate text-[15px] font-semibold leading-tight text-[#181C1C] sm:text-base">
               {clinic.name}

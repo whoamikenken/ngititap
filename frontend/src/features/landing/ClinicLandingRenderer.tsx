@@ -32,6 +32,13 @@ const TEMPLATE_REGISTRY: Record<AllowedClinicTemplate, ComponentType<LandingTemp
   pediatric_care: PediatricCareTemplate,
 }
 
+const TEMPLATE_LOGO_ASSETS: Partial<Record<AllowedClinicTemplate, string>> = {
+  family_general: '/landing-assets/family/logo.webp',
+  cosmetic_aesthetic: '/landing-assets/cosmetic/logo.webp',
+  orthodontics_implants: '/landing-assets/ortho/logo.webp',
+  pediatric_care: '/landing-assets/pediatric/logo.webp',
+}
+
 const TEMPLATE_DEFAULT_COLORS: Record<
   AllowedClinicTemplate,
   { primary: string; accent: string }
@@ -74,9 +81,13 @@ export function ClinicLandingRenderer() {
   })
 
   const isNotFoundError = error instanceof ApiRequestError && error.status === 404
+  const resolvedTemplateForMeta = data
+    ? sanitizeTemplateToken(data.landing.theme_tokens?.template)
+    : null
   useDocumentTitle(
     data?.clinic.name ??
       (isError ? (isNotFoundError ? 'Clinic Not Found — NgitiTap' : 'NgitiTap') : undefined),
+    resolvedTemplateForMeta ? TEMPLATE_LOGO_ASSETS[resolvedTemplateForMeta] : null,
   )
 
   if (isLoading) {

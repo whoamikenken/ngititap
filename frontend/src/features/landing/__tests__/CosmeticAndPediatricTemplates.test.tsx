@@ -253,7 +253,7 @@ describe('CosmeticAestheticTemplate', () => {
     expect(container.querySelector('#dentists')).toBeNull()
     expect(container.querySelector('img[src="x"]')).toBeNull()
     for (const img of container.querySelectorAll('img')) {
-      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/cosmetic\/img-\d{2}\.webp$/)
+      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/cosmetic\/(logo|img-\d{2})\.webp$/)
     }
     expect(
       screen.getByRole('heading', {
@@ -407,7 +407,7 @@ describe('PediatricCareTemplate', () => {
     expect(container.querySelector('#about')).toBeNull()
     expect(container.querySelector('#dentists')).toBeNull()
     for (const img of container.querySelectorAll('img')) {
-      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/pediatric\/img-\d{2}\.webp$/)
+      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/pediatric\/(logo|img-\d{2})\.webp$/)
     }
   })
 })

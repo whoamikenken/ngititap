@@ -196,13 +196,14 @@ export function FamilyGeneralTemplate({
       <LandingHeader
         clinic={clinic}
         monogram={monogram}
+        logoSrc="/landing-assets/family/logo.webp"
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}
         subtitle="Family & general dentistry"
         ctaLabel="Book Appointment"
         loginLabel="Sign in"
-        monogramShape="rounded-full"
+        monogramShape="rounded-xl"
         phone={clinicPhone}
       />
 
@@ -882,6 +883,7 @@ export function FamilyGeneralTemplate({
       <LandingFooter
         clinic={clinic}
         monogram={monogram}
+        logoSrc="/landing-assets/family/logo.webp"
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}

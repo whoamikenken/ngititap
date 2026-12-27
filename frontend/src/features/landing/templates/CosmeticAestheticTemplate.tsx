@@ -200,13 +200,14 @@ export function CosmeticAestheticTemplate({
       <LandingHeader
         clinic={clinic}
         monogram={monogram}
+        logoSrc="/landing-assets/cosmetic/logo.webp"
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}
         subtitle="Cosmetic & aesthetic studio"
         ctaLabel="Book Appointment"
         loginLabel="Sign in"
-        monogramShape="rounded-full"
+        monogramShape="rounded-xl"
         phone={landing.contact_info.phone}
       />
 
@@ -757,6 +758,7 @@ export function CosmeticAestheticTemplate({
       <LandingFooter
         clinic={clinic}
         monogram={monogram}
+        logoSrc="/landing-assets/cosmetic/logo.webp"
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}

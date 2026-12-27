@@ -23,6 +23,7 @@ export interface DashboardAppointmentSummary {
   status: AppointmentStatus
   visit_type: AppointmentVisitType
   notes: string | null
+  life_threatening_allergies?: string[] | null
 }
 
 export interface DentistOverviewResponse {

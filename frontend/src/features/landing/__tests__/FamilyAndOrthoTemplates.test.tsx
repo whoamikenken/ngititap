@@ -122,13 +122,15 @@ describe('FamilyGeneralTemplate', () => {
       screen.getByRole('heading', { level: 1, name: 'Calm, Modern Family Dentistry in Makati' }),
     ).toBeInTheDocument()
 
-    // Hero image eager + below-the-fold images lazy, all local /landing-assets/family/*.webp
+    // Header logo + hero image eager, below-the-fold images + footer logo lazy, all local /landing-assets/family/*.webp
     const images = Array.from(container.querySelectorAll('img'))
-    expect(images).toHaveLength(10)
-    expect(images[0]).toHaveAttribute('src', '/landing-assets/family/img-02.webp')
+    expect(images).toHaveLength(12)
+    expect(images[0]).toHaveAttribute('src', '/landing-assets/family/logo.webp')
     expect(images[0]).toHaveAttribute('loading', 'eager')
-    for (const img of images.slice(1)) {
-      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/family\/img-\d{2}\.webp$/)
+    expect(images[1]).toHaveAttribute('src', '/landing-assets/family/img-02.webp')
+    expect(images[1]).toHaveAttribute('loading', 'eager')
+    for (const img of images.slice(2)) {
+      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/family\/(logo|img-\d{2})\.webp$/)
       expect(img).toHaveAttribute('loading', 'lazy')
     }
 
@@ -225,13 +227,15 @@ describe('OrthodonticsImplantsTemplate', () => {
       screen.getByRole('heading', { level: 1, name: 'Precision Braces, Aligners & Dental Implants' }),
     ).toBeInTheDocument()
 
-    // Hero image eager + below-the-fold images lazy, all local /landing-assets/ortho/*.webp
+    // Header logo + hero image eager, below-the-fold images + footer logo lazy, all local /landing-assets/ortho/*.webp
     const images = Array.from(container.querySelectorAll('img'))
-    expect(images).toHaveLength(10)
-    expect(images[0]).toHaveAttribute('src', '/landing-assets/ortho/img-02.webp')
+    expect(images).toHaveLength(12)
+    expect(images[0]).toHaveAttribute('src', '/landing-assets/ortho/logo.webp')
     expect(images[0]).toHaveAttribute('loading', 'eager')
-    for (const img of images.slice(1)) {
-      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/ortho\/img-\d{2}\.webp$/)
+    expect(images[1]).toHaveAttribute('src', '/landing-assets/ortho/img-02.webp')
+    expect(images[1]).toHaveAttribute('loading', 'eager')
+    for (const img of images.slice(2)) {
+      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/ortho\/(logo|img-\d{2})\.webp$/)
       expect(img).toHaveAttribute('loading', 'lazy')
     }
 
