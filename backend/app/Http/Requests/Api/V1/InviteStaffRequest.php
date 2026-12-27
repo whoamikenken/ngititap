@@ -9,9 +9,12 @@ use App\Support\PhoneNormalizer;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class InviteStaffRequest extends FormRequest
 {
+    private const AVAILABILITY_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
     public function authorize(): bool
     {
         $user = $this->user();
@@ -52,6 +55,13 @@ class InviteStaffRequest extends FormRequest
         if (is_string($this->input('password')) && trim($this->input('password')) === '') {
             $this->merge(['password' => null]);
         }
+
+        foreach (['prc_license_number', 'specialty', 'chair_assignment'] as $field) {
+            if (is_string($this->input($field))) {
+                $trimmed = trim($this->input($field));
+                $this->merge([$field => $trimmed === '' ? null : $trimmed]);
+            }
+        }
     }
 
     /**
@@ -65,7 +75,47 @@ class InviteStaffRequest extends FormRequest
             'role' => ['required', 'string', Rule::in(ClinicMembership::STAFF_ROLES)],
             'phone' => ['nullable', 'string', 'regex:/^\+639\d{9}$/'],
             'password' => ['nullable', 'string', 'min:8', 'max:128'],
+            'prc_license_number' => ['nullable', 'string', 'max:64'],
+            'specialty' => ['nullable', 'string', 'max:120'],
+            'commission_rate_bps' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'chair_assignment' => ['nullable', 'string', 'max:64'],
+            'availability_json' => ['nullable', 'array', 'max:14'],
+            'availability_json.*.day' => ['required', 'string', Rule::in(self::AVAILABILITY_DAYS)],
+            'availability_json.*.start' => ['required', 'string', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'],
+            'availability_json.*.end' => ['required', 'string', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $slots = $this->input('availability_json');
+            if (! is_array($slots)) {
+                return;
+            }
+
+            foreach ($slots as $idx => $slot) {
+                if (! is_array($slot)) {
+                    continue;
+                }
+
+                $start = $slot['start'] ?? null;
+                $end = $slot['end'] ?? null;
+
+                if (
+                    is_string($start)
+                    && is_string($end)
+                    && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $start) === 1
+                    && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $end) === 1
+                    && $end <= $start
+                ) {
+                    $validator->errors()->add(
+                        "availability_json.{$idx}.end",
+                        'Availability end time must be after start time.'
+                    );
+                }
+            }
+        });
     }
 
     /**

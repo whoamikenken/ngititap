@@ -95,13 +95,20 @@ class AppointmentTest extends TestCase
         /** @var TenantContext $tenantContext */
         $tenantContext = app(TenantContext::class);
 
-        $tenantContext->runInTransaction($smilecare, function () use ($smilecareApptId, $brighttoothApptId): void {
+        $expectedSmilecareApptIds = $migrator->table('appointments')
+            ->where('clinic_id', $smilecare->id)
+            ->pluck('id')
+            ->all();
+
+        $tenantContext->runInTransaction($smilecare, function () use ($smilecareApptId, $expectedSmilecareApptIds, $brighttoothApptId): void {
             // Raw query builder (bypassing Eloquent Global Scopes) must be strictly isolated by PostgreSQL RLS
             $rawIds = DB::table('appointments')->pluck('id')->all();
-            $this->assertSame([$smilecareApptId], $rawIds);
+            $this->assertEqualsCanonicalizing($expectedSmilecareApptIds, $rawIds);
+            $this->assertContains($smilecareApptId, $rawIds);
+            $this->assertNotContains($brighttoothApptId, $rawIds);
 
             $eloquentIds = Appointment::query()->pluck('id')->all();
-            $this->assertSame([$smilecareApptId], $eloquentIds);
+            $this->assertEqualsCanonicalizing($expectedSmilecareApptIds, $eloquentIds);
 
             // Cross-tenant update/delete affects 0 rows
             $this->assertSame(
@@ -138,12 +145,15 @@ class AppointmentTest extends TestCase
         // HTTP API isolation checks
         $token = $smilecareOwner->createToken('test')->plainTextToken;
 
-        $this->withToken($token)
+        $listResponse = $this->withToken($token)
             ->withHeader('X-Clinic-Slug', 'smilecare')
             ->getJson('/api/v1/appointments')
-            ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $smilecareApptId);
+            ->assertOk();
+
+        $listedIds = collect($listResponse->json('data'))->pluck('id')->all();
+        $this->assertEqualsCanonicalizing($expectedSmilecareApptIds, $listedIds);
+        $this->assertContains($smilecareApptId, $listedIds);
+        $this->assertNotContains($brighttoothApptId, $listedIds);
 
         $this->withToken($token)
             ->withHeader('X-Clinic-Slug', 'smilecare')
@@ -257,11 +267,12 @@ class AppointmentTest extends TestCase
             $this->app['auth']->forgetGuards();
             $staffToken = $staffUser->createToken('test')->plainTextToken;
 
-            $this->withToken($staffToken)
+            $staffApptList = $this->withToken($staffToken)
                 ->withHeader('X-Clinic-Slug', 'smilecare')
                 ->getJson('/api/v1/appointments')
-                ->assertOk()
-                ->assertJsonCount(1, 'data');
+                ->assertOk();
+
+            $this->assertContains($appointmentId, collect($staffApptList->json('data'))->pluck('id')->all());
         }
     }
 
@@ -370,13 +381,14 @@ class AppointmentTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $scheduledId);
 
-        $this->withToken($token)
+        $walkInList = $this->withToken($token)
             ->withHeader('X-Clinic-Slug', 'smilecare')
             ->getJson('/api/v1/appointments?visit_type=walk_in&status=checked_in')
             ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $walkInId)
-            ->assertJsonPath('meta.walk_in_waiting_count', 1);
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('meta.walk_in_waiting_count', 2);
+
+        $this->assertContains($walkInId, collect($walkInList->json('data'))->pluck('id')->all());
 
         // Verify append-only audit_logs captured creation & status transitions
         $actions = DB::connection('pgsql_migrations')

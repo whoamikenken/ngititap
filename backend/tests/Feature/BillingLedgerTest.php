@@ -327,10 +327,25 @@ class BillingLedgerTest extends TestCase
         /** @var TenantContext $tenantContext */
         $tenantContext = app(TenantContext::class);
 
-        $tenantContext->runInTransaction($smilecare, function () use ($smilecareInvoiceId, $brighttoothInvoiceId): void {
-            $this->assertSame([$smilecareInvoiceId], DB::table('invoices')->pluck('id')->all());
-            $this->assertSame([$smilecareInvoiceId], DB::table('invoice_items')->pluck('invoice_id')->all());
-            $this->assertSame([$smilecareInvoiceId], DB::table('payments')->pluck('invoice_id')->all());
+        $expectedSmilecareInvoiceIds = DB::connection('pgsql_migrations')
+            ->table('invoices')
+            ->where('clinic_id', $smilecare->id)
+            ->pluck('id')
+            ->all();
+
+        $tenantContext->runInTransaction($smilecare, function () use ($smilecareInvoiceId, $expectedSmilecareInvoiceIds, $brighttoothInvoiceId): void {
+            $invoiceIds = DB::table('invoices')->pluck('id')->all();
+            $this->assertEqualsCanonicalizing($expectedSmilecareInvoiceIds, $invoiceIds);
+            $this->assertContains($smilecareInvoiceId, $invoiceIds);
+            $this->assertNotContains($brighttoothInvoiceId, $invoiceIds);
+
+            $itemInvoiceIds = DB::table('invoice_items')->pluck('invoice_id')->unique()->values()->all();
+            $this->assertEqualsCanonicalizing($expectedSmilecareInvoiceIds, $itemInvoiceIds);
+            $this->assertNotContains($brighttoothInvoiceId, $itemInvoiceIds);
+
+            $paymentInvoiceIds = DB::table('payments')->pluck('invoice_id')->unique()->values()->all();
+            $this->assertEqualsCanonicalizing($expectedSmilecareInvoiceIds, $paymentInvoiceIds);
+            $this->assertNotContains($brighttoothInvoiceId, $paymentInvoiceIds);
 
             // Cross-tenant UPDATE and DELETE affect 0 rows
             $this->assertSame(0, DB::table('invoices')->where('id', $brighttoothInvoiceId)->update(['status' => 'voided']));
@@ -458,7 +473,7 @@ class BillingLedgerTest extends TestCase
 
         $this->withToken($deskToken)
             ->withHeader('X-Clinic-Slug', 'smilecare')
-            ->getJson('/api/v1/invoices')
+            ->getJson("/api/v1/invoices?patient_id={$patientId}")
             ->assertOk()
             ->assertJsonCount(1, 'data');
 

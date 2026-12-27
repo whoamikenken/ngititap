@@ -60,10 +60,17 @@ class ClinicSettingsAndStaffTest extends TestCase
         /** @var TenantContext $tenantContext */
         $tenantContext = app(TenantContext::class);
 
-        $tenantContext->runInTransaction($smilecare, function () use ($smilecareMembershipId, $brighttoothMembershipId): void {
+        $smilecareMembershipIds = $migrator->table('clinic_memberships')
+            ->where('clinic_id', $smilecare->id)
+            ->pluck('id')
+            ->all();
+
+        $tenantContext->runInTransaction($smilecare, function () use ($smilecareMembershipId, $smilecareMembershipIds, $brighttoothMembershipId): void {
             // Raw query builder bypassing Eloquent global scopes is still isolated by PostgreSQL RLS
             $ids = DB::table('clinic_memberships')->pluck('id')->all();
-            $this->assertSame([$smilecareMembershipId], $ids);
+            $this->assertEqualsCanonicalizing($smilecareMembershipIds, $ids);
+            $this->assertContains($smilecareMembershipId, $ids);
+            $this->assertNotContains($brighttoothMembershipId, $ids);
 
             // Attempting to update or delete BrightTooth's membership affects 0 rows
             $this->assertSame(0, DB::table('clinic_memberships')
@@ -395,20 +402,22 @@ class ClinicSettingsAndStaffTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['email']);
 
-        // 4. Roster lists all staff (and excludes patient role)
+        // 4. Roster lists all staff (owner + seeded associate + 2 invited, excluding patient role)
         $roster = $this->withToken($ownerToken)
             ->withHeader('X-Clinic-Slug', 'smilecare')
             ->getJson('/api/v1/clinic/staff')
             ->assertOk()
-            ->assertJsonPath('meta.total', 3)
-            ->assertJsonPath('meta.active_count', 3)
+            ->assertJsonPath('meta.total', 4)
+            ->assertJsonPath('meta.active_count', 4)
             ->assertJsonPath('meta.active_owner_count', 1);
 
         $rosterEmails = collect($roster->json('data'))->pluck('user.email')->all();
         $this->assertContains('admin@smilecare.com', $rosterEmails);
+        $this->assertContains('dentist@smilecare.com', $rosterEmails);
         $this->assertContains('dr.carla@smilecare.test', $rosterEmails);
         $this->assertContains('admin@brighttooth.com', $rosterEmails);
         $this->assertNotContains('patient.only@smilecare.test', $rosterEmails);
+        $this->assertNotContains('patient@smilecare.com', $rosterEmails);
     }
 
     public function test_owner_can_change_staff_role_deactivate_reactivate_and_reinvite_inactive(): void
@@ -461,13 +470,13 @@ class ClinicSettingsAndStaffTest extends TestCase
             ->where('action', 'staff.deactivated')
             ->exists());
 
-        // Roster includes both active and inactive staff
+        // Roster includes both active and inactive staff (owner + seeded associate active, Hannah inactive)
         $this->withToken($ownerToken)
             ->withHeader('X-Clinic-Slug', 'smilecare')
             ->getJson('/api/v1/clinic/staff')
             ->assertOk()
-            ->assertJsonPath('meta.total', 2)
-            ->assertJsonPath('meta.active_count', 1);
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('meta.active_count', 2);
 
         // 3. Reactivate staff member
         $this->withToken($ownerToken)

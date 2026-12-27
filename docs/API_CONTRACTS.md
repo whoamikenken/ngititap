@@ -959,3 +959,66 @@ All endpoints below require `auth:sanctum` + active Tenant Context (`X-Clinic-Sl
   - `medical_history_json` / `medical_history_updates` (object, optional)
 - **`POST` Effects**: Optionally updates patient allergies/medical history, records a new `patient_consents` row, generates and stores a sealed RA 10173 PDF via `SealedConsentPdfService`, and appends `audit_logs` (`patient_consent.renewed_self`).
 - **`POST` Response (`201 Created`)**: `{ "message": "...", "consent": PatientSelfConsentRecord, "patient": PatientRecord }`
+
+## Operations Overview & Financial / Commission Reports
+
+All endpoints below execute strictly inside the active tenant's PostgreSQL RLS transaction (`ngititap_app`, `NOBYPASSRLS`) and compute all monetary figures in exact integer **centavos** (`BIGINT`, `1 PHP = 100 centavos`).
+
+### 63. `GET /api/v1/dashboard/overview`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` and non-members receive `403 Forbidden`)
+- **Behavior**: Returns live clinic operations KPIs scoped strictly to the active tenant:
+  - `patients`: `{ active_count, archived_count, patient_cap, plan_tier }`
+  - `today`: `{ date, appointments_total, checked_in_count, in_chair_count, completed_count, walk_in_count, upcoming: [...] }` (next 6 active appointments with `patient_name` & `dentist_name`)
+  - `financial`: `{ today_collected_centavos, month_collected_centavos, outstanding_ar_centavos, month_billed_centavos }` (excludes voided invoices)
+  - `reminders`: `{ pending_count, due_now_count }`
+  - `inventory`: `{ low_stock_count, total_items }`
+  - `lab_cases`: `{ active_count, overdue_count }`
+  - `consents`: `{ total_consents, patients_missing_consent_count }`
+  - `recent_activity`: latest 8 `audit_logs` entries (`id`, `action`, `actor_name`, `created_at`, `auditable_type`, `auditable_id`)
+  - `my_today`: dentist-scoped summary for `auth()->id()` (`assigned_appointments_count`, `next_appointment`, `month_completed_count`)
+
+### 64. `GET /api/v1/reports/summary`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` receives `403 Forbidden`)
+- **Query Params**: `from` (`YYYY-MM-DD`, defaults to start of current UTC month), `to` (`YYYY-MM-DD`, defaults to end of current UTC month). Rejects invalid dates or `from > to` with `422`.
+- **Response (`200 OK`)**:
+  - `period`: `{ from, to }`
+  - `revenue`: `{ billed_centavos, collected_centavos, outstanding_centavos, vat_centavos, sc_pwd_discount_centavos, invoice_count, paid_invoice_count, sc_pwd_invoice_count }`
+  - `collections_by_method`: map of `cash`, `gcash`, `maya`, `bank_transfer`, `card`, `hmo` -> `{ amount_centavos, count }`
+  - `appointments`: `{ total, completed, cancelled, no_show, walk_in }`
+  - `daily_collections`: sorted array of `{ date, amount_centavos, payment_count }`
+
+### 65. `GET /api/v1/reports/commissions`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **`owner` role ONLY** (`associate_dentist`, `hygienist`, `receptionist`, `patient`, and other clinics' owners receive `403 Forbidden`)
+- **Query Params**: `from`, `to` (`YYYY-MM-DD`, default current UTC month)
+- **Behavior**: Calculates per-practitioner (`owner`, `associate_dentist`, `hygienist`) commission payouts in exact integer centavos using half-up basis-point arithmetic (`intdiv($grossCentavos * $commissionRateBps + 5000, 10000)`), attributing paid collections via linked completed/active appointments and tracking unassigned collections cleanly in `totals.unassigned_collections_centavos`.
+- **Response (`200 OK`)**:
+```json
+{
+  "period": { "from": "2026-12-01", "to": "2026-12-31" },
+  "data": [
+    {
+      "user_id": "user-uuid",
+      "name": "Dr. Maria Santos, DMD",
+      "role": "owner",
+      "specialty": "General & Family Dentistry",
+      "prc_license_number": "PRC-0045128",
+      "commission_rate_bps": 4000,
+      "completed_visits": 5,
+      "gross_collections_centavos": 500000,
+      "commission_centavos": 200000
+    }
+  ],
+  "totals": {
+    "completed_visits": 8,
+    "gross_collections_centavos": 850000,
+    "commission_centavos": 305000,
+    "unassigned_collections_centavos": 0
+  }
+}
+```
+
+### 66. `GET /api/v1/reports/my-commissions`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + **Active Practitioner roles ONLY** (`owner`, `associate_dentist`, `hygienist`; `receptionist` and `patient` receive `403 Forbidden`)
+- **Query Params**: `from`, `to` (`YYYY-MM-DD`, default current UTC month)
+- **Behavior**: Returns strictly `auth()->id()`'s own practitioner commission summary and completed appointments list for the period — never exposing any other practitioner's rates or payouts.
+- **Response (`200 OK`)**: `{ "period": { "from", "to" }, "practitioner": { ... }, "completed_appointments": [...] }`

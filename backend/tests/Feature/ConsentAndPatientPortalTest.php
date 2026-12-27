@@ -104,9 +104,17 @@ class ConsentAndPatientPortalTest extends TestCase
         /** @var TenantContext $tenantContext */
         $tenantContext = app(TenantContext::class);
 
-        $tenantContext->runInTransaction($smilecare, function () use ($smilecareConsentId, $brighttoothConsentId): void {
+        $expectedSmilecareConsentIds = DB::connection('pgsql_migrations')
+            ->table('patient_consents')
+            ->where('clinic_id', $smilecare->id)
+            ->pluck('id')
+            ->all();
+
+        $tenantContext->runInTransaction($smilecare, function () use ($smilecareConsentId, $expectedSmilecareConsentIds, $brighttoothConsentId): void {
             $ids = DB::table('patient_consents')->pluck('id')->all();
-            $this->assertSame([$smilecareConsentId], $ids);
+            $this->assertEqualsCanonicalizing($expectedSmilecareConsentIds, $ids);
+            $this->assertContains($smilecareConsentId, $ids);
+            $this->assertNotContains($brighttoothConsentId, $ids);
 
             // Cross-tenant UPDATE and DELETE affect 0 rows
             $this->assertSame(0, DB::table('patient_consents')
@@ -143,10 +151,10 @@ class ConsentAndPatientPortalTest extends TestCase
             ->withHeader('X-Clinic-Slug', 'smilecare')
             ->getJson('/api/v1/consents')
             ->assertOk()
-            ->assertJsonCount(1, 'data')
+            ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.id', $smilecareConsentId)
             ->assertJsonPath('data.0.sealed_pdf_url', null)
-            ->assertJsonPath('meta.total_consents', 1)
+            ->assertJsonPath('meta.total_consents', 2)
             ->assertJsonPath('meta.patients_with_consent', 1)
             ->assertJsonPath('meta.patients_missing_consent', 1);
 
@@ -213,16 +221,16 @@ class ConsentAndPatientPortalTest extends TestCase
             ->where('first_name', 'Mateo')
             ->value('id');
 
-        // Initially both seeded walk-in patients have 0 consents
+        // Initially Clarissa has 1 seeded RA 10173 consent while Mateo has 0
         $this->withToken($ownerToken)
             ->withHeader('X-Clinic-Slug', 'smilecare')
             ->getJson('/api/v1/consents')
             ->assertOk()
-            ->assertJsonCount(0, 'data')
-            ->assertJsonCount(2, 'patients_missing_consent')
-            ->assertJsonPath('meta.total_consents', 0)
-            ->assertJsonPath('meta.patients_with_consent', 0)
-            ->assertJsonPath('meta.patients_missing_consent', 2);
+            ->assertJsonCount(1, 'data')
+            ->assertJsonCount(1, 'patients_missing_consent')
+            ->assertJsonPath('meta.total_consents', 1)
+            ->assertJsonPath('meta.patients_with_consent', 1)
+            ->assertJsonPath('meta.patients_missing_consent', 1);
 
         // ?missing=true&q=Mateo filters missing patients cleanly
         $this->withToken($ownerToken)
@@ -294,16 +302,16 @@ class ConsentAndPatientPortalTest extends TestCase
             ->first();
         $this->assertNotNull($auditRow);
 
-        // GET /api/v1/consents now shows 1 consent with signed URL and 1 patient missing consent
+        // GET /api/v1/consents now shows 2 consents for Clarissa (seeded + new chairside) with signed URL and 1 patient missing consent
         $this->withToken($ownerToken)
             ->withHeader('X-Clinic-Slug', 'smilecare')
             ->getJson('/api/v1/consents?q=Clarissa')
             ->assertOk()
-            ->assertJsonCount(1, 'data')
+            ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.id', $consentId)
             ->assertJsonPath('data.0.sealed_pdf_file_id', $sealedFileId)
             ->assertJsonCount(0, 'patients_missing_consent')
-            ->assertJsonPath('meta.total_consents', 1)
+            ->assertJsonPath('meta.total_consents', 2)
             ->assertJsonPath('meta.patients_with_consent', 1)
             ->assertJsonPath('meta.patients_missing_consent', 1);
 

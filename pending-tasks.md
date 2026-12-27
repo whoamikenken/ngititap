@@ -44,16 +44,16 @@ Gap analysis and complete implementation backlog comparing Stitch project **`Den
 
 ## Task Group 2 — Backend: Dentist Profiles/Roster, Operations Overview & Reports/Commissions
 
-- [ ] Migration: Add nullable practitioner profile fields to `clinic_memberships` (`prc_license_number`, `specialty`, `commission_rate_bps` int default 0 [0–10000 basis points], `availability_json` jsonb, `chair_assignment`) — preserving existing RLS policies.
-- [ ] Extend `ClinicStaffController` (`GET /api/v1/clinic/staff`, `POST /api/v1/clinic/staff/invite`, `PATCH /api/v1/clinic/staff/{membershipId}`) so owners can view/update practitioner PRC license, specialty, commission rate (bps), chair assignment, and weekly availability (also expose read-only `GET /api/v1/clinic/dentists` for staff/patient booking selectors).
-- [ ] `DashboardOverviewController` (`GET /api/v1/dashboard/overview`): returns live tenant-scoped KPIs (today's appointments & walk-in queue breakdown, active patients & cap utilization, today & month collections + outstanding AR in centavos, pending reminders, low-stock inventory count, active/overdue lab cases, recent `audit_logs` feed, plus dentist-scoped `my_today_appointments` when caller is a dentist).
-- [ ] `ReportsController`:
+- [x] Migration: Add nullable practitioner profile fields to `clinic_memberships` (`prc_license_number`, `specialty`, `commission_rate_bps` int default 0 [0–10000 basis points], `availability_json` jsonb, `chair_assignment`) — preserving existing RLS policies.
+- [x] Extend `ClinicStaffController` (`GET /api/v1/clinic/staff`, `POST /api/v1/clinic/staff/invite`, `PATCH /api/v1/clinic/staff/{membershipId}`) so owners can view/update practitioner PRC license, specialty, commission rate (bps), chair assignment, and weekly availability (also expose read-only `GET /api/v1/clinic/dentists` for staff/patient booking selectors).
+- [x] `DashboardOverviewController` (`GET /api/v1/dashboard/overview`): returns live tenant-scoped KPIs (today's appointments & walk-in queue breakdown, active patients & cap utilization, today & month collections + outstanding AR in centavos, pending reminders, low-stock inventory count, active/overdue lab cases, recent `audit_logs` feed, plus dentist-scoped `my_today_appointments` when caller is a dentist).
+- [x] `ReportsController`:
   - `GET /api/v1/reports/summary` (`owner` / `receptionist` / `associate_dentist` scoped appropriately): revenue, VAT/Non-VAT & SC/PWD discount totals, collections by payment method, outstanding AR, appointment completion & no-show counts over `from`/`to` date range.
   - `GET /api/v1/reports/commissions` (`owner` only; non-owners `403`): exact integer-centavo commission payout breakdown per dentist based on `commission_rate_bps` and paid invoices / completed treatments.
   - `GET /api/v1/reports/my-commissions` (`owner`, `associate_dentist`, `hygienist`): personal commission & completed visits statement scoped strictly to `auth()->id()`.
-- [ ] Seed richer demo data in `DatabaseSeeder.php` (add `dentist@smilecare.com` / `password` as `associate_dentist` with PRC license & 30% commission, `patient@smilecare.com` / `password` linked to Clarissa Mendoza with RA 10173 consent + sample appointment, plus sample inventory items incl. 1 low-stock alert, lab cases, and invoices so all portals have rich live data immediately).
-- [ ] PHPUnit feature tests (`OverviewAndReportsTest.php`) covering RLS as `ngititap_app`, exact centavo commission math, RBAC, and overview KPIs.
-- [ ] Update `docs/API_CONTRACTS.md`.
+- [x] Seed richer demo data in `DatabaseSeeder.php` (add `dentist@smilecare.com` / `password` as `associate_dentist` with PRC license & 30% commission, `patient@smilecare.com` / `password` linked to Clarissa Mendoza with RA 10173 consent + sample appointment, plus sample inventory items incl. 1 low-stock alert, lab cases, and invoices so all portals have rich live data immediately).
+- [x] PHPUnit feature tests (`OverviewAndReportsTest.php`) covering RLS as `ngititap_app`, exact centavo commission math, RBAC, and overview KPIs.
+- [x] Update `docs/API_CONTRACTS.md`.
 
 ---
 

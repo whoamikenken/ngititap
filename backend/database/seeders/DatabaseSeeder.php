@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Models\Appointment;
 use App\Models\AuditLog;
 use App\Models\Clinic;
 use App\Models\ClinicLandingConfig;
 use App\Models\ClinicMembership;
 use App\Models\InventoryItem;
+use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\LabCase;
 use App\Models\Patient;
+use App\Models\PatientConsent;
+use App\Models\Payment;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 
 class DatabaseSeeder extends Seeder
 {
@@ -44,6 +50,17 @@ class DatabaseSeeder extends Seeder
                     'name' => 'Dr. Maria Santos, DMD',
                     'email' => 'admin@smilecare.com',
                     'phone' => '+639171234567',
+                    'prc_license_number' => 'PRC-0045128',
+                    'specialty' => 'General & Family Dentistry',
+                    'commission_rate_bps' => 4000,
+                    'chair_assignment' => 'Chair 1',
+                    'availability_json' => [
+                        ['day' => 'Mon', 'start' => '09:00', 'end' => '18:00'],
+                        ['day' => 'Tue', 'start' => '09:00', 'end' => '18:00'],
+                        ['day' => 'Wed', 'start' => '09:00', 'end' => '18:00'],
+                        ['day' => 'Thu', 'start' => '09:00', 'end' => '18:00'],
+                        ['day' => 'Fri', 'start' => '09:00', 'end' => '18:00'],
+                    ],
                 ],
                 landingAttributes: [
                     'theme_tokens' => [
@@ -421,6 +438,8 @@ class DatabaseSeeder extends Seeder
                     ],
                 ],
             );
+
+            $this->seedSmileCareDemoOperations();
         } finally {
             DB::setDefaultConnection($previousDefault);
         }
@@ -428,7 +447,7 @@ class DatabaseSeeder extends Seeder
 
     /**
      * @param  array<string, mixed>  $clinicAttributes
-     * @param  array{name: string, email: string, phone: string}  $ownerAttributes
+     * @param  array<string, mixed>  $ownerAttributes
      * @param  array<string, mixed>  $landingAttributes
      * @param  list<array<string, mixed>>  $samplePatients
      * @param  list<array<string, mixed>>  $sampleInventoryItems
@@ -457,15 +476,25 @@ class DatabaseSeeder extends Seeder
             ],
         );
 
+        $membershipAttributes = [
+            'role' => ClinicMembership::ROLE_OWNER,
+            'is_active' => true,
+        ];
+
+        if (Schema::hasColumn('clinic_memberships', 'prc_license_number')) {
+            $membershipAttributes['prc_license_number'] = $ownerAttributes['prc_license_number'] ?? null;
+            $membershipAttributes['specialty'] = $ownerAttributes['specialty'] ?? null;
+            $membershipAttributes['commission_rate_bps'] = $ownerAttributes['commission_rate_bps'] ?? 0;
+            $membershipAttributes['chair_assignment'] = $ownerAttributes['chair_assignment'] ?? null;
+            $membershipAttributes['availability_json'] = $ownerAttributes['availability_json'] ?? null;
+        }
+
         ClinicMembership::query()->updateOrCreate(
             [
                 'clinic_id' => $clinic->id,
                 'user_id' => $owner->id,
             ],
-            [
-                'role' => ClinicMembership::ROLE_OWNER,
-                'is_active' => true,
-            ],
+            $membershipAttributes,
         );
 
         ClinicLandingConfig::query()->updateOrCreate(
@@ -547,6 +576,275 @@ class DatabaseSeeder extends Seeder
             if ($labCase->trashed()) {
                 $labCase->restore();
             }
+        }
+    }
+
+    /**
+     * Enrich SmileCare Dental Studio with an associate dentist, linked patient portal account
+     * with RA 10173 consent, today's appointments, and sample invoices/payments so the
+     * Operations Overview, Dentist Portal, Patient Portal, and Reports work out of the box.
+     */
+    private function seedSmileCareDemoOperations(): void
+    {
+        $smilecare = Clinic::query()->where('slug', 'smilecare')->first();
+        $owner = User::query()->where('email', 'admin@smilecare.com')->first();
+
+        if ($smilecare === null || $owner === null) {
+            return;
+        }
+
+        // 1. Seed associate dentist: dentist@smilecare.com / password
+        $associate = User::query()->updateOrCreate(
+            ['email' => 'dentist@smilecare.com'],
+            [
+                'name' => 'Dr. Marco Alvarez, DMD',
+                'phone' => '+639171234568',
+                'password' => Hash::make('password'),
+                'email_verified_at' => now(),
+            ],
+        );
+
+        $associateMembershipData = [
+            'role' => ClinicMembership::ROLE_ASSOCIATE_DENTIST,
+            'is_active' => true,
+        ];
+
+        if (Schema::hasColumn('clinic_memberships', 'prc_license_number')) {
+            $associateMembershipData['prc_license_number'] = 'PRC-0068241';
+            $associateMembershipData['specialty'] = 'Restorative & Endodontics';
+            $associateMembershipData['commission_rate_bps'] = 3000;
+            $associateMembershipData['chair_assignment'] = 'Chair 2';
+            $associateMembershipData['availability_json'] = [
+                ['day' => 'Tue', 'start' => '09:00', 'end' => '17:00'],
+                ['day' => 'Wed', 'start' => '09:00', 'end' => '17:00'],
+                ['day' => 'Thu', 'start' => '09:00', 'end' => '17:00'],
+                ['day' => 'Fri', 'start' => '09:00', 'end' => '17:00'],
+                ['day' => 'Sat', 'start' => '09:00', 'end' => '16:00'],
+            ];
+        }
+
+        ClinicMembership::query()->updateOrCreate(
+            [
+                'clinic_id' => $smilecare->id,
+                'user_id' => $associate->id,
+            ],
+            $associateMembershipData,
+        );
+
+        // 2. Seed linked patient portal user: patient@smilecare.com / password -> Clarissa Mendoza
+        $patientUser = User::query()->updateOrCreate(
+            ['email' => 'patient@smilecare.com'],
+            [
+                'name' => 'Clarissa Mendoza',
+                'phone' => '+639175001122',
+                'password' => Hash::make('password'),
+                'email_verified_at' => now(),
+            ],
+        );
+
+        ClinicMembership::query()->updateOrCreate(
+            [
+                'clinic_id' => $smilecare->id,
+                'user_id' => $patientUser->id,
+            ],
+            [
+                'role' => ClinicMembership::ROLE_PATIENT,
+                'is_active' => true,
+            ],
+        );
+
+        $clarissa = Patient::withTrashed()
+            ->where('clinic_id', $smilecare->id)
+            ->where('first_name', 'Clarissa')
+            ->where('last_name', 'Mendoza')
+            ->first();
+
+        $mateo = Patient::withTrashed()
+            ->where('clinic_id', $smilecare->id)
+            ->where('first_name', 'Mateo')
+            ->where('last_name', 'Villanueva')
+            ->first();
+
+        if ($clarissa !== null) {
+            if ($clarissa->user_id !== $patientUser->id) {
+                $clarissa->user_id = $patientUser->id;
+                $clarissa->save();
+            }
+
+            PatientConsent::query()->firstOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'patient_id' => $clarissa->id,
+                    'consent_version' => 'ra10173-v1.0',
+                ],
+                [
+                    'consented_at' => now()->subDays(5),
+                    'ip_address' => '127.0.0.1',
+                    'user_agent' => 'NgitiTap Demo Seeder',
+                ],
+            );
+        }
+
+        $todayStart = now()->startOfDay();
+
+        // 3. Seed 2 realistic today appointments (09:00 PHT = 01:00 UTC, 10:00 PHT = 02:00 UTC)
+        if (Schema::hasTable('appointments') && $mateo !== null && $clarissa !== null) {
+            Appointment::withTrashed()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'patient_id' => $mateo->id,
+                    'visit_type' => Appointment::VISIT_TYPE_WALK_IN,
+                    'notes' => 'Walk-in pediatric fluoride & sealant check',
+                ],
+                [
+                    'dentist_user_id' => $owner->id,
+                    'chair_label' => 'Chair 1',
+                    'scheduled_start' => $todayStart->copy()->addHours(1),
+                    'scheduled_end' => $todayStart->copy()->addHours(1)->addMinutes(30),
+                    'status' => Appointment::STATUS_CHECKED_IN,
+                    'deleted_at' => null,
+                ],
+            );
+
+            Appointment::withTrashed()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'patient_id' => $clarissa->id,
+                    'visit_type' => Appointment::VISIT_TYPE_APPOINTMENT,
+                    'notes' => 'Composite restoration #16 occlusal & polishing',
+                ],
+                [
+                    'dentist_user_id' => $associate->id,
+                    'chair_label' => 'Chair 2',
+                    'scheduled_start' => $todayStart->copy()->addHours(2),
+                    'scheduled_end' => $todayStart->copy()->addHours(2)->addMinutes(45),
+                    'status' => Appointment::STATUS_SCHEDULED,
+                    'deleted_at' => null,
+                ],
+            );
+        }
+
+        // 4. Seed 2 realistic invoices (1 paid, 1 partially_paid with SC/PWD discount)
+        if (Schema::hasTable('invoices') && Schema::hasTable('invoice_items') && Schema::hasTable('payments') && $clarissa !== null && $mateo !== null) {
+            $paidInvoice = Invoice::query()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'invoice_number' => 'INV-DEMO-0001',
+                ],
+                [
+                    'patient_id' => $clarissa->id,
+                    'tax_status_snapshot' => Invoice::TAX_STATUS_NON_VAT,
+                    'is_senior_or_pwd' => false,
+                    'senior_pwd_id_number' => null,
+                    'subtotal_centavos' => 400_000,
+                    'vat_centavos' => 0,
+                    'discount_centavos' => 0,
+                    'total_centavos' => 400_000,
+                    'status' => Invoice::STATUS_PAID,
+                    'issued_at' => $todayStart->copy()->addHours(1),
+                ],
+            );
+
+            InvoiceItem::query()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'invoice_id' => $paidInvoice->id,
+                    'description' => 'Oral Prophylaxis & Wellness Check',
+                ],
+                [
+                    'quantity' => 1,
+                    'unit_price_centavos' => 150_000,
+                    'line_total_centavos' => 150_000,
+                ],
+            );
+
+            InvoiceItem::query()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'invoice_id' => $paidInvoice->id,
+                    'description' => 'Composite Restoration #16 Occlusal',
+                ],
+                [
+                    'quantity' => 1,
+                    'unit_price_centavos' => 250_000,
+                    'line_total_centavos' => 250_000,
+                ],
+            );
+
+            Payment::query()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'invoice_id' => $paidInvoice->id,
+                    'reference_number' => 'GCASH-DEMO-0001',
+                ],
+                [
+                    'recorded_by_user_id' => $owner->id,
+                    'amount_centavos' => 400_000,
+                    'method' => Payment::METHOD_GCASH,
+                    'paid_at' => $todayStart->copy()->addHours(1)->addMinutes(15),
+                    'notes' => 'Full settlement via GCash',
+                ],
+            );
+
+            $partialScPwdInvoice = Invoice::query()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'invoice_number' => 'INV-DEMO-0002',
+                ],
+                [
+                    'patient_id' => $mateo->id,
+                    'tax_status_snapshot' => Invoice::TAX_STATUS_NON_VAT,
+                    'is_senior_or_pwd' => true,
+                    'senior_pwd_id_number' => 'PWD-MKT-2026-0118',
+                    'subtotal_centavos' => 250_000,
+                    'vat_centavos' => 0,
+                    'discount_centavos' => 50_000,
+                    'total_centavos' => 200_000,
+                    'status' => Invoice::STATUS_PARTIALLY_PAID,
+                    'issued_at' => $todayStart->copy()->addHours(2),
+                ],
+            );
+
+            InvoiceItem::query()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'invoice_id' => $partialScPwdInvoice->id,
+                    'description' => 'Pit-and-Fissure Sealants',
+                ],
+                [
+                    'quantity' => 2,
+                    'unit_price_centavos' => 100_000,
+                    'line_total_centavos' => 200_000,
+                ],
+            );
+
+            InvoiceItem::query()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'invoice_id' => $partialScPwdInvoice->id,
+                    'description' => 'Fluoride Varnish Application',
+                ],
+                [
+                    'quantity' => 1,
+                    'unit_price_centavos' => 50_000,
+                    'line_total_centavos' => 50_000,
+                ],
+            );
+
+            Payment::query()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'invoice_id' => $partialScPwdInvoice->id,
+                    'reference_number' => 'CASH-DEMO-0002',
+                ],
+                [
+                    'recorded_by_user_id' => $owner->id,
+                    'amount_centavos' => 100_000,
+                    'method' => Payment::METHOD_CASH,
+                    'paid_at' => $todayStart->copy()->addHours(2)->addMinutes(10),
+                    'notes' => 'Initial installment payment (SC/PWD discounted)',
+                ],
+            );
         }
     }
 }

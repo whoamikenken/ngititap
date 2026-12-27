@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\ClinicLandingController;
 use App\Http\Controllers\Api\V1\ClinicSettingsController;
 use App\Http\Controllers\Api\V1\ClinicStaffController;
 use App\Http\Controllers\Api\V1\ConsentIntakeController;
+use App\Http\Controllers\Api\V1\DashboardOverviewController;
 use App\Http\Controllers\Api\V1\InventoryController;
 use App\Http\Controllers\Api\V1\LabCaseController;
 use App\Http\Controllers\Api\V1\OdontogramController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\Api\V1\PatientFileController;
 use App\Http\Controllers\Api\V1\PatientPortalController;
 use App\Http\Controllers\Api\V1\PatientRegistrationController;
 use App\Http\Controllers\Api\V1\ReminderController;
+use App\Http\Controllers\Api\V1\ReportsController;
 use App\Http\Controllers\Api\V1\TreatmentPlanController;
 use Illuminate\Support\Facades\Route;
 
@@ -61,6 +63,20 @@ Route::prefix('v1')->group(function (): void {
             Route::patch('/clinic/staff/{membershipId}', [ClinicStaffController::class, 'update'])
                 ->whereUuid('membershipId')
                 ->name('api.v1.clinic.staff.update');
+
+            // Active clinic practitioners roster (all authenticated clinic members; excludes commission_rate_bps)
+            Route::get('/clinic/dentists', [ClinicStaffController::class, 'dentists'])
+                ->name('api.v1.clinic.dentists.index');
+
+            // Operations Overview & Financial / Commission Reports
+            Route::get('/dashboard/overview', [DashboardOverviewController::class, 'show'])
+                ->name('api.v1.dashboard.overview');
+            Route::get('/reports/summary', [ReportsController::class, 'summary'])
+                ->name('api.v1.reports.summary');
+            Route::get('/reports/commissions', [ReportsController::class, 'commissions'])
+                ->name('api.v1.reports.commissions');
+            Route::get('/reports/my-commissions', [ReportsController::class, 'myCommissions'])
+                ->name('api.v1.reports.my-commissions');
 
             // Patient Portal self-service (strictly scoped to auth()->id() via RLS + user_id; NEVER exposes clinical_notes)
             Route::get('/patient/me', [PatientController::class, 'me'])

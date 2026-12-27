@@ -24,6 +24,12 @@ class ClinicMembership extends Model
 
     public const ROLE_PATIENT = 'patient';
 
+    public const PRACTITIONER_ROLES = [
+        self::ROLE_OWNER,
+        self::ROLE_ASSOCIATE_DENTIST,
+        self::ROLE_HYGIENIST,
+    ];
+
     public const STAFF_ROLES = [
         self::ROLE_OWNER,
         self::ROLE_ASSOCIATE_DENTIST,
@@ -48,6 +54,11 @@ class ClinicMembership extends Model
         'user_id',
         'role',
         'is_active',
+        'prc_license_number',
+        'specialty',
+        'commission_rate_bps',
+        'chair_assignment',
+        'availability_json',
     ];
 
     /**
@@ -57,6 +68,8 @@ class ClinicMembership extends Model
     {
         return [
             'is_active' => 'boolean',
+            'commission_rate_bps' => 'integer',
+            'availability_json' => 'array',
         ];
     }
 

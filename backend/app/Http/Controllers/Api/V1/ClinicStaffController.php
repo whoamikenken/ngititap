@@ -31,6 +31,19 @@ class ClinicStaffController extends Controller
         ClinicMembership::ROLE_RECEPTIONIST => 3,
     ];
 
+    /**
+     * Practitioner profile columns on clinic_memberships.
+     *
+     * @var list<string>
+     */
+    private const PROFILE_FIELDS = [
+        'prc_license_number',
+        'specialty',
+        'commission_rate_bps',
+        'chair_assignment',
+        'availability_json',
+    ];
+
     public function __construct(
         private readonly TenantContext $tenantContext,
     ) {}
@@ -79,6 +92,61 @@ class ClinicStaffController extends Controller
                 'total' => $memberships->count(),
                 'active_count' => $activeCount,
                 'active_owner_count' => $activeOwnerCount,
+            ],
+        ]);
+    }
+
+    /**
+     * GET /api/v1/clinic/dentists
+     * Accessible to all authenticated active clinic members (staff & patients) so booking
+     * forms and schedules can list active practitioners without exposing commission rates.
+     */
+    public function dentists(Request $request): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        $isActiveClinicMember = ClinicMembership::query()
+            ->where('user_id', $user->id)
+            ->where('is_active', true)
+            ->exists();
+
+        if (! $isActiveClinicMember) {
+            return response()->json([
+                'message' => 'Only active clinic members may view clinic practitioners.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $practitioners = ClinicMembership::query()
+            ->with('user:id,name')
+            ->whereIn('role', ClinicMembership::PRACTITIONER_ROLES)
+            ->where('is_active', true)
+            ->get()
+            ->filter(static fn (ClinicMembership $membership): bool => $membership->user !== null)
+            ->sortBy(static function (ClinicMembership $membership): array {
+                return [
+                    self::ROLE_SORT_ORDER[$membership->role] ?? 99,
+                    strtolower($membership->user?->name ?? ''),
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'data' => $practitioners
+                ->map(static fn (ClinicMembership $membership): array => [
+                    'user_id' => $membership->user_id,
+                    'name' => $membership->user?->name,
+                    'role' => $membership->role,
+                    'specialty' => $membership->specialty,
+                    'prc_license_number' => $membership->prc_license_number,
+                    'chair_assignment' => $membership->chair_assignment,
+                    'availability_json' => array_values($membership->availability_json ?? []),
+                ])
+                ->values(),
+            'meta' => [
+                'total' => $practitioners->count(),
             ],
         ]);
     }
@@ -145,6 +213,25 @@ class ClinicStaffController extends Controller
 
             $existingMembership->role = $data['role'];
             $existingMembership->is_active = true;
+
+            if (array_key_exists('prc_license_number', $data)) {
+                $existingMembership->prc_license_number = $data['prc_license_number'];
+            }
+            if (array_key_exists('specialty', $data)) {
+                $existingMembership->specialty = $data['specialty'];
+            }
+            if (array_key_exists('commission_rate_bps', $data) && $data['commission_rate_bps'] !== null) {
+                $existingMembership->commission_rate_bps = (int) $data['commission_rate_bps'];
+            }
+            if (array_key_exists('chair_assignment', $data)) {
+                $existingMembership->chair_assignment = $data['chair_assignment'];
+            }
+            if (array_key_exists('availability_json', $data)) {
+                $existingMembership->availability_json = $data['availability_json'] !== null
+                    ? array_values($data['availability_json'])
+                    : null;
+            }
+
             $existingMembership->save();
 
             $membership = $existingMembership;
@@ -154,6 +241,11 @@ class ClinicStaffController extends Controller
                 'user_id' => $targetUser->id,
                 'role' => $data['role'],
                 'is_active' => true,
+                'prc_license_number' => $data['prc_license_number'] ?? null,
+                'specialty' => $data['specialty'] ?? null,
+                'commission_rate_bps' => isset($data['commission_rate_bps']) ? (int) $data['commission_rate_bps'] : 0,
+                'chair_assignment' => $data['chair_assignment'] ?? null,
+                'availability_json' => isset($data['availability_json']) ? array_values($data['availability_json']) : null,
             ]);
         }
 
@@ -169,6 +261,10 @@ class ClinicStaffController extends Controller
                 'invited_user_id' => $targetUser->id,
                 'invited_email' => $targetUser->email,
                 'role' => $membership->role,
+                'prc_license_number' => $membership->prc_license_number,
+                'specialty' => $membership->specialty,
+                'commission_rate_bps' => (int) ($membership->commission_rate_bps ?? 0),
+                'chair_assignment' => $membership->chair_assignment,
                 'user_created' => $userCreated,
                 'reactivated' => $reactivated,
                 'previous_role' => $previousRole,
@@ -189,7 +285,7 @@ class ClinicStaffController extends Controller
 
     /**
      * PATCH /api/v1/clinic/staff/{membershipId}
-     * Owner-only staff role update or activation/deactivation.
+     * Owner-only staff role, status, and practitioner profile update.
      * Strictly prevents demoting or deactivating the last active owner in the clinic (422).
      */
     public function update(UpdateStaffMembershipRequest $request, string $membershipId): JsonResponse
@@ -258,6 +354,26 @@ class ClinicStaffController extends Controller
 
         $membership->role = $nextRole;
         $membership->is_active = $nextIsActive;
+
+        $updatedProfileFields = [];
+        foreach (self::PROFILE_FIELDS as $field) {
+            if (! array_key_exists($field, $validated)) {
+                continue;
+            }
+
+            $incoming = $validated[$field];
+            if ($field === 'commission_rate_bps') {
+                $incoming = (int) $incoming;
+            } elseif ($field === 'availability_json') {
+                $incoming = $incoming !== null ? array_values($incoming) : null;
+            }
+
+            if ($membership->{$field} !== $incoming) {
+                $membership->{$field} = $incoming;
+                $updatedProfileFields[] = $field;
+            }
+        }
+
         $membership->save();
 
         if ($roleChanged) {
@@ -293,6 +409,21 @@ class ClinicStaffController extends Controller
             ]);
         }
 
+        if ($updatedProfileFields !== []) {
+            AuditLog::query()->create([
+                'clinic_id' => $clinic->id,
+                'actor_user_id' => $actor->id,
+                'action' => 'staff.profile_updated',
+                'auditable_type' => ClinicMembership::class,
+                'auditable_id' => $membership->id,
+                'metadata_json' => [
+                    'target_user_id' => $membership->user_id,
+                    'updated_fields' => $updatedProfileFields,
+                ],
+                'ip_address' => $request->ip(),
+            ]);
+        }
+
         $remainingActiveOwners = ClinicMembership::query()
             ->where('role', ClinicMembership::ROLE_OWNER)
             ->where('is_active', true)
@@ -318,6 +449,11 @@ class ClinicStaffController extends Controller
             'user_id' => $membership->user_id,
             'role' => $membership->role,
             'is_active' => $membership->is_active,
+            'prc_license_number' => $membership->prc_license_number,
+            'specialty' => $membership->specialty,
+            'commission_rate_bps' => (int) ($membership->commission_rate_bps ?? 0),
+            'chair_assignment' => $membership->chair_assignment,
+            'availability_json' => array_values($membership->availability_json ?? []),
             'user' => $membership->user !== null ? [
                 'id' => $membership->user->id,
                 'name' => $membership->user->name,

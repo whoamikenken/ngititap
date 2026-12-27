@@ -263,6 +263,7 @@ class IdempotencyMiddlewareTest extends TestCase
         $token = $owner->createToken('test')->plainTextToken;
 
         $migrator = DB::connection('pgsql_migrations');
+        $initialAppointmentCount = $migrator->table('appointments')->where('clinic_id', $smilecare->id)->count();
         $patientId = (string) $migrator->table('patients')
             ->where('clinic_id', $smilecare->id)
             ->where('first_name', 'Clarissa')
@@ -299,7 +300,7 @@ class IdempotencyMiddlewareTest extends TestCase
             ->assertHeader(EnsureIdempotency::HEADER_REPLAYED, 'true')
             ->assertJsonPath('appointment.id', $appointmentId);
 
-        $this->assertSame(1, $migrator->table('appointments')->where('clinic_id', $smilecare->id)->count());
+        $this->assertSame($initialAppointmentCount + 1, $migrator->table('appointments')->where('clinic_id', $smilecare->id)->count());
 
         // Now test PATCH /api/v1/appointments/{id}/status idempotency
         $statusKey = (string) Str::uuid();
