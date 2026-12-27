@@ -802,10 +802,13 @@ export function OdontogramChartView({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    Tooth {formatToothLabel(selectedToothFdi, notation)} ·{' '}
-                    {SURFACE_LABELS[selectedSurface]}
+                    Tooth{' '}
+                    <span className="hc-font-mono tabular-nums">
+                      {formatToothLabel(selectedToothFdi, notation)}
+                    </span>{' '}
+                    · {SURFACE_LABELS[selectedSurface]}
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="hc-font-mono tabular-nums text-xs text-slate-500">
                     FDI {selectedLabels.fdi} · Universal #{selectedLabels.universal} · Palmer{' '}
                     {selectedLabels.palmer_symbol} ({selectedLabels.palmer})
                   </p>
@@ -944,7 +947,7 @@ export function OdontogramChartView({
                               onClick={() =>
                                 handleSelectToothSurface(entry.tooth_fdi, entry.surface)
                               }
-                              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono font-bold text-slate-900 hover:bg-slate-200"
+                              className="hc-font-mono tabular-nums rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-900 hover:bg-slate-200"
                             >
                               {formatToothLabel(entry.tooth_fdi, notation)}
                             </button>
@@ -965,7 +968,7 @@ export function OdontogramChartView({
                             )}
                           </div>
                           {entry.notes && <p className="text-slate-700">{entry.notes}</p>}
-                          <p className="text-[11px] text-slate-400">
+                          <p className="hc-font-mono tabular-nums text-[11px] text-slate-400">
                             {entry.recorded_by_name ?? 'Clinical Staff'} ·{' '}
                             {entry.recorded_at
                               ? new Date(entry.recorded_at).toLocaleString()

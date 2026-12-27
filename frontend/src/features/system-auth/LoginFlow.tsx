@@ -143,6 +143,8 @@ export function LoginFlow() {
           <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 space-y-1">
             <p className="font-semibold text-slate-800">Local Demo Clinic Owners (Password: password)</p>
             <p>SmileCare: <code>admin@smilecare.com</code></p>
+            <p>Dentist (SmileCare): <code>dentist@smilecare.com</code></p>
+            <p>Patient (SmileCare): <code>patient@smilecare.com</code></p>
             <p>BrightTooth: <code>admin@brighttooth.com</code></p>
             <p>Lumina: <code>admin@lumina.com</code></p>
             <p>LittleSmiles: <code>admin@littlesmiles.com</code></p>

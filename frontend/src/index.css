@@ -309,24 +309,72 @@
   display: none;
 }
 
+/* Light-mode Studio Ivory & Cobalt cohesion for existing Tailwind slate panels inside Zone 3 */
+.hc-workspace-scope[data-workspace-theme="light"] .bg-slate-50,
+.hc-workspace-scope[data-workspace-theme="light"] .bg-slate-50\/40,
+.hc-workspace-scope[data-workspace-theme="light"] .bg-slate-50\/50,
+.hc-workspace-scope[data-workspace-theme="light"] .bg-slate-50\/60,
+.hc-workspace-scope[data-workspace-theme="light"] .bg-slate-50\/70,
+.hc-workspace-scope[data-workspace-theme="light"] .bg-slate-50\/80 {
+  background-color: var(--hc-surface-low);
+}
+
+.hc-workspace-scope[data-workspace-theme="light"] .bg-slate-100,
+.hc-workspace-scope[data-workspace-theme="light"] .bg-slate-100\/80 {
+  background-color: var(--hc-surface-mid);
+}
+
+.hc-workspace-scope[data-workspace-theme="light"] .bg-slate-900 {
+  background-color: var(--hc-primary);
+  color: var(--hc-on-primary);
+}
+
+.hc-workspace-scope[data-workspace-theme="light"] .hover\:bg-slate-800:hover {
+  background-color: var(--hc-secondary);
+}
+
+.hc-workspace-scope[data-workspace-theme="light"] .border-slate-200,
+.hc-workspace-scope[data-workspace-theme="light"] .border-slate-300 {
+  border-color: var(--hc-outline);
+}
+
+.hc-workspace-scope[data-workspace-theme="light"] .border-slate-900,
+.hc-workspace-scope[data-workspace-theme="light"] .focus\:border-slate-900:focus {
+  border-color: var(--hc-primary);
+}
+
+.hc-workspace-scope[data-workspace-theme="light"] .ring-slate-900,
+.hc-workspace-scope[data-workspace-theme="light"] .ring-slate-900\/80 {
+  --tw-ring-color: var(--hc-primary);
+}
+
 /* Dark-mode compatibility layer for existing Tailwind slate panels inside Zone 3 */
-.hc-workspace-scope[data-workspace-theme="dark"] .bg-white {
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-white,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-white\/80 {
   background-color: var(--hc-card);
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50\/40,
 .hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50\/50,
 .hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50\/60,
-.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50\/70 {
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50\/70,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50\/80 {
   background-color: var(--hc-surface-low);
 }
 
-.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-100 {
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-100,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-100\/80 {
   background-color: var(--hc-surface-mid);
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-200 {
   background-color: var(--hc-surface-high);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-800 {
+  background-color: var(--hc-surface-highest);
+  color: var(--hc-on-surface);
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-900 {
@@ -335,17 +383,45 @@
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-900.text-white,
-.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-800.text-white {
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-900 .text-white,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-900 .text-slate-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-900 .text-slate-300 {
+  color: var(--hc-on-primary);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-900 .bg-white\/15,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-900 .bg-teal-400\/20 {
+  background-color: color-mix(in srgb, var(--hc-on-primary) 16%, transparent);
   color: var(--hc-on-primary);
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-slate-50:hover,
-.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-slate-100:hover {
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-slate-100:hover,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-white:hover {
   background-color: var(--hc-surface-mid);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-slate-200:hover,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-slate-200\/70:hover,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-slate-200\/80:hover {
+  background-color: var(--hc-surface-high);
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-slate-800:hover {
   background-color: var(--hc-secondary);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-red-50:hover,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-rose-50:hover {
+  background-color: var(--hc-error-bg);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-amber-100:hover {
+  background-color: color-mix(in srgb, var(--hc-warning-bg) 82%, var(--hc-warning));
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-emerald-100:hover {
+  background-color: color-mix(in srgb, var(--hc-success-bg) 82%, var(--hc-success));
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .border-slate-100,
@@ -354,13 +430,39 @@
   border-color: var(--hc-outline);
 }
 
+.hc-workspace-scope[data-workspace-theme="dark"] .border-slate-900,
+.hc-workspace-scope[data-workspace-theme="dark"] .focus\:border-slate-900:focus {
+  border-color: var(--hc-primary);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:border-slate-300:hover,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:border-slate-400:hover {
+  border-color: var(--hc-outline-strong);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-slate-200 {
+  --tw-ring-color: var(--hc-outline);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-slate-900,
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-slate-900\/80 {
+  --tw-ring-color: var(--hc-primary);
+}
+
 .hc-workspace-scope[data-workspace-theme="dark"] .divide-slate-100 > :not(:last-child),
-.hc-workspace-scope[data-workspace-theme="dark"] .divide-slate-200 > :not(:last-child) {
+.hc-workspace-scope[data-workspace-theme="dark"] .divide-slate-200 > :not(:last-child),
+.hc-workspace-scope[data-workspace-theme="dark"] .divide-slate-200\/70 > :not(:last-child) {
   border-color: var(--hc-outline);
 }
 
+.hc-workspace-scope[data-workspace-theme="dark"] .divide-amber-200\/60 > :not(:last-child) {
+  border-color: color-mix(in srgb, var(--hc-warning) 35%, transparent);
+}
+
 .hc-workspace-scope[data-workspace-theme="dark"] .text-slate-900,
-.hc-workspace-scope[data-workspace-theme="dark"] .text-slate-800 {
+.hc-workspace-scope[data-workspace-theme="dark"] .text-slate-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:text-slate-800:hover,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:text-slate-900:hover {
   color: var(--hc-on-surface);
 }
 
@@ -375,71 +477,163 @@
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .bg-emerald-50,
-.hc-workspace-scope[data-workspace-theme="dark"] .bg-teal-50 {
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-emerald-50\/60,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-emerald-50\/70,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-emerald-100,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-teal-50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-teal-50\/50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-teal-50\/70,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-teal-100 {
   background-color: var(--hc-success-bg);
 }
 
+.hc-workspace-scope[data-workspace-theme="dark"] .text-emerald-600,
 .hc-workspace-scope[data-workspace-theme="dark"] .text-emerald-700,
 .hc-workspace-scope[data-workspace-theme="dark"] .text-emerald-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-emerald-900,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-emerald-950,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-teal-600,
 .hc-workspace-scope[data-workspace-theme="dark"] .text-teal-700,
-.hc-workspace-scope[data-workspace-theme="dark"] .text-teal-800 {
-  color: var(--hc-success);
+.hc-workspace-scope[data-workspace-theme="dark"] .text-teal-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-teal-900,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-teal-950,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:text-teal-900:hover,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:text-emerald-900:hover {
+  color: var(--hc-on-success-bg);
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .border-emerald-200,
-.hc-workspace-scope[data-workspace-theme="dark"] .border-teal-200 {
-  border-color: color-mix(in srgb, var(--hc-success) 38%, transparent);
+.hc-workspace-scope[data-workspace-theme="dark"] .border-teal-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .border-teal-300,
+.hc-workspace-scope[data-workspace-theme="dark"] .border-teal-700 {
+  border-color: color-mix(in srgb, var(--hc-success) 42%, transparent);
 }
 
-.hc-workspace-scope[data-workspace-theme="dark"] .bg-amber-50 {
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-emerald-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-teal-200 {
+  --tw-ring-color: color-mix(in srgb, var(--hc-success) 42%, transparent);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-amber-50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-amber-50\/40,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-amber-50\/60,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-amber-50\/70,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-amber-100,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-amber-200\/70,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-orange-100 {
   background-color: var(--hc-warning-bg);
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .text-amber-700,
 .hc-workspace-scope[data-workspace-theme="dark"] .text-amber-800,
 .hc-workspace-scope[data-workspace-theme="dark"] .text-amber-900,
-.hc-workspace-scope[data-workspace-theme="dark"] .text-amber-950 {
-  color: var(--hc-warning);
+.hc-workspace-scope[data-workspace-theme="dark"] .text-amber-950,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-orange-800 {
+  color: var(--hc-on-warning-bg);
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .border-amber-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .border-amber-200\/80,
 .hc-workspace-scope[data-workspace-theme="dark"] .border-amber-300 {
-  border-color: color-mix(in srgb, var(--hc-warning) 38%, transparent);
+  border-color: color-mix(in srgb, var(--hc-warning) 42%, transparent);
 }
 
-.hc-workspace-scope[data-workspace-theme="dark"] .bg-red-50 {
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-amber-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-amber-300 {
+  --tw-ring-color: color-mix(in srgb, var(--hc-warning) 42%, transparent);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-red-50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-red-50\/70,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-red-100,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-rose-50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-rose-100 {
   background-color: var(--hc-error-bg);
 }
 
+.hc-workspace-scope[data-workspace-theme="dark"] .text-red-600,
 .hc-workspace-scope[data-workspace-theme="dark"] .text-red-700,
-.hc-workspace-scope[data-workspace-theme="dark"] .text-red-800 {
-  color: var(--hc-error);
+.hc-workspace-scope[data-workspace-theme="dark"] .text-red-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-red-900,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-red-950,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-rose-700,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-rose-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:text-red-600:hover,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:text-red-700:hover,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:text-red-900:hover {
+  color: var(--hc-on-error-bg);
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .border-red-200,
-.hc-workspace-scope[data-workspace-theme="dark"] .border-red-300 {
-  border-color: color-mix(in srgb, var(--hc-error) 40%, transparent);
+.hc-workspace-scope[data-workspace-theme="dark"] .border-red-300,
+.hc-workspace-scope[data-workspace-theme="dark"] .border-rose-200 {
+  border-color: color-mix(in srgb, var(--hc-error) 45%, transparent);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-red-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-rose-200 {
+  --tw-ring-color: color-mix(in srgb, var(--hc-error) 45%, transparent);
+}
+
+/* Keep AllergyAlertBanner high-visibility red in Dark Mode */
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-red-600.text-white {
+  background-color: #dc2626;
+  color: #ffffff;
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .bg-blue-50,
-.hc-workspace-scope[data-workspace-theme="dark"] .bg-indigo-50 {
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-blue-100,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-sky-50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-sky-50\/70,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-sky-100,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-indigo-50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-indigo-50\/40,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-indigo-50\/70,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-indigo-100,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-violet-100 {
   background-color: var(--hc-primary-container);
 }
 
 .hc-workspace-scope[data-workspace-theme="dark"] .text-blue-700,
 .hc-workspace-scope[data-workspace-theme="dark"] .text-blue-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-sky-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-sky-900,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-sky-950,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-indigo-600,
 .hc-workspace-scope[data-workspace-theme="dark"] .text-indigo-700,
-.hc-workspace-scope[data-workspace-theme="dark"] .text-indigo-800 {
+.hc-workspace-scope[data-workspace-theme="dark"] .text-indigo-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-indigo-950,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-violet-800 {
   color: var(--hc-on-primary-container);
 }
 
-.hc-workspace-scope[data-workspace-theme="dark"] :where(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea) {
+.hc-workspace-scope[data-workspace-theme="dark"] .border-sky-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .border-indigo-200 {
+  border-color: color-mix(in srgb, var(--hc-primary) 42%, transparent);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-sky-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-indigo-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .ring-indigo-300 {
+  --tw-ring-color: color-mix(in srgb, var(--hc-primary) 42%, transparent);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.hc-workspace-scope[data-workspace-theme="dark"] select,
+.hc-workspace-scope[data-workspace-theme="dark"] textarea {
   background-color: var(--hc-surface-low);
   color: var(--hc-on-surface);
   border-color: var(--hc-outline);
 }
 
-.hc-workspace-scope[data-workspace-theme="dark"] :where(input, textarea)::placeholder {
+.hc-workspace-scope[data-workspace-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):disabled,
+.hc-workspace-scope[data-workspace-theme="dark"] select:disabled,
+.hc-workspace-scope[data-workspace-theme="dark"] textarea:disabled {
+  background-color: var(--hc-surface-mid);
+  color: var(--hc-outline-strong);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] :is(input, textarea)::placeholder {
   color: var(--hc-outline-strong);
 }
 

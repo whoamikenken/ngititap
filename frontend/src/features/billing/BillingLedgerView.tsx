@@ -316,7 +316,7 @@ export function BillingLedgerView({
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             Total Billed (Active)
           </p>
-          <p className="mt-1 text-lg font-bold text-slate-900 tabular-nums">
+          <p className="hc-font-mono mt-1 text-lg font-bold text-slate-900 tabular-nums">
             {formatPhpCentavos(data?.meta.total_billed_centavos ?? 0)}
           </p>
         </div>
@@ -325,7 +325,7 @@ export function BillingLedgerView({
           <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
             Total Collected
           </p>
-          <p className="mt-1 text-lg font-bold text-emerald-900 tabular-nums">
+          <p className="hc-font-mono mt-1 text-lg font-bold text-emerald-900 tabular-nums">
             {formatPhpCentavos(data?.meta.total_collected_centavos ?? 0)}
           </p>
         </div>
@@ -334,7 +334,7 @@ export function BillingLedgerView({
           <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
             Outstanding Balance
           </p>
-          <p className="mt-1 text-lg font-bold text-amber-900 tabular-nums">
+          <p className="hc-font-mono mt-1 text-lg font-bold text-amber-900 tabular-nums">
             {formatPhpCentavos(data?.meta.total_outstanding_centavos ?? 0)}
           </p>
         </div>
@@ -609,14 +609,14 @@ export function BillingLedgerView({
                       {item.description.trim() || 'Untitled service'}{' '}
                       <span className="text-slate-400">× {item.qty}</span>
                     </span>
-                    <span className="font-medium tabular-nums text-slate-900">
+                    <span className="hc-font-mono font-medium tabular-nums text-slate-900">
                       {formatPhpCentavos(item.lineTotalCentavos)}
                     </span>
                   </div>
                 ))}
               </div>
 
-              <div className="border-t border-dashed border-slate-300 pt-3 space-y-1.5 text-xs tabular-nums">
+              <div className="hc-font-mono border-t border-dashed border-slate-300 pt-3 space-y-1.5 text-xs tabular-nums">
                 <div className="flex justify-between text-slate-600">
                   <span>Gross Subtotal</span>
                   <span>{formatPhpCentavos(liveBreakdown.subtotalCentavos)}</span>
@@ -709,7 +709,9 @@ export function BillingLedgerView({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold">{invoice.invoice_number}</span>
+                      <span className="hc-font-mono tabular-nums text-xs font-bold">
+                        {invoice.invoice_number}
+                      </span>
                       <div className="flex items-center gap-1.5">
                         {invoice.is_senior_or_pwd && (
                           <span
@@ -740,13 +742,13 @@ export function BillingLedgerView({
                           ? `${invoice.patient.last_name}, ${invoice.patient.first_name}`
                           : 'Patient record'}
                       </span>
-                      <span className="font-bold tabular-nums">
+                      <span className="hc-font-mono font-bold tabular-nums">
                         {formatPhpCentavos(invoice.total_centavos)}
                       </span>
                     </div>
 
                     <div
-                      className={`flex items-center justify-between text-[11px] tabular-nums ${
+                      className={`hc-font-mono flex items-center justify-between text-[11px] tabular-nums ${
                         isSelected ? 'text-slate-300' : 'text-slate-500'
                       }`}
                     >
@@ -773,7 +775,7 @@ export function BillingLedgerView({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="font-mono text-base font-bold text-slate-900">
+                    <h2 className="hc-font-mono tabular-nums text-base font-bold text-slate-900">
                       {selectedInvoice.invoice_number}
                     </h2>
                     <span
@@ -826,14 +828,14 @@ export function BillingLedgerView({
                           ({item.quantity} × {formatPhpCentavos(item.unit_price_centavos)})
                         </span>
                       </span>
-                      <span className="font-semibold tabular-nums text-slate-900">
+                      <span className="hc-font-mono font-semibold tabular-nums text-slate-900">
                         {formatPhpCentavos(item.line_total_centavos)}
                       </span>
                     </div>
                   ))}
                 </div>
 
-                <div className="border-t border-slate-100 pt-2.5 space-y-1 tabular-nums">
+                <div className="hc-font-mono border-t border-slate-100 pt-2.5 space-y-1 tabular-nums">
                   <div className="flex justify-between text-slate-600">
                     <span>Gross Subtotal</span>
                     <span>{formatPhpCentavos(selectedInvoice.subtotal_centavos)}</span>
@@ -879,13 +881,13 @@ export function BillingLedgerView({
               <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-xs tabular-nums">
                 <div>
                   <p className="text-slate-500">Amount Paid</p>
-                  <p className="mt-0.5 text-sm font-bold text-emerald-700">
+                  <p className="hc-font-mono mt-0.5 text-sm font-bold text-emerald-700">
                     {formatPhpCentavos(selectedInvoice.amount_paid_centavos)}
                   </p>
                 </div>
                 <div>
                   <p className="text-slate-500">Balance Due</p>
-                  <p className="mt-0.5 text-sm font-bold text-slate-900">
+                  <p className="hc-font-mono mt-0.5 text-sm font-bold text-slate-900">
                     {formatPhpCentavos(selectedInvoice.balance_due_centavos)}
                   </p>
                 </div>
@@ -995,7 +997,7 @@ export function BillingLedgerView({
                           {pmt.notes && <p className="text-[11px] text-slate-500">{pmt.notes}</p>}
                         </div>
                         <div className="text-right tabular-nums">
-                          <p className="font-bold text-emerald-700">
+                          <p className="hc-font-mono font-bold text-emerald-700">
                             {formatPhpCentavos(pmt.amount_centavos)}
                           </p>
                           {pmt.recorded_by_name && (

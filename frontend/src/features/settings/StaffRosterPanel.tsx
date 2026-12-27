@@ -177,15 +177,21 @@ export function StaffRosterPanel({
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
           <p className="text-xs font-medium text-slate-500">Total Staff Records</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">{data?.meta.total ?? '—'}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-slate-900">
+            {data?.meta.total ?? '—'}
+          </p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
           <p className="text-xs font-medium text-slate-500">Active Staff</p>
-          <p className="mt-1 text-2xl font-bold text-emerald-700">{data?.meta.active_count ?? '—'}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-emerald-700">
+            {data?.meta.active_count ?? '—'}
+          </p>
         </div>
         <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
           <p className="text-xs font-medium text-slate-500">Active Owners</p>
-          <p className="mt-1 text-2xl font-bold text-indigo-700">{data ? activeOwnerCount : '—'}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-indigo-700">
+            {data ? activeOwnerCount : '—'}
+          </p>
         </div>
       </div>
 

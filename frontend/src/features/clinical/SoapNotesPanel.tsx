@@ -336,7 +336,7 @@ export function SoapNotesPanel({
                     <p className="text-xs font-bold text-slate-900">
                       {note.author_name ?? 'Clinician'}
                     </p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="hc-font-mono tabular-nums text-[11px] text-slate-500">
                       Recorded{' '}
                       {note.recorded_at
                         ? new Date(note.recorded_at).toLocaleString('en-PH')

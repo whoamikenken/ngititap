@@ -55,7 +55,7 @@ export function ToothSurfaceDiagram({
     isToothSelected && selectedSurface === surface
 
   const strokeFor = (surface: Exclude<OdontogramSurface, 'whole'>): string =>
-    isSurfaceSelected(surface) ? '#0F172A' : '#64748B'
+    isSurfaceSelected(surface) ? 'var(--hc-primary, #00288E)' : '#64748B'
 
   const strokeWidthFor = (surface: Exclude<OdontogramSurface, 'whole'>): number =>
     isSurfaceSelected(surface) ? 5 : 2
@@ -83,7 +83,7 @@ export function ToothSurfaceDiagram({
       onClick={() => onSelect(toothFdi, 'whole')}
       title={`Select whole tooth ${displayLabel} (FDI ${labels.fdi} / Universal ${labels.universal} / Palmer ${labels.palmer})`}
       aria-label={ariaFor('whole')}
-      className={`relative rounded px-1 py-0.5 text-[11px] font-bold leading-none transition ${
+      className={`hc-font-mono tabular-nums relative rounded px-1 py-0.5 text-[11px] font-bold leading-none transition ${
         isSurfaceSelected('whole')
           ? 'bg-slate-900 text-white'
           : isToothSelected

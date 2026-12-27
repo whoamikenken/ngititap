@@ -123,7 +123,7 @@ export function ClinicProfilePanel({
           </div>
           <div>
             <p className="text-sm font-bold text-slate-900">{clinic.name}</p>
-            <p className="text-xs text-slate-600 font-mono">
+            <p className="hc-font-mono tabular-nums text-xs text-slate-600">
               slug: {clinic.slug}
             </p>
           </div>
@@ -132,7 +132,7 @@ export function ClinicProfilePanel({
           <span className="rounded-full bg-white px-2.5 py-1 font-semibold text-slate-700 ring-1 ring-slate-200">
             Plan: {clinic.plan_tier.replace('_', ' ')}
           </span>
-          <span className="rounded-full bg-white px-2.5 py-1 font-semibold text-slate-700 ring-1 ring-slate-200">
+          <span className="hc-font-mono tabular-nums rounded-full bg-white px-2.5 py-1 font-semibold text-slate-700 ring-1 ring-slate-200">
             Patient Cap: {clinic.patient_cap}
           </span>
         </div>

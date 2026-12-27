@@ -62,7 +62,10 @@ ngititap/
 5. **Strict Two-Zone Public UI + Authenticated App Shell**:
    - **Zone 1 (`/`)**: Customizable `<ClinicLandingRenderer />`. Only allow validated CSS hex colors (`#RRGGBB`) and allowlisted font tokens via scoped CSS custom properties (`--clinic-primary`, `--clinic-accent`). Never allow raw CSS, raw JS, or `dangerouslySetInnerHTML`.
    - **Zone 2 (`/patient/signup`, `/login`)**: Locked system UI in `frontend/src/features/system-auth/`. Must ignore clinic theme overrides and custom sections; render only the verified clinic name and logo badge for trust context.
-   - **Zone 3 (`/app/*`)**: Authenticated staff workspace shell with connectivity indicator, active clinic & role badge, and Phase-1 MVP module navigation.
+   - **Zone 3 (`/app/*`)**: Authenticated Studio Ivory & Cobalt ("Hybrid Cobalt") workspace shell with Light/Dark mode toggle, connectivity & Dexie outbox sync indicator, active clinic & role badge, and role-aware portals:
+     - **Admin Studio** (owners, receptionists, and clinical staff): 12 horizontal pill-nav modules (Operations Overview, Patients & Charts, Schedule & Queue, 5-Surface FDI Odontogram, Treatment Plans & SOAP, Billing Ledger & SC/PWD Math, Inventory & Lab Tracking, Reports & Commissions, Digital Consent & Intake, Reminders, Dentists & Roster, and Owner-only Settings / Landing Builder).
+     - **Dentist Portal** (associate dentists, hygienists, and owners via the Portal Mode Switcher): 5 focused chairside views (My Dashboard, My Schedule, My Patients & History, Chairside Odontogram shortcut, and My Commissions).
+     - **Patient Mobile App** (patient role): 6 responsive tabs (Home & Schedule, Book Visit, Treatment History, X-Rays & Attachments, Edit Profile, and Digital Consent) with persistent allergy alerts.
 
 6. **Multi-Tenant PWA Cache Safety**:
    - TanStack Query keys MUST include `clinicSlug` or `clinicId`.
@@ -121,9 +124,11 @@ npm run dev
 
 ## 5. Demo Accounts & Tenants (Seeded Locally)
 
-| Clinic Slug | Clinic Name | Landing Template | Plan Tier | Owner Email | Password |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `smilecare` | SmileCare Dental Studio | `family_general` | `reverse_trial` | `admin@smilecare.com` | `password` |
-| `brighttooth` | BrightTooth Family & Braces | `orthodontics_implants` | `solo` | `admin@brighttooth.com` | `password` |
-| `lumina` | Lumina Aesthetic & Cosmetic Dentistry | `cosmetic_aesthetic` | `clinic` | `admin@lumina.com` | `password` |
-| `littlesmiles` | LittleSmiles Pediatric Dental Clinic | `pediatric_care` | `solo` | `admin@littlesmiles.com` | `password` |
+| Clinic Slug | Clinic Name | Landing Template | Plan Tier | Role | Email | Password |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `smilecare` | SmileCare Dental Studio | `family_general` | `reverse_trial` | Owner | `admin@smilecare.com` | `password` |
+| `smilecare` | SmileCare Dental Studio | `family_general` | `reverse_trial` | Associate Dentist | `dentist@smilecare.com` | `password` |
+| `smilecare` | SmileCare Dental Studio | `family_general` | `reverse_trial` | Patient | `patient@smilecare.com` | `password` |
+| `brighttooth` | BrightTooth Family & Braces | `orthodontics_implants` | `solo` | Owner | `admin@brighttooth.com` | `password` |
+| `lumina` | Lumina Aesthetic & Cosmetic Dentistry | `cosmetic_aesthetic` | `clinic` | Owner | `admin@lumina.com` | `password` |
+| `littlesmiles` | LittleSmiles Pediatric Dental Clinic | `pediatric_care` | `solo` | Owner | `admin@littlesmiles.com` | `password` |

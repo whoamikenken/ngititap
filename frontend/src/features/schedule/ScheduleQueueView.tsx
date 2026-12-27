@@ -593,25 +593,33 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
           <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
             Walk-Ins Waiting
           </p>
-          <p className="mt-1 text-2xl font-bold text-amber-950">{summaryCounts.waitingWalkIns}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-amber-950">
+            {summaryCounts.waitingWalkIns}
+          </p>
         </div>
         <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-800">
             In Chair Now
           </p>
-          <p className="mt-1 text-2xl font-bold text-indigo-950">{summaryCounts.inChair}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-indigo-950">
+            {summaryCounts.inChair}
+          </p>
         </div>
         <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-sky-800">
             Upcoming Scheduled
           </p>
-          <p className="mt-1 text-2xl font-bold text-sky-950">{summaryCounts.scheduled}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-sky-950">
+            {summaryCounts.scheduled}
+          </p>
         </div>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800">
             Completed Today
           </p>
-          <p className="mt-1 text-2xl font-bold text-emerald-950">{summaryCounts.completed}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-emerald-950">
+            {summaryCounts.completed}
+          </p>
         </div>
       </div>
 
@@ -791,10 +799,12 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
               <div className="flex items-center gap-2">
                 <CalendarClock className="h-4 w-4 text-slate-700" aria-hidden="true" />
                 <h2 className="text-sm font-bold text-slate-900">
-                  Daily Schedule · {selectedDate}
+                  Daily Schedule · <span className="hc-font-mono tabular-nums">{selectedDate}</span>
                 </h2>
               </div>
-              <span className="text-xs text-slate-500">{appointments.length} visits</span>
+              <span className="hc-font-mono tabular-nums text-xs text-slate-500">
+                {appointments.length} visits
+              </span>
             </div>
 
             {appointments.length === 0 ? (
@@ -814,7 +824,7 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900">
+                            <span className="hc-font-mono tabular-nums inline-flex items-center gap-1 text-xs font-bold text-slate-900">
                               <Clock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
                               {formatTimeRange(appt.scheduled_start, appt.scheduled_end)}
                             </span>
@@ -853,7 +863,9 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                                 {appt.chair_label}
                               </span>
                             )}
-                            {appt.patient?.phone && <span>{appt.patient.phone}</span>}
+                            {appt.patient?.phone && (
+                              <span className="hc-font-mono tabular-nums">{appt.patient.phone}</span>
+                            )}
                           </div>
                         </div>
 
@@ -1028,12 +1040,12 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-600 text-[11px] font-bold text-white">
+                            <span className="hc-font-mono tabular-nums inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-600 text-[11px] font-bold text-white">
                               {idx + 1}
                             </span>
                             <p className="text-sm font-bold text-slate-900">{patientName}</p>
                           </div>
-                          <p className="mt-0.5 text-xs text-slate-500">
+                          <p className="hc-font-mono tabular-nums mt-0.5 text-xs text-slate-500">
                             {formatTimeRange(item.scheduled_start, item.scheduled_end)}
                             {item.chair_label ? ` · ${item.chair_label}` : ''}
                           </p>

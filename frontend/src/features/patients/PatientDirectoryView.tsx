@@ -344,7 +344,7 @@ export function PatientDirectoryView({
 
         <div className="flex items-center gap-3">
           {data?.meta && (
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
+            <span className="hc-font-mono tabular-nums rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
               {data.meta.active_count} / {data.meta.patient_cap} active ({data.meta.plan_tier.replace('_', ' ')})
             </span>
           )}
@@ -545,7 +545,7 @@ export function PatientDirectoryView({
                     </div>
 
                     <div
-                      className={`text-xs flex flex-wrap items-center gap-x-3 gap-y-1 ${
+                      className={`hc-font-mono tabular-nums text-xs flex flex-wrap items-center gap-x-3 gap-y-1 ${
                         isSelected ? 'text-slate-300' : 'text-slate-500'
                       }`}
                     >
@@ -575,7 +575,7 @@ export function PatientDirectoryView({
                   <h2 className="text-lg font-bold text-slate-900">
                     {selectedPatient.first_name} {selectedPatient.last_name}
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="hc-font-mono tabular-nums text-xs text-slate-500">
                     {selectedPatient.phone}
                     {selectedPatient.email ? ` · ${selectedPatient.email}` : ''}
                   </p>
@@ -703,7 +703,7 @@ export function PatientDirectoryView({
                   <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-3.5 text-xs">
                     <div>
                       <dt className="text-slate-500">Birthdate</dt>
-                      <dd className="font-semibold text-slate-900">
+                      <dd className="hc-font-mono tabular-nums font-semibold text-slate-900">
                         {selectedPatient.birthdate ?? '—'}
                       </dd>
                     </div>

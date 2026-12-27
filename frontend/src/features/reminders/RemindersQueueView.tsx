@@ -321,7 +321,9 @@ export function RemindersQueueView({
             <span>Pending</span>
             <Clock className="h-3.5 w-3.5" aria-hidden="true" />
           </div>
-          <p className="mt-1 text-2xl font-bold text-amber-950">{meta.pending_count}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-amber-950">
+            {meta.pending_count}
+          </p>
           <p className="text-[11px] text-amber-800">
             {meta.due_pending_count > 0
               ? `${meta.due_pending_count} due for dispatch`
@@ -334,7 +336,9 @@ export function RemindersQueueView({
             <span>Queued (Redis)</span>
             <Send className="h-3.5 w-3.5" aria-hidden="true" />
           </div>
-          <p className="mt-1 text-2xl font-bold text-sky-950">{meta.queued_count}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-sky-950">
+            {meta.queued_count}
+          </p>
           <p className="text-[11px] text-sky-800">Awaiting worker delivery</p>
         </div>
 
@@ -343,7 +347,9 @@ export function RemindersQueueView({
             <span>Sent</span>
             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
           </div>
-          <p className="mt-1 text-2xl font-bold text-emerald-950">{meta.sent_count}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-emerald-950">
+            {meta.sent_count}
+          </p>
           <p className="text-[11px] text-emerald-800">Delivered via Mail / SMS</p>
         </div>
 
@@ -352,7 +358,9 @@ export function RemindersQueueView({
             <span>Failed</span>
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
           </div>
-          <p className="mt-1 text-2xl font-bold text-red-950">{meta.failed_count}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-red-950">
+            {meta.failed_count}
+          </p>
           <p className="text-[11px] text-red-800">Retryable from queue</p>
         </div>
 
@@ -361,7 +369,9 @@ export function RemindersQueueView({
             <span>Cancelled</span>
             <Ban className="h-3.5 w-3.5" aria-hidden="true" />
           </div>
-          <p className="mt-1 text-2xl font-bold text-slate-900">{meta.cancelled_count}</p>
+          <p className="hc-font-mono tabular-nums mt-1 text-2xl font-bold text-slate-900">
+            {meta.cancelled_count}
+          </p>
           <p className="text-[11px] text-slate-500">Skipped by scheduler</p>
         </div>
       </div>
@@ -731,22 +741,30 @@ export function RemindersQueueView({
                     </div>
 
                     <p className="text-xs text-slate-600">
-                      <span className="font-medium text-slate-700">Recipient:</span> {recipient}
+                      <span className="font-medium text-slate-700">Recipient:</span>{' '}
+                      <span className="hc-font-mono tabular-nums">{recipient}</span>
                       {' · '}
                       <span className="font-medium text-slate-700">Scheduled:</span>{' '}
-                      {formatDateTime(reminder.scheduled_for)}
+                      <span className="hc-font-mono tabular-nums">
+                        {formatDateTime(reminder.scheduled_for)}
+                      </span>
                       {reminder.sent_at && (
                         <>
                           {' · '}
                           <span className="font-medium text-emerald-700">Sent:</span>{' '}
-                          {formatDateTime(reminder.sent_at)}
+                          <span className="hc-font-mono tabular-nums">
+                            {formatDateTime(reminder.sent_at)}
+                          </span>
                         </>
                       )}
                     </p>
 
                     {reminder.appointment && (
                       <p className="text-xs text-teal-800">
-                        Linked appointment: {formatDateTime(reminder.appointment.scheduled_start)}
+                        Linked appointment:{' '}
+                        <span className="hc-font-mono tabular-nums">
+                          {formatDateTime(reminder.appointment.scheduled_start)}
+                        </span>
                         {reminder.appointment.chair_label ? ` · ${reminder.appointment.chair_label}` : ''}
                       </p>
                     )}

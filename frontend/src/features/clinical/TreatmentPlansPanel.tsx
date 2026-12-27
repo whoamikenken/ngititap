@@ -284,7 +284,10 @@ export function TreatmentPlansPanel({
           {data?.meta && (
             <p className="text-xs text-slate-500">
               {data.meta.total_plans} plan{data.meta.total_plans === 1 ? '' : 's'} · Total active
-              estimate: <strong className="text-slate-800">{formatPhpCentavos(data.meta.total_estimated_centavos)}</strong>
+              estimate:{' '}
+              <strong className="hc-font-mono tabular-nums text-slate-800">
+                {formatPhpCentavos(data.meta.total_estimated_centavos)}
+              </strong>
             </p>
           )}
         </div>
@@ -500,7 +503,9 @@ export function TreatmentPlansPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
             <span className="text-xs font-semibold text-slate-700">
               Estimated Plan Total:{' '}
-              <span className="text-slate-900">{formatPhpCentavos(draftTotalCentavos)}</span>
+              <span className="hc-font-mono tabular-nums text-slate-900">
+                {formatPhpCentavos(draftTotalCentavos)}
+              </span>
             </span>
             <button
               type="submit"
@@ -646,7 +651,7 @@ function TreatmentPlanCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-900">
+          <span className="hc-font-mono tabular-nums rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-900">
             {formatPhpCentavos(plan.total_estimated_centavos)}
           </span>
 
@@ -711,7 +716,7 @@ function TreatmentPlanCard({
               >
                 <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100/80 px-3 py-1.5 text-xs font-semibold text-slate-800">
                   <span>Phase {phaseNumber}</span>
-                  <span>{formatPhpCentavos(phaseTotal)}</span>
+                  <span className="hc-font-mono tabular-nums">{formatPhpCentavos(phaseTotal)}</span>
                 </div>
                 <ul className="divide-y divide-slate-200/70">
                   {phaseItems.map((item) => (
@@ -723,12 +728,12 @@ function TreatmentPlanCard({
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         {item.tooth_fdi !== null && (
-                          <span className="rounded bg-teal-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-teal-800 ring-1 ring-teal-200">
+                          <span className="hc-font-mono tabular-nums rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-bold text-teal-800 ring-1 ring-teal-200">
                             #{item.tooth_fdi}
                           </span>
                         )}
                         {item.procedure_code && (
-                          <span className="rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+                          <span className="hc-font-mono tabular-nums rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                             {item.procedure_code}
                           </span>
                         )}
@@ -736,7 +741,7 @@ function TreatmentPlanCard({
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-slate-800">
+                        <span className="hc-font-mono tabular-nums font-semibold text-slate-800">
                           {formatPhpCentavos(item.estimated_cost_centavos)}
                         </span>
 

@@ -102,7 +102,7 @@ Gap analysis and complete implementation backlog comparing Stitch project **`Den
 
 ## Task Group 6 — Frontend: Dark Mode & Studio Ivory Polish Across Existing Modules + Tests & Visual UX Audit
 
-- [ ] Polish existing 7 Zone 3 views (`PatientDirectoryView`, `ScheduleQueueView`, `OdontogramChartView`, `ClinicalWorkspaceView`, `BillingLedgerView`, `RemindersQueueView`, `ClinicSettingsView`) so every view renders crisply in Studio Ivory & Cobalt **both Light Mode and Dark Mode** with readable contrast and `Spline Sans Mono` numeric/FDI alignment.
-- [ ] Update plain demo credentials hint in `LoginFlow.tsx` (optional: keep Zone 2 strictly unthemed/locked) and update `AGENT.md` + `README.md` with new demo dentist & patient accounts.
+- [x] Polish existing 7 Zone 3 views (`PatientDirectoryView`, `ScheduleQueueView`, `OdontogramChartView`, `ClinicalWorkspaceView`, `BillingLedgerView`, `RemindersQueueView`, `ClinicSettingsView`) so every view renders crisply in Studio Ivory & Cobalt **both Light Mode and Dark Mode** with readable contrast and `Spline Sans Mono` numeric/FDI alignment.
+- [x] Update plain demo credentials hint in `LoginFlow.tsx` (optional: keep Zone 2 strictly unthemed/locked) and update `AGENT.md` + `README.md` with new demo dentist & patient accounts.
 - [x] Add Vitest unit tests + expand Playwright E2E suite covering Operations Overview, Inventory & Lab, Reports & Commissions, Digital Consent, Dentists & Roster, Dentist Portal, 6-tab Patient Mobile App (`390×844`), Light/Dark Mode toggle, and strict Zone 2 lock.
-- [ ] Run full verification gauntlet (Pint, PHPUnit RLS/RBAC, `oxlint`, `tsc --noEmit`, Vitest, `vite build`, Playwright E2E) + live visual screenshot audit across Light & Dark Mode at Desktop (`1280×1024`) and Mobile (`390×884`), and check off all completed items cleanly.
+- [x] Run full verification gauntlet (Pint, PHPUnit RLS/RBAC, `oxlint`, `tsc --noEmit`, Vitest, `vite build`, Playwright E2E) + live visual screenshot audit across Light & Dark Mode at Desktop (`1280×1024`) and Mobile (`390×884`), and check off all completed items cleanly.

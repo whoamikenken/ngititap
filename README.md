@@ -5,7 +5,10 @@ Cloud-first, offline-resilient Progressive Web App (PWA) Dental Practice Managem
 ## Architecture Overview
 
 - **`backend/`**: Laravel JSON API (`/api/v1`), PostgreSQL 18 Row-Level Security (`FORCE ROW LEVEL SECURITY` with dual roles `ngititap_migrator` & `ngititap_app`), Redis caching/queues, MinIO private S3 storage, and Laravel Sanctum auth.
-- **`frontend/`**: React 19 + TypeScript + Vite + Tailwind CSS + TanStack Query + Dexie.js + `vite-plugin-pwa` with strict Three-Zone UI isolation (Zone 1 Customizable Landing, Zone 2 Locked Auth & RA 10173 Onboarding, Zone 3 Staff App Shell).
+- **`frontend/`**: React 19 + TypeScript + Vite + Tailwind CSS + TanStack Query + Dexie.js + `vite-plugin-pwa` with strict Three-Zone UI isolation:
+  - **Zone 1 (`/`)**: Customizable tenant clinic landing page with allowlisted templates and sanitized color/font tokens.
+  - **Zone 2 (`/login`, `/patient/signup`)**: Locked system sign-in & RA 10173 patient onboarding (immune to clinic theming).
+  - **Zone 3 (`/app/*`)**: Studio Ivory & Cobalt ("Hybrid Cobalt") authenticated workspace with Light/Dark mode, **Admin Studio** (12 full-width pill-nav modules), **Dentist Portal** (5 chairside views via Portal Switcher), and **Patient Mobile App** (6 responsive tabs).
 - **Agent & Architecture Docs**: See [AGENT.md](AGENT.md), [GEMINI.md](GEMINI.md), and [docs/](docs/ARCHITECTURE.md).
 
 ---
@@ -80,7 +83,10 @@ All four demo clinics are seeded by `DatabaseSeeder`, each showcasing a distinct
 - **SmileCare Dental Studio (`family_general` template, Teal theme, Reverse Trial)**:
   - Landing (Zone 1): `http://localhost:5173/?clinic=smilecare`
   - Locked Patient Signup (Zone 2): `http://localhost:5173/patient/signup?clinic=smilecare`
-  - Staff Login (Zone 2): `http://localhost:5173/login?clinic=smilecare` (`admin@smilecare.com` / `password`)
+  - Sign-In (Zone 2): `http://localhost:5173/login?clinic=smilecare`
+    - Owner (Admin Studio + Dentist Portal): `admin@smilecare.com` / `password`
+    - Associate Dentist (Dentist Portal): `dentist@smilecare.com` / `password`
+    - Patient (Patient Mobile App): `patient@smilecare.com` / `password`
 - **BrightTooth Family & Braces (`orthodontics_implants` template, Indigo/Amber theme, Solo Plan)**:
   - Landing (Zone 1): `http://localhost:5173/?clinic=brighttooth`
   - Locked Patient Signup (Zone 2): `http://localhost:5173/patient/signup?clinic=brighttooth`
