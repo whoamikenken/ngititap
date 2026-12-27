@@ -8,6 +8,9 @@
   --font-alata: 'Alata', 'Instrument Sans', system-ui, sans-serif;
   --font-instrument: 'Instrument Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-red-hat-mono: 'Red Hat Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-crimson-pro: 'Crimson Pro', Georgia, Cambria, 'Times New Roman', serif;
+  --font-lato: 'Lato', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-spline-sans-mono: 'Spline Sans Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .font-clinic-inter {
@@ -119,12 +122,325 @@
 @media (prefers-reduced-motion: reduce) {
   .dc-landing-scope *,
   .dc-landing-scope *::before,
-  .dc-landing-scope *::after {
+  .dc-landing-scope *::after,
+  .hc-workspace-scope *,
+  .hc-workspace-scope *::before,
+  .hc-workspace-scope *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ==========================================================================
+   Zone 3 (/app/*) ONLY — Studio Ivory & Cobalt ("Hybrid Cobalt") Design System
+   Strictly scoped under .hc-workspace-scope so Zone 1 & Zone 2 stay isolated.
+   ========================================================================== */
+.hc-workspace-scope {
+  --hc-bg: #FFF8F5;
+  --hc-surface: #FFF8F5;
+  --hc-card: #FFFFFF;
+  --hc-surface-low: #FCF2EB;
+  --hc-surface-mid: #F6ECE6;
+  --hc-surface-high: #F0E6E0;
+  --hc-surface-highest: #EAE1DA;
+  --hc-on-surface: #1F1B17;
+  --hc-on-muted: #444653;
+  --hc-outline: #C4C5D5;
+  --hc-outline-strong: #757684;
+  --hc-primary: #00288E;
+  --hc-on-primary: #FFFFFF;
+  --hc-primary-container: #DDE1FF;
+  --hc-on-primary-container: #001453;
+  --hc-secondary: #525C87;
+  --hc-on-secondary: #FFFFFF;
+  --hc-secondary-container: #EFEFFF;
+  --hc-on-secondary-container: #242E56;
+  --hc-tertiary: #5A2500;
+  --hc-tertiary-container: #FFDBCA;
+  --hc-success: #006D30;
+  --hc-on-success: #FFFFFF;
+  --hc-success-bg: #C5FFCA;
+  --hc-on-success-bg: #00210A;
+  --hc-warning: #9B4500;
+  --hc-on-warning: #FFFFFF;
+  --hc-warning-bg: #FFEDE5;
+  --hc-on-warning-bg: #331200;
+  --hc-error: #BA1A1A;
+  --hc-on-error: #FFFFFF;
+  --hc-error-bg: #FFDAD6;
+  --hc-on-error-bg: #93000A;
+
+  --hc-motion-state: 150ms;
+  --hc-motion-enter: 220ms;
+  --hc-ease-state: ease-out;
+  --hc-ease-enter: cubic-bezier(0.2, 0, 0, 1);
+
+  --hc-radius-sm: 6px;
+  --hc-radius-default: 10px;
+  --hc-radius-md: 14px;
+  --hc-radius-lg: 16px;
+  --hc-radius-full: 9999px;
+
+  font-family: var(--font-lato);
+  background-color: var(--hc-bg);
+  color: var(--hc-on-surface);
+  color-scheme: light;
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] {
+  --hc-bg: #17130F;
+  --hc-surface: #17130F;
+  --hc-card: #1F1B17;
+  --hc-surface-low: #231F1B;
+  --hc-surface-mid: #2E2925;
+  --hc-surface-high: #393430;
+  --hc-surface-highest: #453F3A;
+  --hc-on-surface: #EAE1DA;
+  --hc-on-muted: #C4C5D5;
+  --hc-outline: #444653;
+  --hc-outline-strong: #8E909F;
+  --hc-primary: #B8C4FF;
+  --hc-on-primary: #002584;
+  --hc-primary-container: #1E40AF;
+  --hc-on-primary-container: #DDE1FF;
+  --hc-secondary: #BBC4F6;
+  --hc-on-secondary: #242E56;
+  --hc-secondary-container: #3B446E;
+  --hc-on-secondary-container: #DDE1FF;
+  --hc-tertiary: #FFB68E;
+  --hc-tertiary-container: #7D3600;
+  --hc-success: #79DB8D;
+  --hc-on-success: #003916;
+  --hc-success-bg: #005323;
+  --hc-on-success-bg: #95F8A7;
+  --hc-warning: #FFB68E;
+  --hc-on-warning: #532200;
+  --hc-warning-bg: #763300;
+  --hc-on-warning-bg: #FFDBCA;
+  --hc-error: #FFB4AB;
+  --hc-on-error: #690005;
+  --hc-error-bg: #93000A;
+  --hc-on-error-bg: #FFDAD6;
+
+  color-scheme: dark;
+}
+
+.hc-workspace-scope .hc-font-display {
+  font-family: var(--font-crimson-pro);
+}
+
+.hc-workspace-scope .hc-font-body {
+  font-family: var(--font-lato);
+}
+
+.hc-workspace-scope .hc-font-mono {
+  font-family: var(--font-spline-sans-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hc-workspace-scope .hc-card {
+  background-color: var(--hc-card);
+  border: 1px solid var(--hc-outline);
+  border-radius: var(--hc-radius-lg);
+}
+
+.hc-workspace-scope .hc-surface-low {
+  background-color: var(--hc-surface-low);
+  border: 1px solid var(--hc-outline);
+}
+
+.hc-workspace-scope .hc-btn-primary {
+  background-color: var(--hc-primary);
+  color: var(--hc-on-primary);
+  transition:
+    background-color var(--hc-motion-state) var(--hc-ease-state),
+    opacity var(--hc-motion-state) var(--hc-ease-state),
+    transform var(--hc-motion-state) var(--hc-ease-state);
+}
+
+.hc-workspace-scope .hc-btn-primary:hover:not(:disabled) {
+  background-color: var(--hc-secondary);
+}
+
+.hc-workspace-scope .hc-btn-secondary {
+  background-color: var(--hc-card);
+  color: var(--hc-on-surface);
+  border: 1px solid var(--hc-outline);
+  transition:
+    background-color var(--hc-motion-state) var(--hc-ease-state),
+    border-color var(--hc-motion-state) var(--hc-ease-state);
+}
+
+.hc-workspace-scope .hc-btn-secondary:hover:not(:disabled) {
+  background-color: var(--hc-surface-low);
+}
+
+.hc-workspace-scope .hc-pill-tab {
+  transition:
+    background-color var(--hc-motion-state) var(--hc-ease-state),
+    color var(--hc-motion-state) var(--hc-ease-state),
+    border-color var(--hc-motion-state) var(--hc-ease-state);
+}
+
+.hc-workspace-scope .hc-pill-tab[data-active="true"] {
+  background-color: var(--hc-primary);
+  color: var(--hc-on-primary);
+  border-color: transparent;
+}
+
+.hc-workspace-scope .hc-pill-tab[data-active="false"] {
+  background-color: var(--hc-card);
+  color: var(--hc-on-muted);
+  border-color: var(--hc-outline);
+}
+
+.hc-workspace-scope .hc-pill-tab[data-active="false"]:hover {
+  background-color: var(--hc-surface-mid);
+  color: var(--hc-on-surface);
+}
+
+.hc-workspace-scope .hc-scrollbar-none {
+  scrollbar-width: none;
+}
+
+.hc-workspace-scope .hc-scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Dark-mode compatibility layer for existing Tailwind slate panels inside Zone 3 */
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-white {
+  background-color: var(--hc-card);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50\/50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50\/60,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-50\/70 {
+  background-color: var(--hc-surface-low);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-100 {
+  background-color: var(--hc-surface-mid);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-200 {
+  background-color: var(--hc-surface-high);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-900 {
+  background-color: var(--hc-primary);
+  color: var(--hc-on-primary);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-900.text-white,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-slate-800.text-white {
+  color: var(--hc-on-primary);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-slate-50:hover,
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-slate-100:hover {
+  background-color: var(--hc-surface-mid);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .hover\:bg-slate-800:hover {
+  background-color: var(--hc-secondary);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .border-slate-100,
+.hc-workspace-scope[data-workspace-theme="dark"] .border-slate-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .border-slate-300 {
+  border-color: var(--hc-outline);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .divide-slate-100 > :not(:last-child),
+.hc-workspace-scope[data-workspace-theme="dark"] .divide-slate-200 > :not(:last-child) {
+  border-color: var(--hc-outline);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .text-slate-900,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-slate-800 {
+  color: var(--hc-on-surface);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .text-slate-700,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-slate-600,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-slate-500 {
+  color: var(--hc-on-muted);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .text-slate-400 {
+  color: var(--hc-outline-strong);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-emerald-50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-teal-50 {
+  background-color: var(--hc-success-bg);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .text-emerald-700,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-emerald-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-teal-700,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-teal-800 {
+  color: var(--hc-success);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .border-emerald-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .border-teal-200 {
+  border-color: color-mix(in srgb, var(--hc-success) 38%, transparent);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-amber-50 {
+  background-color: var(--hc-warning-bg);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .text-amber-700,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-amber-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-amber-900,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-amber-950 {
+  color: var(--hc-warning);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .border-amber-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .border-amber-300 {
+  border-color: color-mix(in srgb, var(--hc-warning) 38%, transparent);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-red-50 {
+  background-color: var(--hc-error-bg);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .text-red-700,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-red-800 {
+  color: var(--hc-error);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .border-red-200,
+.hc-workspace-scope[data-workspace-theme="dark"] .border-red-300 {
+  border-color: color-mix(in srgb, var(--hc-error) 40%, transparent);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-blue-50,
+.hc-workspace-scope[data-workspace-theme="dark"] .bg-indigo-50 {
+  background-color: var(--hc-primary-container);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] .text-blue-700,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-blue-800,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-indigo-700,
+.hc-workspace-scope[data-workspace-theme="dark"] .text-indigo-800 {
+  color: var(--hc-on-primary-container);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] :where(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea) {
+  background-color: var(--hc-surface-low);
+  color: var(--hc-on-surface);
+  border-color: var(--hc-outline);
+}
+
+.hc-workspace-scope[data-workspace-theme="dark"] :where(input, textarea)::placeholder {
+  color: var(--hc-outline-strong);
 }
 
 /* Accessible post-interaction validation cues */

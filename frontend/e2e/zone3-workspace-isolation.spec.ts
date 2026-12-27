@@ -23,6 +23,10 @@ test.describe('Zone 3 — Staff Workspace, Allergy Alert Banner & Cross-Tenant I
       await expect(smilecarePage).toHaveURL(/\/app/)
       await expect(smilecarePage.locator('header')).toContainText('SmileCare Dental Studio')
       await expect(
+        smilecarePage.getByRole('heading', { name: 'Operations Overview' }),
+      ).toBeVisible()
+      await smilecarePage.getByRole('button', { name: 'Patients & Charts', exact: true }).click()
+      await expect(
         smilecarePage.getByRole('heading', { name: 'Patients & Charts' }),
       ).toBeVisible()
 
@@ -69,6 +73,10 @@ test.describe('Zone 3 — Staff Workspace, Allergy Alert Banner & Cross-Tenant I
 
       await expect(brighttoothPage).toHaveURL(/\/app/)
       await expect(brighttoothPage.locator('header')).toContainText('BrightTooth Family & Braces')
+      await expect(
+        brighttoothPage.getByRole('heading', { name: 'Operations Overview' }),
+      ).toBeVisible()
+      await brighttoothPage.getByRole('button', { name: 'Patients & Charts', exact: true }).click()
       await expect(
         brighttoothPage.getByRole('heading', { name: 'Patients & Charts' }),
       ).toBeVisible()

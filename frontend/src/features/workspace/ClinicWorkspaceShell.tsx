@@ -1,47 +1,71 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  BarChart3,
   Bell,
   Building2,
   CalendarDays,
   ClipboardList,
   CloudUpload,
   Database,
+  FileCheck2,
+  LayoutDashboard,
   LogOut,
+  Menu,
+  Moon,
+  Package,
   Receipt,
   RefreshCw,
   Settings,
   Smile,
+  Stethoscope,
+  Sun,
   Users,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { fetchClinicLanding } from '../../lib/api'
 import { useAuth } from '../../lib/auth-context'
 import { getClinicDb } from '../../lib/dexie'
 import { useOutboxSync } from '../../lib/sync'
 import { resolveClinicSlug, withTenantPath } from '../../lib/tenant'
+import { useWorkspaceTheme } from '../../lib/workspaceTheme'
+import type { ClinicRole } from '../../types/api'
 import { BillingLedgerView } from '../billing/BillingLedgerView'
 import { ClinicalWorkspaceView } from '../clinical/ClinicalWorkspaceView'
+import { DigitalConsentIntakeView } from '../consents/DigitalConsentIntakeView'
+import { DentistPortalView } from '../dentist/DentistPortalView'
+import { InventoryLabView } from '../inventory/InventoryLabView'
 import { OdontogramChartView } from '../odontogram/OdontogramChartView'
+import { OperationsOverviewView } from '../overview/OperationsOverviewView'
 import { PatientDirectoryView } from '../patients/PatientDirectoryView'
 import { PatientPortalView } from '../patients/PatientPortalView'
 import { RemindersQueueView } from '../reminders/RemindersQueueView'
+import { ReportsCommissionsView } from '../reports/ReportsCommissionsView'
+import { DentistsRosterView } from '../roster/DentistsRosterView'
 import { ScheduleQueueView } from '../schedule/ScheduleQueueView'
 import { ClinicSettingsView } from '../settings/ClinicSettingsView'
+import type { PortalMode, WorkspaceModuleViewProps, WorkspaceTab } from './workspaceTypes'
 
-type WorkspaceTab =
-  | 'patients'
-  | 'schedule'
-  | 'odontogram'
-  | 'treatments'
-  | 'billing'
-  | 'reminders'
-  | 'settings'
+interface WorkspaceModuleDef {
+  id: WorkspaceTab
+  label: string
+  description: string
+  icon: typeof CalendarDays
+  ownerOnly?: boolean
+  hideForReceptionist?: boolean
+}
 
-const MODULES: { id: WorkspaceTab; label: string; description: string; icon: typeof CalendarDays }[] = [
+const MODULES: WorkspaceModuleDef[] = [
+  {
+    id: 'overview',
+    label: 'Operations Overview',
+    description: 'Studio KPIs, chair utilization, walk-in queue pulse, and daily collections.',
+    icon: LayoutDashboard,
+  },
   {
     id: 'patients',
     label: 'Patients & Charts',
@@ -73,31 +97,76 @@ const MODULES: { id: WorkspaceTab; label: string; description: string; icon: typ
     icon: Receipt,
   },
   {
+    id: 'inventory',
+    label: 'Inventory & Lab Tracking',
+    description: 'Clinical consumables stock levels, low-stock alerts, and external prosthetic lab cases.',
+    icon: Package,
+  },
+  {
+    id: 'reports',
+    label: 'Reports & Commissions',
+    description: 'Revenue analytics, BIR VAT/SC/PWD summaries, and associate dentist commission statements.',
+    icon: BarChart3,
+    hideForReceptionist: true,
+  },
+  {
+    id: 'consents',
+    label: 'Digital Consent & Intake',
+    description: 'RA 10173 privacy consents, digital procedure authorizations, and sealed PDF verification.',
+    icon: FileCheck2,
+  },
+  {
     id: 'reminders',
     label: 'Reminders',
     description: 'Automated 6-month recall and orthodontic adjustment SMS/email reminders.',
     icon: Bell,
   },
   {
+    id: 'roster',
+    label: 'Dentists & Roster',
+    description: 'Clinic providers, PRC licenses, specialties, chair schedules, and associate profiles.',
+    icon: Stethoscope,
+  },
+  {
     id: 'settings',
     label: 'Settings / Landing Builder',
     description: 'Owner-only Zone 1 landing builder, clinic tax/notation settings, and staff roster.',
     icon: Settings,
+    ownerOnly: true,
   },
 ]
 
+function getAuthorizedModules(role: ClinicRole | null | undefined): WorkspaceModuleDef[] {
+  if (!role || role === 'owner') {
+    return MODULES
+  }
+
+  return MODULES.filter((mod) => {
+    if (mod.ownerOnly) {
+      return false
+    }
+    if (role === 'receptionist' && mod.hideForReceptionist) {
+      return false
+    }
+    return true
+  })
+}
+
 /**
- * Zone 3 — Authenticated App Shell Stub (`/app/*`).
- * Displays online/offline status, active clinic & role badge, tenant-isolated Dexie DB name,
- * and Phase-1 MVP module navigation (with live owner-only Landing Builder).
+ * Zone 3 — Authenticated Studio Ivory & Cobalt ("Hybrid Cobalt") Workspace Shell (`/app/*`).
+ * Strictly scoped inside `.hc-workspace-scope` with Light/Dark mode persistence,
+ * Portal Mode Switcher, and full-width horizontal pill module navigation.
  */
 export function ClinicWorkspaceShell() {
   const location = useLocation()
   const navigate = useNavigate()
   const { isAuthenticated, user, token, memberships, setSession, logout } = useAuth()
+  const { theme, isDark, toggleTheme } = useWorkspaceTheme()
   const clinicSlug = resolveClinicSlug(location.search)
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('patients')
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('overview')
+  const [portalModeOverride, setPortalModeOverride] = useState<PortalMode | null>(null)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [selectedChartPatientId, setSelectedChartPatientId] = useState<string | null>(null)
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine)
   const [dexieStatus, setDexieStatus] = useState<string>('Initializing…')
@@ -118,7 +187,22 @@ export function ClinicWorkspaceShell() {
 
   const activeClinicId = activeMembership?.clinic_id ?? null
   const activeClinicSlug = activeMembership?.clinic_slug ?? clinicSlug
-  const isPatientRole = activeMembership?.role === 'patient'
+  const activeRole: ClinicRole | null = activeMembership?.role ?? null
+  const isPatientRole = activeRole === 'patient'
+  const isClinicalProviderRole =
+    activeRole === 'associate_dentist' || activeRole === 'hygienist'
+  const canSwitchPortal = activeRole === 'owner' || isClinicalProviderRole
+
+  const defaultPortalMode: PortalMode = isClinicalProviderRole ? 'dentist' : 'admin'
+  const portalMode: PortalMode = canSwitchPortal
+    ? (portalModeOverride ?? defaultPortalMode)
+    : 'admin'
+
+  const visibleModules = useMemo(() => getAuthorizedModules(activeRole), [activeRole])
+
+  const effectiveTab: WorkspaceTab = visibleModules.some((m) => m.id === activeTab)
+    ? activeTab
+    : (visibleModules[0]?.id ?? 'overview')
 
   const outboxSync = useOutboxSync(
     !isPatientRole ? activeClinicId : null,
@@ -159,6 +243,30 @@ export function ClinicWorkspaceShell() {
     enabled: Boolean(activeClinicSlug),
   })
 
+  const handleNavigateTab = useCallback(
+    (tab: WorkspaceTab) => {
+      const targetAllowed = visibleModules.some((m) => m.id === tab)
+      setActiveTab(targetAllowed ? tab : (visibleModules[0]?.id ?? 'overview'))
+      if (canSwitchPortal) {
+        setPortalModeOverride('admin')
+      }
+      setMobileNavOpen(false)
+    },
+    [canSwitchPortal, visibleModules],
+  )
+
+  const handleOpenPatientChart = useCallback(
+    (patientId: string, targetTab: 'odontogram' | 'treatments' = 'odontogram') => {
+      setSelectedChartPatientId(patientId)
+      setActiveTab(targetTab)
+      if (canSwitchPortal) {
+        setPortalModeOverride('admin')
+      }
+      setMobileNavOpen(false)
+    },
+    [canSwitchPortal],
+  )
+
   if (!isAuthenticated || !user) {
     return <Navigate to={withTenantPath('/login', clinicSlug)} replace />
   }
@@ -168,41 +276,168 @@ export function ClinicWorkspaceShell() {
     navigate(withTenantPath('/', activeClinicSlug), { replace: true })
   }
 
-  const currentModule = MODULES.find((m) => m.id === activeTab) ?? MODULES[0]
+  const currentModule =
+    visibleModules.find((m) => m.id === effectiveTab) ?? visibleModules[0] ?? MODULES[0]
   const resolvedClinicName =
     landingData?.clinic.name ?? activeMembership?.clinic_name ?? activeClinicSlug
+  const defaultToothNotation = landingData?.clinic.default_tooth_notation ?? 'fdi'
+
+  const sharedViewProps: WorkspaceModuleViewProps | null =
+    token && activeClinicId && activeMembership
+      ? {
+          token,
+          clinicId: activeClinicId,
+          clinicSlug: activeClinicSlug,
+          clinicName: resolvedClinicName,
+          role: activeMembership.role,
+          currentUserId: user.id,
+          currentUserName: user.name,
+          defaultToothNotation,
+          onNavigateTab: handleNavigateTab,
+          onOpenPatientChart: handleOpenPatientChart,
+        }
+      : null
+
+  const showHorizontalNav = !isPatientRole && portalMode === 'admin'
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
-      {/* Top Bar */}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-xs font-bold text-white">
+    <div
+      className="hc-workspace-scope min-h-screen flex flex-col"
+      data-workspace-theme={theme}
+    >
+      {/* Full-Width Sticky Studio Top Header */}
+      <header
+        className="sticky top-0 z-30 border-b"
+        style={{
+          backgroundColor: 'var(--hc-card)',
+          borderColor: 'var(--hc-outline)',
+        }}
+      >
+        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          {/* Clinic Identity & User Pill */}
+          <div className="flex min-w-0 items-center gap-3">
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-xs font-bold tracking-wide"
+              style={{
+                backgroundColor: 'var(--hc-primary)',
+                color: 'var(--hc-on-primary)',
+              }}
+            >
               NT
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-slate-900">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className="hc-font-display truncate text-lg font-bold leading-tight"
+                  style={{ color: 'var(--hc-on-surface)' }}
+                >
                   {resolvedClinicName}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold capitalize text-slate-700">
-                  <Building2 className="h-3 w-3" aria-hidden="true" />
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold capitalize"
+                  style={{
+                    backgroundColor: 'var(--hc-primary-container)',
+                    color: 'var(--hc-on-primary-container)',
+                  }}
+                >
+                  <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
                   {activeMembership?.role.replace('_', ' ') ?? 'member'}
                 </span>
               </div>
-              <p className="text-xs text-slate-500">{user.name} · {user.email}</p>
+              <p className="truncate text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                {user.name} · {user.email}
+              </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          {/* Right Controls: Portal Switcher, Theme Toggle, Connectivity, Outbox, Links */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Portal Mode Switcher (Owner & Clinical Providers) */}
+            {canSwitchPortal && (
+              <div
+                role="group"
+                aria-label="Workspace portal mode"
+                className="inline-flex items-center rounded-full border p-0.5"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setPortalModeOverride('admin')}
+                  aria-pressed={portalMode === 'admin'}
+                  className="rounded-full px-3 py-1 text-xs font-bold transition-colors"
+                  style={
+                    portalMode === 'admin'
+                      ? {
+                          backgroundColor: 'var(--hc-primary)',
+                          color: 'var(--hc-on-primary)',
+                        }
+                      : {
+                          color: 'var(--hc-on-muted)',
+                        }
+                  }
+                >
+                  {activeRole === 'owner' ? 'Admin Studio' : 'Clinic Modules'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPortalModeOverride('dentist')}
+                  aria-pressed={portalMode === 'dentist'}
+                  className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors"
+                  style={
+                    portalMode === 'dentist'
+                      ? {
+                          backgroundColor: 'var(--hc-primary)',
+                          color: 'var(--hc-on-primary)',
+                        }
+                      : {
+                          color: 'var(--hc-on-muted)',
+                        }
+                  }
+                >
+                  <Stethoscope className="h-3 w-3" aria-hidden="true" />
+                  Dentist Portal
+                </button>
+              </div>
+            )}
+
+            {/* Light / Dark Mode Toggle */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-pressed={isDark}
+              className="hc-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold"
+            >
+              {isDark ? (
+                <>
+                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Dark</span>
+                </>
+              )}
+            </button>
+
             {/* Online / Offline Connectivity Badge */}
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
+              style={
                 isOnline
-                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                  : 'bg-amber-50 text-amber-800 ring-1 ring-amber-300'
-              }`}
+                  ? {
+                      backgroundColor: 'var(--hc-success-bg)',
+                      color: 'var(--hc-on-success-bg)',
+                    }
+                  : {
+                      backgroundColor: 'var(--hc-warning-bg)',
+                      color: 'var(--hc-on-warning-bg)',
+                    }
+              }
             >
               {isOnline ? (
                 <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
@@ -224,13 +459,23 @@ export function ClinicWorkspaceShell() {
                         ? `Last synced ${new Date(outboxSync.lastSyncedAt).toLocaleTimeString()}`
                         : 'Local tenant Dexie outbox queue'
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+                  className="hc-font-mono inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
+                  style={
                     outboxSync.failedCount > 0
-                      ? 'bg-red-50 text-red-700 ring-1 ring-red-200'
+                      ? {
+                          backgroundColor: 'var(--hc-error-bg)',
+                          color: 'var(--hc-on-error-bg)',
+                        }
                       : outboxSync.pendingCount > 0
-                        ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-300'
-                        : 'bg-slate-100 text-slate-600 ring-1 ring-slate-200'
-                  }`}
+                        ? {
+                            backgroundColor: 'var(--hc-warning-bg)',
+                            color: 'var(--hc-on-warning-bg)',
+                          }
+                        : {
+                            backgroundColor: 'var(--hc-surface-mid)',
+                            color: 'var(--hc-on-muted)',
+                          }
+                  }
                 >
                   {outboxSync.failedCount > 0 ? (
                     <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -251,11 +496,17 @@ export function ClinicWorkspaceShell() {
                       ? 'Reconnect to the internet to sync queued changes'
                       : 'Flush queued offline outbox mutations now'
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
-                    outboxSync.totalCount > 0
-                      ? 'bg-amber-500 text-white hover:bg-amber-600'
-                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  className={`inline-flex items-center gap-1.5 rounded-[10px] px-2.5 py-1.5 text-xs font-bold transition disabled:opacity-50 ${
+                    outboxSync.totalCount > 0 ? '' : 'hc-btn-secondary'
                   }`}
+                  style={
+                    outboxSync.totalCount > 0
+                      ? {
+                          backgroundColor: 'var(--hc-warning)',
+                          color: 'var(--hc-on-warning)',
+                        }
+                      : undefined
+                  }
                 >
                   <RefreshCw
                     className={`h-3.5 w-3.5 ${outboxSync.isSyncing ? 'animate-spin' : ''}`}
@@ -268,7 +519,7 @@ export function ClinicWorkspaceShell() {
 
             <Link
               to={withTenantPath('/', activeClinicSlug)}
-              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="hc-btn-secondary rounded-[10px] px-3 py-1.5 text-xs font-bold"
             >
               View Public Page
             </Link>
@@ -276,167 +527,290 @@ export function ClinicWorkspaceShell() {
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              className="hc-btn-primary inline-flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-xs font-bold"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               Sign Out
             </button>
           </div>
         </div>
+
+        {/* Full-Width Horizontal Pill Module Navigation Bar */}
+        {showHorizontalNav && (
+          <div
+            className="border-t"
+            style={{
+              backgroundColor: 'var(--hc-surface-low)',
+              borderColor: 'var(--hc-outline)',
+            }}
+          >
+            <div className="mx-auto flex w-full max-w-[1440px] items-center gap-2 px-4 py-2.5 sm:px-6">
+              {/* Compact Mobile Drawer Trigger (visible on < sm screens) */}
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen((prev) => !prev)}
+                aria-expanded={mobileNavOpen}
+                aria-controls="workspace-mobile-drawer"
+                aria-label={mobileNavOpen ? 'Close module menu' : 'Open module menu'}
+                className="hc-btn-secondary inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold sm:hidden"
+              >
+                {mobileNavOpen ? (
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Menu className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                Modules
+              </button>
+
+              <nav
+                aria-label="Clinic Workspace Modules"
+                className="hc-scrollbar-none flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-0.5"
+              >
+                {visibleModules.map((mod) => {
+                  const Icon = mod.icon
+                  const isActive = mod.id === effectiveTab
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      data-active={isActive ? 'true' : 'false'}
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => handleNavigateTab(mod.id)}
+                      className="hc-pill-tab inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2"
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{mod.label}</span>
+                    </button>
+                  )
+                })}
+              </nav>
+            </div>
+
+            {/* Mobile Expanded Drawer (mounted only when open so button queries remain unique) */}
+            {mobileNavOpen && (
+              <div
+                id="workspace-mobile-drawer"
+                className="border-t px-4 py-3 sm:hidden"
+                style={{
+                  backgroundColor: 'var(--hc-card)',
+                  borderColor: 'var(--hc-outline)',
+                }}
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  {visibleModules.map((mod) => {
+                    const Icon = mod.icon
+                    const isActive = mod.id === effectiveTab
+                    return (
+                      <button
+                        key={mod.id}
+                        type="button"
+                        data-active={isActive ? 'true' : 'false'}
+                        onClick={() => handleNavigateTab(mod.id)}
+                        className="hc-pill-tab flex items-center gap-2 rounded-[10px] border px-3 py-2 text-left text-xs font-bold"
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{mod.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </header>
 
-      {/* Main Workspace Grid */}
+      {/* Main Full-Width 12-Column Bento Canvas */}
       {isPatientRole && token ? (
-        <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:px-6">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
+          <div className="hc-card p-6">
             <PatientPortalView
               token={token}
               clinicSlug={activeClinicSlug}
-              clinicName={activeMembership?.clinic_name ?? activeClinicSlug}
+              clinicName={resolvedClinicName}
             />
           </div>
+        </main>
+      ) : portalMode === 'dentist' && sharedViewProps ? (
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6">
+          <DentistPortalView {...sharedViewProps} />
         </main>
       ) : (
-      <div className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[260px_1fr]">
-        <aside className="space-y-4">
-          <nav aria-label="Phase-1 MVP Modules" className="rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
-            {MODULES.map((mod) => {
-              const Icon = mod.icon
-              const isActive = mod.id === activeTab
-              return (
-                <button
-                  key={mod.id}
-                  type="button"
-                  onClick={() => setActiveTab(mod.id)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${
-                    isActive
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6">
+          <div className="hc-card p-5 sm:p-6">
+            <div
+              className="flex flex-wrap items-end justify-between gap-3 border-b pb-4"
+              style={{ borderColor: 'var(--hc-outline)' }}
+            >
+              <div>
+                <h1
+                  className="hc-font-display text-2xl font-bold leading-tight sm:text-3xl"
+                  style={{ color: 'var(--hc-on-surface)' }}
                 >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{mod.label}</span>
-                </button>
-              )
-            })}
-          </nav>
-
-          {/* Tenant-Isolated Offline Storage Indicator */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-600 space-y-1.5">
-            <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-              <Database className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />
-              Tenant IndexedDB Isolation
+                  {currentModule.label}
+                </h1>
+                <p className="mt-1 text-sm" style={{ color: 'var(--hc-on-muted)' }}>
+                  {currentModule.description}
+                </p>
+              </div>
+              <span
+                className="hc-font-mono rounded-full px-3 py-1 text-xs font-medium"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  color: 'var(--hc-on-muted)',
+                }}
+              >
+                {activeClinicSlug} · {defaultToothNotation.toUpperCase()}
+              </span>
             </div>
-            <p className="font-mono text-[11px] text-slate-500 break-all">{dexieStatus}</p>
-            <p className="text-[11px] text-slate-600">
-              Outbox: <strong>{outboxSync.pendingCount}</strong> pending
-              {outboxSync.failedCount > 0 ? (
-                <span className="text-red-700"> · <strong>{outboxSync.failedCount}</strong> failed</span>
-              ) : null}
-              {outboxSync.lastSyncedAt
-                ? ` · Last synced ${new Date(outboxSync.lastSyncedAt).toLocaleTimeString()}`
-                : ''}
-            </p>
-            <p className="text-[11px] text-slate-500">
-              API clinical responses bypass Service Worker Cache Storage (`NetworkOnly`).
-            </p>
-          </div>
-        </aside>
 
-        <main className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <div className="border-b border-slate-100 pb-4">
-            <h1 className="text-xl font-bold text-slate-900">{currentModule.label}</h1>
-            <p className="mt-1 text-sm text-slate-600">{currentModule.description}</p>
+            {effectiveTab === 'overview' && sharedViewProps ? (
+              <OperationsOverviewView {...sharedViewProps} />
+            ) : effectiveTab === 'patients' && token && activeClinicId && activeMembership ? (
+              <PatientDirectoryView
+                token={token}
+                clinicId={activeClinicId}
+                clinicSlug={activeClinicSlug}
+                role={activeMembership.role}
+                onOpenOdontogram={(patientId) => handleOpenPatientChart(patientId, 'odontogram')}
+                onOpenClinical={(patientId) => handleOpenPatientChart(patientId, 'treatments')}
+              />
+            ) : effectiveTab === 'odontogram' && token && activeClinicId && activeMembership ? (
+              <OdontogramChartView
+                token={token}
+                clinicId={activeClinicId}
+                clinicSlug={activeClinicSlug}
+                role={activeMembership.role}
+                currentUserId={user.id}
+                currentUserName={user.name}
+                defaultToothNotation={defaultToothNotation}
+                initialPatientId={selectedChartPatientId}
+                onSelectPatient={setSelectedChartPatientId}
+              />
+            ) : effectiveTab === 'treatments' && token && activeClinicId && activeMembership ? (
+              <ClinicalWorkspaceView
+                token={token}
+                clinicSlug={activeClinicSlug}
+                role={activeMembership.role}
+                initialPatientId={selectedChartPatientId}
+                onSelectPatient={setSelectedChartPatientId}
+              />
+            ) : effectiveTab === 'schedule' && token && activeClinicId ? (
+              <ScheduleQueueView
+                token={token}
+                clinicId={activeClinicId}
+                clinicSlug={activeClinicSlug}
+              />
+            ) : effectiveTab === 'billing' && token && activeClinicId && activeMembership ? (
+              <BillingLedgerView
+                token={token}
+                clinicSlug={activeClinicSlug}
+                clinicName={resolvedClinicName}
+              />
+            ) : effectiveTab === 'inventory' && sharedViewProps ? (
+              <InventoryLabView {...sharedViewProps} />
+            ) : effectiveTab === 'reports' && sharedViewProps ? (
+              <ReportsCommissionsView {...sharedViewProps} />
+            ) : effectiveTab === 'consents' && sharedViewProps ? (
+              <DigitalConsentIntakeView {...sharedViewProps} />
+            ) : effectiveTab === 'reminders' && token && activeClinicId && activeMembership ? (
+              <RemindersQueueView
+                token={token}
+                clinicSlug={activeClinicSlug}
+                clinicName={resolvedClinicName}
+              />
+            ) : effectiveTab === 'roster' && sharedViewProps ? (
+              <DentistsRosterView {...sharedViewProps} />
+            ) : effectiveTab === 'settings' && token && activeMembership ? (
+              <ClinicSettingsView
+                token={token}
+                clinicSlug={activeClinicSlug}
+                role={activeMembership.role}
+                currentUserId={user.id}
+                onClinicUpdated={(updatedClinic) => {
+                  if (updatedClinic.name !== activeMembership.clinic_name) {
+                    setSession({
+                      token,
+                      user,
+                      memberships: memberships.map((m) =>
+                        m.clinic_id === updatedClinic.id
+                          ? { ...m, clinic_name: updatedClinic.name }
+                          : m,
+                      ),
+                    })
+                  }
+                }}
+              />
+            ) : (
+              <div
+                className="mt-6 rounded-[14px] border border-dashed p-8 text-center space-y-2"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                }}
+              >
+                <p className="text-sm font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                  Studio Workspace Initializing
+                </p>
+                <p className="mx-auto max-w-md text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                  The <strong>{currentModule.label}</strong> module is backed by PostgreSQL RLS (
+                  <span className="hc-font-mono">
+                    clinic_id = {activeClinicId ?? 'resolved'}
+                  </span>
+                  ) and tenant-isolated Dexie storage.
+                </p>
+              </div>
+            )}
           </div>
-
-          {activeTab === 'patients' && token && activeClinicId && activeMembership ? (
-            <PatientDirectoryView
-              token={token}
-              clinicId={activeClinicId}
-              clinicSlug={activeClinicSlug}
-              role={activeMembership.role}
-              onOpenOdontogram={(patientId) => {
-                setSelectedChartPatientId(patientId)
-                setActiveTab('odontogram')
-              }}
-              onOpenClinical={(patientId) => {
-                setSelectedChartPatientId(patientId)
-                setActiveTab('treatments')
-              }}
-            />
-          ) : activeTab === 'odontogram' && token && activeClinicId && activeMembership ? (
-            <OdontogramChartView
-              token={token}
-              clinicId={activeClinicId}
-              clinicSlug={activeClinicSlug}
-              role={activeMembership.role}
-              currentUserId={user.id}
-              currentUserName={user.name}
-              defaultToothNotation={landingData?.clinic.default_tooth_notation ?? 'fdi'}
-              initialPatientId={selectedChartPatientId}
-              onSelectPatient={setSelectedChartPatientId}
-            />
-          ) : activeTab === 'treatments' && token && activeClinicId && activeMembership ? (
-            <ClinicalWorkspaceView
-              token={token}
-              clinicSlug={activeClinicSlug}
-              role={activeMembership.role}
-              initialPatientId={selectedChartPatientId}
-              onSelectPatient={setSelectedChartPatientId}
-            />
-          ) : activeTab === 'schedule' && token && activeClinicId ? (
-            <ScheduleQueueView
-              token={token}
-              clinicId={activeClinicId}
-              clinicSlug={activeClinicSlug}
-            />
-          ) : activeTab === 'billing' && token && activeClinicId && activeMembership ? (
-            <BillingLedgerView
-              token={token}
-              clinicSlug={activeClinicSlug}
-              clinicName={resolvedClinicName}
-            />
-          ) : activeTab === 'reminders' && token && activeClinicId && activeMembership ? (
-            <RemindersQueueView
-              token={token}
-              clinicSlug={activeClinicSlug}
-              clinicName={resolvedClinicName}
-            />
-          ) : activeTab === 'settings' && token && activeMembership ? (
-            <ClinicSettingsView
-              token={token}
-              clinicSlug={activeClinicSlug}
-              role={activeMembership.role}
-              currentUserId={user.id}
-              onClinicUpdated={(updatedClinic) => {
-                if (updatedClinic.name !== activeMembership.clinic_name) {
-                  setSession({
-                    token,
-                    user,
-                    memberships: memberships.map((m) =>
-                      m.clinic_id === updatedClinic.id
-                        ? { ...m, clinic_name: updatedClinic.name }
-                        : m,
-                    ),
-                  })
-                }
-              }}
-            />
-          ) : (
-            <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center space-y-2">
-              <p className="text-sm font-semibold text-slate-800">
-                Phase-1 Foundation Shell Ready
-              </p>
-              <p className="text-xs text-slate-600 max-w-md mx-auto">
-                The <strong>{currentModule.label}</strong> module will mount here in the next vertical
-                slice, backed by PostgreSQL RLS (`clinic_id = {activeClinicId ?? 'resolved'}`) and
-                tenant-isolated Dexie storage.
-              </p>
-            </div>
-          )}
         </main>
-      </div>
       )}
+
+      {/* Compact Tenant-Isolated Dexie Storage Footer Strip */}
+      <footer
+        className="mt-auto border-t"
+        style={{
+          backgroundColor: 'var(--hc-surface-low)',
+          borderColor: 'var(--hc-outline)',
+        }}
+      >
+        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 py-2.5 text-xs sm:px-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="inline-flex items-center gap-1.5 font-bold"
+              style={{ color: 'var(--hc-on-surface)' }}
+            >
+              <Database
+                className="h-3.5 w-3.5 shrink-0"
+                style={{ color: 'var(--hc-primary)' }}
+                aria-hidden="true"
+              />
+              Tenant IndexedDB Isolation
+            </span>
+            <span className="hc-font-mono text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
+              {dexieStatus}
+            </span>
+            {!isPatientRole && (
+              <span className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
+                · Outbox: <strong className="hc-font-mono">{outboxSync.pendingCount}</strong>{' '}
+                pending
+                {outboxSync.failedCount > 0 ? (
+                  <span style={{ color: 'var(--hc-error)' }}>
+                    {' '}
+                    · <strong className="hc-font-mono">{outboxSync.failedCount}</strong> failed
+                  </span>
+                ) : null}
+                {outboxSync.lastSyncedAt
+                  ? ` · Last synced ${new Date(outboxSync.lastSyncedAt).toLocaleTimeString()}`
+                  : ''}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
+            API clinical responses bypass Service Worker Cache Storage (
+            <span className="hc-font-mono">NetworkOnly</span>).
+          </p>
+        </div>
+      </footer>
     </div>
   )
 }
