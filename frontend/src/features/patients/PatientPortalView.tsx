@@ -1,7 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
-import { Calendar, Phone, ShieldCheck, UserRound } from 'lucide-react'
+import {
+  CalendarPlus,
+  ClipboardList,
+  FileImage,
+  Home,
+  ShieldCheck,
+  UserPen,
+} from 'lucide-react'
+import { useState } from 'react'
 import { fetchMyPatientProfile } from '../../lib/api'
 import { AllergyAlertBanner } from './AllergyAlertBanner'
+import { BookVisitTab } from './portal/BookVisitTab'
+import { DigitalConsentTab } from './portal/DigitalConsentTab'
+import { EditProfileTab } from './portal/EditProfileTab'
+import { HomeScheduleTab } from './portal/HomeScheduleTab'
+import { TreatmentHistoryTab } from './portal/TreatmentHistoryTab'
+import { XraysFilesTab } from './portal/XraysFilesTab'
+import type { PatientPortalTab } from './portal/types'
 
 interface PatientPortalViewProps {
   token: string
@@ -9,23 +24,60 @@ interface PatientPortalViewProps {
   clinicName: string
 }
 
+interface PortalNavItem {
+  id: PatientPortalTab
+  desktopLabel: string
+  mobileLabel: string
+  icon: typeof Home
+}
+
+const PORTAL_NAV_ITEMS: PortalNavItem[] = [
+  { id: 'home', desktopLabel: 'Home & Schedule', mobileLabel: 'Home', icon: Home },
+  {
+    id: 'treatments',
+    desktopLabel: 'Treatment History & Care',
+    mobileLabel: 'Care',
+    icon: ClipboardList,
+  },
+  { id: 'files', desktopLabel: 'X-Rays & Attachments', mobileLabel: 'X-Rays', icon: FileImage },
+  { id: 'book', desktopLabel: 'Book a Visit', mobileLabel: 'Book', icon: CalendarPlus },
+  { id: 'profile', desktopLabel: 'Edit Profile', mobileLabel: 'Profile', icon: UserPen },
+  {
+    id: 'consents',
+    desktopLabel: 'Digital Consent & Intake',
+    mobileLabel: 'Consent',
+    icon: ShieldCheck,
+  },
+]
+
 /**
- * Dedicated Patient Portal view rendered inside Zone 3 (`/app`) when the
- * signed-in member's role in the active clinic is `patient`.
+ * Dedicated 6-Tab Responsive Patient Portal view rendered inside Zone 3 (`/app`)
+ * when the signed-in member's role in the active clinic is `patient`.
  */
 export function PatientPortalView({ token, clinicSlug, clinicName }: PatientPortalViewProps) {
+  const [activeTab, setActiveTab] = useState<PatientPortalTab>('home')
+  const [homeBanner, setHomeBanner] = useState<string | null>(null)
+
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['clinic', clinicSlug, 'patient', 'me'],
     queryFn: () => fetchMyPatientProfile(token, clinicSlug),
   })
 
   if (isLoading) {
-    return <p className="text-sm text-slate-500">Loading your patient chart…</p>
+    return (
+      <div className="hc-card p-6 text-sm" style={{ color: 'var(--hc-on-muted)' }}>
+        Loading your patient chart…
+      </div>
+    )
   }
 
   if (isError || !data) {
     return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+      <div
+        role="alert"
+        className="rounded-2xl p-4 text-sm"
+        style={{ backgroundColor: 'var(--hc-error-bg)', color: 'var(--hc-on-error-bg)' }}
+      >
         {error instanceof Error ? error.message : 'Unable to load your patient profile.'}
       </div>
     )
@@ -33,65 +85,139 @@ export function PatientPortalView({ token, clinicSlug, clinicName }: PatientPort
 
   const { patient } = data
 
+  const handleBooked = (confirmationMessage: string) => {
+    setHomeBanner(confirmationMessage)
+    setActiveTab('home')
+  }
+
   return (
-    <div className="space-y-6">
-      <div className="border-b border-slate-100 pb-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-teal-700">
-          Patient Portal · {clinicName}
+    <div className="min-w-0 space-y-6 pb-24 md:pb-6 overflow-x-hidden">
+      {/* Studio Ivory & Cobalt Portal Header */}
+      <div
+        className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between"
+        style={{ borderBottom: '1px solid var(--hc-outline)' }}
+      >
+        <div className="min-w-0">
+          <p
+            className="text-xs font-semibold uppercase tracking-[0.14em]"
+            style={{ color: 'var(--hc-primary)' }}
+          >
+            Patient Portal · {clinicName}
+          </p>
+          <h1
+            className="hc-font-display mt-1 text-2xl font-semibold tracking-tight sm:text-3xl"
+            style={{ color: 'var(--hc-on-surface)' }}
+          >
+            {patient.first_name} {patient.last_name}
+          </h1>
+        </div>
+
+        <p className="hc-font-mono text-xs shrink-0" style={{ color: 'var(--hc-on-muted)' }}>
+          {patient.phone}
         </p>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">
-          {patient.first_name} {patient.last_name}
-        </h1>
       </div>
 
+      {/* Persistent High-Contrast Red Allergy Alert Banner across all 6 tabs */}
       <AllergyAlertBanner allergies={patient.life_threatening_allergies} />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-sm">
-          <p className="font-semibold text-slate-800 flex items-center gap-1.5">
-            <UserRound className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            Demographics
-          </p>
-          <p className="text-slate-600">
-            Birthdate: <strong className="text-slate-900">{patient.birthdate ?? '—'}</strong>
-          </p>
-          <p className="text-slate-600 capitalize">
-            Sex: <strong className="text-slate-900">{patient.sex.replaceAll('_', ' ')}</strong>
-          </p>
-          {patient.guardian_name && (
-            <p className="text-slate-600">
-              Guardian: <strong className="text-slate-900">{patient.guardian_name}</strong>
-            </p>
-          )}
-        </div>
+      {/* Desktop Pill Navigation (md and up) */}
+      <nav
+        aria-label="Patient Portal Navigation"
+        className="hidden md:flex md:flex-wrap md:items-center md:gap-2"
+      >
+        {PORTAL_NAV_ITEMS.map((item) => {
+          const Icon = item.icon
+          const isActive = activeTab === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              data-active={isActive ? 'true' : 'false'}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => setActiveTab(item.id)}
+              className="hc-pill-tab inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold"
+            >
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{item.desktopLabel}</span>
+            </button>
+          )
+        })}
+      </nav>
 
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-sm">
-          <p className="font-semibold text-slate-800 flex items-center gap-1.5">
-            <Phone className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            Contact &amp; Privacy Consent
-          </p>
-          <p className="text-slate-600">
-            Mobile: <strong className="text-slate-900">{patient.phone}</strong>
-          </p>
-          <p className="text-slate-600">
-            Email: <strong className="text-slate-900">{patient.email ?? '—'}</strong>
-          </p>
-          {patient.consents.length > 0 && (
-            <p className="flex items-center gap-1.5 text-xs text-emerald-700 pt-1">
-              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              RA 10173 Consent ({patient.consents[0].consent_version}) recorded
-            </p>
-          )}
-        </div>
+      {/* Active Tab Content */}
+      <div className="min-w-0">
+        {activeTab === 'home' && (
+          <HomeScheduleTab
+            token={token}
+            clinicSlug={clinicSlug}
+            clinicName={clinicName}
+            patient={patient}
+            statusBanner={homeBanner}
+            onDismissBanner={() => setHomeBanner(null)}
+            onNavigateTab={setActiveTab}
+          />
+        )}
+
+        {activeTab === 'treatments' && (
+          <TreatmentHistoryTab token={token} clinicSlug={clinicSlug} />
+        )}
+
+        {activeTab === 'files' && <XraysFilesTab token={token} clinicSlug={clinicSlug} />}
+
+        {activeTab === 'book' && (
+          <BookVisitTab
+            token={token}
+            clinicSlug={clinicSlug}
+            clinicName={clinicName}
+            onBooked={handleBooked}
+          />
+        )}
+
+        {activeTab === 'profile' && (
+          <EditProfileTab token={token} clinicSlug={clinicSlug} patient={patient} />
+        )}
+
+        {activeTab === 'consents' && (
+          <DigitalConsentTab
+            token={token}
+            clinicSlug={clinicSlug}
+            clinicName={clinicName}
+            patient={patient}
+          />
+        )}
       </div>
 
-      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-xs text-slate-600 flex items-center gap-3">
-        <Calendar className="h-5 w-5 text-slate-400 shrink-0" aria-hidden="true" />
-        <span>
-          Your upcoming dental appointments, treatment plans, and receipts will appear here as your
-          clinic activates each module.
-        </span>
-      </div>
+      {/* Mobile Compact 6-Icon Bottom Navigation Bar (< md) */}
+      <nav
+        aria-label="Patient Portal Mobile Navigation"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t px-1 py-1.5 backdrop-blur-md md:hidden"
+        style={{
+          backgroundColor: 'var(--hc-card)',
+          borderColor: 'var(--hc-outline)',
+        }}
+      >
+        {PORTAL_NAV_ITEMS.map((item) => {
+          const Icon = item.icon
+          const isActive = activeTab === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              data-active={isActive ? 'true' : 'false'}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => setActiveTab(item.id)}
+              className="flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition-colors"
+              style={{
+                backgroundColor: isActive ? 'var(--hc-primary-container)' : 'transparent',
+                color: isActive ? 'var(--hc-on-primary-container)' : 'var(--hc-on-muted)',
+              }}
+            >
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{item.mobileLabel}</span>
+            </button>
+          )
+        })}
+      </nav>
     </div>
   )
 }
