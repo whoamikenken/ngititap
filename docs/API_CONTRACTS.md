@@ -656,3 +656,168 @@ All three tables (`treatment_plans`, `treatment_items`, `clinical_notes`) enforc
 ### 44. `PATCH /api/v1/patients/{patientId}/clinical-notes/{noteId}` & `DELETE /api/v1/patients/{patientId}/clinical-notes/{noteId}`
 - **Auth**: **STRICTLY Clinical roles only** (`403 Forbidden` for `receptionist` & `patient`).
 - **Behavior**: `PATCH` updates SOAP sections or linked appointment and appends `audit_logs` (`clinical_note.updated`). `DELETE` soft-deletes (`deleted_at` tombstone — NEVER hard-deletes, RA 9484) and appends `audit_logs` (`clinical_note.archived`).
+
+---
+
+## Clinic Inventory & Dental Lab Case Tracking
+
+Both tables (`inventory_items`, `lab_cases`) enforce PostgreSQL `ENABLE/FORCE ROW LEVEL SECURITY` (`tenant_isolation_policy`), `BelongsToClinic` Eloquent scope, `SoftDeletes` (`deleted_at` tombstones — NEVER hard-deleted), and append-only `audit_logs`. All unit costs and lab fees are stored and returned in exact integer **centavos** (`BIGINT`, `1 PHP = 100 centavos`).
+
+All endpoints below require `auth:sanctum`, active Tenant Context (`X-Clinic-Slug` or subdomain), and an active staff role (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` strictly receives `403 Forbidden`).
+
+### 45. `GET /api/v1/inventory`
+- **Auth**: Staff roles only + Tenant Context
+- **Query Params**:
+  - `q` (string, optional — case-insensitive search across `name`, `sku`, `supplier_name`, `notes`)
+  - `category` (`consumable` | `instrument` | `medication` | `implant` | `orthodontic` | `other`, optional)
+  - `low_stock` (`true` | `false`, optional — filters items where `quantity_on_hand <= reorder_level` vs `> reorder_level`)
+- **Response (`200 OK`)**:
+```json
+{
+  "data": [
+    {
+      "id": "uuid",
+      "clinic_id": "uuid",
+      "sku": "COMP-A2-SYR",
+      "name": "3M Filtek Z350 XT Composite Syringe (Shade A2)",
+      "category": "consumable",
+      "unit": "syringe",
+      "quantity_on_hand": 2,
+      "reorder_level": 5,
+      "is_low_stock": true,
+      "unit_cost_centavos": 185000,
+      "total_value_centavos": 370000,
+      "supplier_name": "Manila Dental Supply Corp.",
+      "expires_at": "2027-08-31",
+      "notes": "Primary restorative composite syringe — below reorder level.",
+      "created_at": "2026-12-27T00:00:00+00:00",
+      "updated_at": "2026-12-27T00:00:00+00:00",
+      "deleted_at": null
+    }
+  ],
+  "meta": {
+    "total": 1,
+    "low_stock_count": 1,
+    "total_value_centavos": 2906000
+  }
+}
+```
+
+### 46. `GET /api/v1/inventory/{itemId}` & `POST /api/v1/inventory`
+- **Auth**: Staff roles only + Tenant Context (PostgreSQL RLS returns `404` for other clinics' UUIDs)
+- **`POST` Request Body**:
+  - `name` (string, required, max 160)
+  - `category` (`consumable` | `instrument` | `medication` | `implant` | `orthodontic` | `other`, required)
+  - `sku` (string, nullable, max 64)
+  - `unit` (string, optional, max 32, defaults to `'pcs'`)
+  - `quantity_on_hand` (integer, optional, `>= 0`, defaults to `0`)
+  - `reorder_level` (integer, optional, `>= 0`, defaults to `5`)
+  - `unit_cost_centavos` (integer, optional, `>= 0`, defaults to `0`)
+  - `supplier_name` (string, nullable, max 160)
+  - `expires_at` (date `YYYY-MM-DD`, nullable)
+  - `notes` (string, nullable, max 2000)
+- **Effects**: Inserts into `inventory_items` under PostgreSQL RLS and appends `audit_logs` (`inventory_item.created`).
+- **`POST` Response (`201 Created`)**: `{ "message": "Inventory item created successfully.", "item": InventoryItemRecord }`
+
+### 47. `PATCH /api/v1/inventory/{itemId}`
+- **Auth**: Staff roles only + Tenant Context
+- **Request Body**: Partial update of metadata (`sku`, `name`, `category`, `unit`, `reorder_level`, `unit_cost_centavos`, `supplier_name`, `expires_at`, `notes`). Stock quantity mutations must go through `/adjust`.
+- **Effects**: Updates item and appends `audit_logs` (`inventory_item.updated`).
+- **Response (`200 OK`)**: `{ "message": "Inventory item updated.", "item": InventoryItemRecord }`
+
+### 48. `POST /api/v1/inventory/{itemId}/adjust`
+- **Auth**: Staff roles only + Tenant Context
+- **Request Body**:
+  - `delta` (integer, required, non-zero — positive to restock, negative to consume)
+  - `reason` (string, required, 2–500 chars)
+- **Negative-Stock Guard (`422 Unprocessable Entity`)**: Acquires a `FOR UPDATE` row lock inside the tenant transaction and rejects any adjustment that would yield `quantity_on_hand + delta < 0`.
+- **Effects**: Updates `quantity_on_hand` and appends `audit_logs` (`inventory_item.adjusted` recording `delta`, `quantity_before`, `quantity_after`, `reason`, and `is_low_stock`).
+- **Response (`200 OK`)**: `{ "message": "Inventory stock adjusted.", "item": InventoryItemRecord }`
+
+### 49. `DELETE /api/v1/inventory/{itemId}`
+- **Auth**: Staff roles only + Tenant Context
+- **Behavior**: Soft-deletes (`deleted_at` tombstone — NEVER hard-deletes) and appends `audit_logs` (`inventory_item.archived`).
+- **Response (`200 OK`)**: `{ "message": "Inventory item archived." }`
+
+### 50. `GET /api/v1/lab-cases` & `GET /api/v1/lab-cases/{caseId}`
+- **Auth**: Staff roles only + Tenant Context (PostgreSQL RLS returns `404` for other clinics' UUIDs)
+- **Query Params (index)**:
+  - `status` (`ordered` | `in_production` | `received` | `delivered` | `cancelled`, or comma-separated list)
+  - `patient_id` (UUID, optional)
+  - `dentist_user_id` (UUID, optional)
+  - `q` (string, optional — searches `lab_name`, `case_type`, `shade`, `notes`, or patient name/phone)
+- **Overdue Definition**: A lab case is overdue (`is_overdue: true`, counted in `meta.overdue_count`) when its status is `ordered` or `in_production` and `due_at` is in the past. `meta.active_count` counts cases in `ordered`, `in_production`, or `received`.
+- **Response (`200 OK`)**:
+```json
+{
+  "data": [
+    {
+      "id": "uuid",
+      "clinic_id": "uuid",
+      "patient_id": "uuid",
+      "dentist_user_id": "uuid",
+      "lab_name": "Precision Dental Lab Makati",
+      "case_type": "Zirconia Crown",
+      "tooth_fdi": 16,
+      "notation": { "fdi": "16", "universal": "3", "palmer": "UR6", "palmer_symbol": "6┘", "dentition": "permanent" },
+      "shade": "A2",
+      "status": "in_production",
+      "is_overdue": false,
+      "sent_at": "2026-12-24T00:00:00+00:00",
+      "due_at": "2026-12-31T00:00:00+00:00",
+      "received_at": null,
+      "delivered_at": null,
+      "lab_fee_centavos": 650000,
+      "notes": "Monolithic zirconia crown #16; verify occlusal clearance on stone cast.",
+      "patient": {
+        "id": "uuid",
+        "first_name": "Clarissa",
+        "last_name": "Mendoza",
+        "phone": "+639175001122"
+      },
+      "dentist": {
+        "id": "uuid",
+        "name": "Dr. Maria Santos, DMD"
+      }
+    }
+  ],
+  "meta": {
+    "total": 1,
+    "active_count": 2,
+    "overdue_count": 0
+  }
+}
+```
+
+### 51. `POST /api/v1/lab-cases` & `PATCH /api/v1/lab-cases/{caseId}`
+- **Auth**: Staff roles only + Tenant Context
+- **`POST` Request Body**:
+  - `patient_id` (UUID, required — validated against active clinic under PostgreSQL RLS; cross-tenant UUIDs return `422`)
+  - `dentist_user_id` (UUID, nullable — if provided, must be an active `owner`, `associate_dentist`, or `hygienist` in the clinic)
+  - `lab_name` (string, required, max 160)
+  - `case_type` (string, required, max 120 — e.g., `Zirconia Crown`, `Clear Aligner`, `Partial Denture`, `Implant Abutment`)
+  - `tooth_fdi` (integer, nullable — valid ISO 3950 FDI permanent `11–48` or primary `51–85`)
+  - `shade` (string, nullable, max 32)
+  - `status` (`ordered` | `in_production`, optional, defaults to `'ordered'`)
+  - `sent_at` (ISO-8601 timestamptz, nullable)
+  - `due_at` (ISO-8601 timestamptz, nullable — must be on or after `sent_at` when both provided)
+  - `lab_fee_centavos` (integer, optional, `>= 0`, defaults to `0`)
+  - `notes` (string, nullable, max 2000)
+- **Effects**: Inserts or updates `lab_cases` under PostgreSQL RLS and appends `audit_logs` (`lab_case.created` / `lab_case.updated`).
+- **`POST` Response (`201 Created`)**: `{ "message": "Lab case created successfully.", "lab_case": LabCaseRecord }`
+
+### 52. `PATCH /api/v1/lab-cases/{caseId}/status`
+- **Auth**: Staff roles only + Tenant Context
+- **Request Body**: `{ "status": "in_production" | "received" | "delivered" | "cancelled", "notes"?: "string|null" }`
+- **Workflow Transitions**:
+  - `ordered` → `in_production`, `received`, `cancelled`
+  - `in_production` → `received`, `cancelled`
+  - `received` → `delivered`, `cancelled`
+  - `delivered`, `cancelled` → terminal (`422` on further transitions)
+- **Effects**: Auto-stamps `received_at` on transition to `received` and `delivered_at` on transition to `delivered`; appends `audit_logs` (`lab_case.status_changed`).
+- **Response (`200 OK`)**: `{ "message": "Lab case transitioned to {status}.", "lab_case": LabCaseRecord }`
+
+### 53. `DELETE /api/v1/lab-cases/{caseId}`
+- **Auth**: Staff roles only + Tenant Context
+- **Behavior**: Soft-deletes (`deleted_at` tombstone — NEVER hard-deletes, RA 9484) and appends `audit_logs` (`lab_case.archived`).
+- **Response (`200 OK`)**: `{ "message": "Lab case archived (soft-deleted under RA 9484 retention policy)." }`

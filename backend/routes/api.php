@@ -9,6 +9,8 @@ use App\Http\Controllers\Api\V1\ClinicalNoteController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
 use App\Http\Controllers\Api\V1\ClinicSettingsController;
 use App\Http\Controllers\Api\V1\ClinicStaffController;
+use App\Http\Controllers\Api\V1\InventoryController;
+use App\Http\Controllers\Api\V1\LabCaseController;
 use App\Http\Controllers\Api\V1\OdontogramController;
 use App\Http\Controllers\Api\V1\PatientController;
 use App\Http\Controllers\Api\V1\PatientFileController;
@@ -199,6 +201,41 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/reminders/{reminderId}/cancel', [ReminderController::class, 'cancel'])
                 ->whereUuid('reminderId')
                 ->name('api.v1.reminders.cancel');
+
+            // Clinic Inventory & Dental Lab Case Tracking (soft-delete only; RA 9484 retention & audit logs)
+            Route::get('/inventory', [InventoryController::class, 'index'])
+                ->name('api.v1.inventory.index');
+            Route::post('/inventory', [InventoryController::class, 'store'])
+                ->name('api.v1.inventory.store');
+            Route::get('/inventory/{itemId}', [InventoryController::class, 'show'])
+                ->whereUuid('itemId')
+                ->name('api.v1.inventory.show');
+            Route::patch('/inventory/{itemId}', [InventoryController::class, 'update'])
+                ->whereUuid('itemId')
+                ->name('api.v1.inventory.update');
+            Route::post('/inventory/{itemId}/adjust', [InventoryController::class, 'adjust'])
+                ->whereUuid('itemId')
+                ->name('api.v1.inventory.adjust');
+            Route::delete('/inventory/{itemId}', [InventoryController::class, 'destroy'])
+                ->whereUuid('itemId')
+                ->name('api.v1.inventory.destroy');
+
+            Route::get('/lab-cases', [LabCaseController::class, 'index'])
+                ->name('api.v1.lab-cases.index');
+            Route::post('/lab-cases', [LabCaseController::class, 'store'])
+                ->name('api.v1.lab-cases.store');
+            Route::get('/lab-cases/{caseId}', [LabCaseController::class, 'show'])
+                ->whereUuid('caseId')
+                ->name('api.v1.lab-cases.show');
+            Route::patch('/lab-cases/{caseId}', [LabCaseController::class, 'update'])
+                ->whereUuid('caseId')
+                ->name('api.v1.lab-cases.update');
+            Route::patch('/lab-cases/{caseId}/status', [LabCaseController::class, 'transitionStatus'])
+                ->whereUuid('caseId')
+                ->name('api.v1.lab-cases.status');
+            Route::delete('/lab-cases/{caseId}', [LabCaseController::class, 'destroy'])
+                ->whereUuid('caseId')
+                ->name('api.v1.lab-cases.destroy');
         });
     });
 });

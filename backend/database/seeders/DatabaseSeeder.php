@@ -8,6 +8,8 @@ use App\Models\AuditLog;
 use App\Models\Clinic;
 use App\Models\ClinicLandingConfig;
 use App\Models\ClinicMembership;
+use App\Models\InventoryItem;
+use App\Models\LabCase;
 use App\Models\Patient;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -109,6 +111,74 @@ class DatabaseSeeder extends Seeder
                         'guardian_name' => 'Elena Villanueva (Mother)',
                         'life_threatening_allergies' => [],
                         'medical_history_json' => ['notes' => 'Pediatric walk-in patient for pit-and-fissure sealants.'],
+                    ],
+                ],
+                sampleInventoryItems: [
+                    [
+                        'sku' => 'COMP-A2-SYR',
+                        'name' => '3M Filtek Z350 XT Composite Syringe (Shade A2)',
+                        'category' => InventoryItem::CATEGORY_CONSUMABLE,
+                        'unit' => 'syringe',
+                        'quantity_on_hand' => 2,
+                        'reorder_level' => 5,
+                        'unit_cost_centavos' => 185000,
+                        'supplier_name' => 'Manila Dental Supply Corp.',
+                        'expires_at' => '2027-08-31',
+                        'notes' => 'Primary restorative composite syringe — below reorder level.',
+                    ],
+                    [
+                        'sku' => 'GLV-NIT-M',
+                        'name' => 'Powder-Free Nitrile Exam Gloves (Medium, Box of 100)',
+                        'category' => InventoryItem::CATEGORY_CONSUMABLE,
+                        'unit' => 'box',
+                        'quantity_on_hand' => 18,
+                        'reorder_level' => 6,
+                        'unit_cost_centavos' => 32000,
+                        'supplier_name' => 'MedCare PH Distributors',
+                        'expires_at' => '2028-03-31',
+                        'notes' => 'Latex-free examination gloves for allergy-safe operatories.',
+                    ],
+                    [
+                        'sku' => 'MED-ART-4P',
+                        'name' => 'Articaine 4% w/ Epinephrine 1:100,000 Cartridges (Box of 50)',
+                        'category' => InventoryItem::CATEGORY_MEDICATION,
+                        'unit' => 'box',
+                        'quantity_on_hand' => 8,
+                        'reorder_level' => 3,
+                        'unit_cost_centavos' => 245000,
+                        'supplier_name' => 'PharmaDent Philippines Inc.',
+                        'expires_at' => '2027-06-30',
+                        'notes' => 'Store below 25°C away from direct light.',
+                    ],
+                ],
+                sampleLabCases: [
+                    [
+                        'patient_first_name' => 'Clarissa',
+                        'lab_name' => 'Precision Dental Lab Makati',
+                        'case_type' => 'Zirconia Crown',
+                        'tooth_fdi' => 16,
+                        'shade' => 'A2',
+                        'status' => LabCase::STATUS_IN_PRODUCTION,
+                        'sent_at' => now()->subDays(3),
+                        'due_at' => now()->addDays(4),
+                        'received_at' => null,
+                        'delivered_at' => null,
+                        'lab_fee_centavos' => 650000,
+                        'notes' => 'Monolithic zirconia crown #16; verify occlusal clearance on stone cast.',
+                    ],
+                    [
+                        'patient_first_name' => 'Clarissa',
+                        'lab_name' => 'SmileCraft Ortho Lab BGC',
+                        'case_type' => 'Clear Aligner',
+                        'tooth_fdi' => null,
+                        'shade' => null,
+                        'status' => LabCase::STATUS_ORDERED,
+                        'sent_at' => now()->subDay(),
+                        'due_at' => now()->addDays(10),
+                        'received_at' => null,
+                        'delivered_at' => null,
+                        'lab_fee_centavos' => 1200000,
+                        'notes' => 'Upper & lower Stage 1–4 clear aligner tray set.',
                     ],
                 ],
             );
@@ -361,12 +431,16 @@ class DatabaseSeeder extends Seeder
      * @param  array{name: string, email: string, phone: string}  $ownerAttributes
      * @param  array<string, mixed>  $landingAttributes
      * @param  list<array<string, mixed>>  $samplePatients
+     * @param  list<array<string, mixed>>  $sampleInventoryItems
+     * @param  list<array<string, mixed>>  $sampleLabCases
      */
     private function seedClinic(
         array $clinicAttributes,
         array $ownerAttributes,
         array $landingAttributes,
         array $samplePatients = [],
+        array $sampleInventoryItems = [],
+        array $sampleLabCases = [],
     ): void {
         $clinic = Clinic::query()->updateOrCreate(
             ['slug' => $clinicAttributes['slug']],
@@ -416,8 +490,10 @@ class DatabaseSeeder extends Seeder
             ]);
         }
 
+        /** @var array<string, Patient> $patientsByFirstName */
+        $patientsByFirstName = [];
         foreach ($samplePatients as $patientData) {
-            Patient::withTrashed()->updateOrCreate(
+            $patient = Patient::withTrashed()->updateOrCreate(
                 [
                     'clinic_id' => $clinic->id,
                     'phone' => $patientData['phone'],
@@ -425,6 +501,52 @@ class DatabaseSeeder extends Seeder
                 ],
                 array_merge($patientData, ['clinic_id' => $clinic->id]),
             );
+            $patientsByFirstName[$patient->first_name] = $patient;
+        }
+
+        foreach ($sampleInventoryItems as $itemData) {
+            $item = InventoryItem::withTrashed()->updateOrCreate(
+                [
+                    'clinic_id' => $clinic->id,
+                    'sku' => $itemData['sku'],
+                ],
+                array_merge($itemData, [
+                    'clinic_id' => $clinic->id,
+                ]),
+            );
+
+            if ($item->trashed()) {
+                $item->restore();
+            }
+        }
+
+        foreach ($sampleLabCases as $caseData) {
+            $patientFirstName = (string) $caseData['patient_first_name'];
+            $patient = $patientsByFirstName[$patientFirstName] ?? null;
+            if ($patient === null) {
+                continue;
+            }
+
+            $attributes = $caseData;
+            unset($attributes['patient_first_name']);
+
+            $labCase = LabCase::withTrashed()->updateOrCreate(
+                [
+                    'clinic_id' => $clinic->id,
+                    'patient_id' => $patient->id,
+                    'lab_name' => $attributes['lab_name'],
+                    'case_type' => $attributes['case_type'],
+                ],
+                array_merge($attributes, [
+                    'clinic_id' => $clinic->id,
+                    'patient_id' => $patient->id,
+                    'dentist_user_id' => $owner->id,
+                ]),
+            );
+
+            if ($labCase->trashed()) {
+                $labCase->restore();
+            }
         }
     }
 }
