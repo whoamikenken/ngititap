@@ -18,6 +18,15 @@ class ClinicLandingConfig extends Model
         'plus-jakarta',
         'dm-sans',
         'lora',
+        'alata-instrument',
+    ];
+
+    public const ALLOWED_TEMPLATES = [
+        'classic',
+        'family_general',
+        'cosmetic_aesthetic',
+        'orthodontics_implants',
+        'pediatric_care',
     ];
 
     public $incrementing = false;

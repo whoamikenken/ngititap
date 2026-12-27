@@ -19,7 +19,8 @@ class ProvisionClinic extends Command
         {--owner-phone= : Optional Philippine mobile number (+639XXXXXXXXX or 09XXXXXXXXX)}
         {--tax-status=non_vat : Clinic tax status (non_vat or vat_registered)}
         {--notation=fdi : Default tooth notation (fdi, universal, or palmer)}
-        {--plan-tier=reverse_trial : Initial subscription plan tier (reverse_trial, free_capped, solo, clinic, pro)}';
+        {--plan-tier=reverse_trial : Initial subscription plan tier (reverse_trial, free_capped, solo, clinic, pro)}
+        {--template=family_general : Zone 1 landing page template (classic, family_general, cosmetic_aesthetic, orthodontics_implants, or pediatric_care)}';
 
     protected $description = 'Provision a new dental clinic tenant, default landing page config, and owner membership in one RLS-safe transaction.';
 
@@ -42,6 +43,7 @@ class ProvisionClinic extends Command
                 'tax_status' => (string) ($this->option('tax-status') ?? 'non_vat'),
                 'default_tooth_notation' => (string) ($this->option('notation') ?? 'fdi'),
                 'plan_tier' => (string) ($this->option('plan-tier') ?? 'reverse_trial'),
+                'template' => (string) ($this->option('template') ?? 'family_general'),
             ]);
         } catch (ValidationException $e) {
             $this->error('Clinic provisioning failed validation:');
@@ -64,6 +66,7 @@ class ProvisionClinic extends Command
                 ['Clinic ID', $clinic->id],
                 ['Slug', $clinic->slug],
                 ['Plan Tier', $clinic->plan_tier],
+                ['Template', (string) ($result['landing_config']->theme_tokens['template'] ?? 'family_general')],
                 ['Owner', sprintf('%s <%s> (%s)', $owner->name, $owner->email, $result['owner_created'] ? 'created' : 'existing user')],
                 ['Dev Tunnel URL', "https://{$clinic->slug}.ngititap.live"],
                 ['Local URL', "http://{$clinic->slug}.lvh.me:5173"],

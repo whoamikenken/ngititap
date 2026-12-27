@@ -75,12 +75,16 @@ class ClinicProvisioningTest extends TestCase
                 ->exists()
         );
 
-        // Public landing endpoint activates immediately for the provisioned slug
+        // Public landing endpoint activates immediately for the provisioned slug with default Stitch tokens
         $this->getJson('/api/v1/clinics/makati-smiles/landing')
             ->assertOk()
             ->assertJsonPath('clinic.slug', 'makati-smiles')
             ->assertJsonPath('clinic.name', 'Makati Smiles Dental Clinic')
-            ->assertJsonPath('landing.hero_title', 'Makati Smiles Dental Clinic');
+            ->assertJsonPath('landing.hero_title', 'Makati Smiles Dental Clinic')
+            ->assertJsonPath('landing.theme_tokens.primary', '#005454')
+            ->assertJsonPath('landing.theme_tokens.accent', '#14B8A6')
+            ->assertJsonPath('landing.theme_tokens.font', 'alata-instrument')
+            ->assertJsonPath('landing.theme_tokens.template', 'family_general');
 
         // Provisioned owner can authenticate immediately and receives the owner membership
         $this->postJson('/api/v1/auth/login', [
@@ -290,5 +294,48 @@ class ClinicProvisioningTest extends TestCase
             ->assertOk()
             ->assertJsonPath('memberships.0.clinic_slug', 'fresh-smiles')
             ->assertJsonPath('memberships.0.role', 'owner');
+    }
+
+    public function test_provisioning_supports_template_option_and_rejects_invalid_templates(): void
+    {
+        $this->artisan('clinic:provision', [
+            'slug' => 'alabang-kids',
+            'name' => 'Alabang Kids Dental',
+            '--template' => 'pediatric_care',
+        ])->assertSuccessful();
+
+        $this->getJson('/api/v1/clinics/alabang-kids/landing')
+            ->assertOk()
+            ->assertJsonPath('landing.theme_tokens.primary', '#005454')
+            ->assertJsonPath('landing.theme_tokens.accent', '#14B8A6')
+            ->assertJsonPath('landing.theme_tokens.font', 'alata-instrument')
+            ->assertJsonPath('landing.theme_tokens.template', 'pediatric_care');
+
+        // Invalid template option via CLI fails without creating a clinic
+        $this->artisan('clinic:provision', [
+            'slug' => 'invalid-tpl-clinic',
+            'name' => 'Invalid Template Clinic',
+            '--template' => 'custom_raw_html',
+        ])->assertFailed();
+
+        $this->assertFalse(Clinic::query()->where('slug', 'invalid-tpl-clinic')->exists());
+
+        // Service-level validation rejects unallowlisted template
+        /** @var ClinicProvisioningService $service */
+        $service = app(ClinicProvisioningService::class);
+
+        try {
+            $service->provision([
+                'slug' => 'service-invalid-tpl',
+                'name' => 'Service Invalid Template Clinic',
+                'owner_email' => 'admin@service-invalid-tpl.com',
+                'template' => 'unknown_layout',
+            ]);
+            $this->fail('Expected ValidationException for invalid clinic template.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('template', $e->errors());
+        }
+
+        $this->assertFalse(Clinic::query()->where('slug', 'service-invalid-tpl')->exists());
     }
 }

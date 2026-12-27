@@ -16,7 +16,7 @@ class UpdateLandingConfigRequest extends FormRequest
     }
 
     /**
-     * Strictly validate theme tokens (hex colors and allowlisted fonts only — NO raw CSS/JS).
+     * Strictly validate theme tokens (hex colors, allowlisted fonts, and allowlisted templates only — NO raw CSS/JS).
      *
      * @return array<string, mixed>
      */
@@ -27,6 +27,7 @@ class UpdateLandingConfigRequest extends FormRequest
             'theme_tokens.primary' => ['sometimes', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'theme_tokens.accent' => ['sometimes', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'theme_tokens.font' => ['sometimes', 'string', Rule::in(ClinicLandingConfig::ALLOWED_FONTS)],
+            'theme_tokens.template' => ['sometimes', 'string', Rule::in(ClinicLandingConfig::ALLOWED_TEMPLATES)],
             'hero_title' => ['sometimes', 'string', 'min:3', 'max:200'],
             'hero_subtitle' => ['sometimes', 'string', 'min:3', 'max:600'],
             'about_text' => ['sometimes', 'nullable', 'string', 'max:2000'],

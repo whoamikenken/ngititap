@@ -622,13 +622,25 @@ class ClinicSettingsAndStaffTest extends TestCase
         $this->getJson('/api/v1/clinics/smilecare/landing')->assertOk();
         $this->assertTrue(Cache::has($smilecare->landingCacheKey()));
 
+        // Reject invalid template token with 422
+        $this->withToken($ownerToken)
+            ->withHeader('X-Clinic-Slug', 'smilecare')
+            ->patchJson('/api/v1/clinic/landing-config', [
+                'theme_tokens' => [
+                    'template' => 'unallowlisted_template',
+                ],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['theme_tokens.template']);
+
         $this->withToken($ownerToken)
             ->withHeader('X-Clinic-Slug', 'smilecare')
             ->patchJson('/api/v1/clinic/landing-config', [
                 'theme_tokens' => [
                     'primary' => '#1D4ED8',
                     'accent' => '#38BDF8',
-                    'font' => 'lora',
+                    'font' => 'alata-instrument',
+                    'template' => 'cosmetic_aesthetic',
                 ],
                 'hero_title' => 'Boutique Dental Wellness in BGC',
                 'hero_subtitle' => 'Comprehensive digital dentistry for adults and children.',
@@ -651,6 +663,8 @@ class ClinicSettingsAndStaffTest extends TestCase
                 'show_doctors_section' => false,
             ])
             ->assertOk()
+            ->assertJsonPath('landing.theme_tokens.font', 'alata-instrument')
+            ->assertJsonPath('landing.theme_tokens.template', 'cosmetic_aesthetic')
             ->assertJsonPath('landing.hero_title', 'Boutique Dental Wellness in BGC')
             ->assertJsonPath('landing.show_doctors_section', false)
             ->assertJsonPath('landing.services.0.name', 'Digital Smile Design')
@@ -661,8 +675,26 @@ class ClinicSettingsAndStaffTest extends TestCase
 
         $this->getJson('/api/v1/clinics/smilecare/landing')
             ->assertOk()
-            ->assertJsonPath('landing.theme_tokens.font', 'lora')
+            ->assertJsonPath('landing.theme_tokens.font', 'alata-instrument')
+            ->assertJsonPath('landing.theme_tokens.template', 'cosmetic_aesthetic')
             ->assertJsonPath('landing.about_text', 'Founded by PRC-licensed specialists with 15+ years of clinical experience.')
             ->assertJsonPath('landing.show_doctors_section', false);
+
+        // Switching font and template via partial patch preserves hex colors and busts cache
+        $this->withToken($ownerToken)
+            ->withHeader('X-Clinic-Slug', 'smilecare')
+            ->patchJson('/api/v1/clinic/landing-config', [
+                'theme_tokens' => [
+                    'font' => 'lora',
+                    'template' => 'classic',
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('landing.theme_tokens.primary', '#1D4ED8')
+            ->assertJsonPath('landing.theme_tokens.accent', '#38BDF8')
+            ->assertJsonPath('landing.theme_tokens.font', 'lora')
+            ->assertJsonPath('landing.theme_tokens.template', 'classic');
+
+        $this->assertFalse(Cache::has($smilecare->landingCacheKey()));
     }
 }

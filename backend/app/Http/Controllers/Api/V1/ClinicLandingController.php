@@ -35,8 +35,6 @@ class ClinicLandingController extends Controller
             function () use ($clinic): array {
                 $config = ClinicLandingConfig::query()->first();
 
-                $themeTokens = $config?->theme_tokens ?? [];
-
                 return [
                     'clinic' => [
                         'id' => $clinic->id,
@@ -46,13 +44,7 @@ class ClinicLandingController extends Controller
                         'plan_tier' => $clinic->plan_tier,
                     ],
                     'landing' => [
-                        'theme_tokens' => [
-                            'primary' => $this->sanitizeHex($themeTokens['primary'] ?? '#0F766E', '#0F766E'),
-                            'accent' => $this->sanitizeHex($themeTokens['accent'] ?? '#14B8A6', '#14B8A6'),
-                            'font' => in_array($themeTokens['font'] ?? 'inter', ClinicLandingConfig::ALLOWED_FONTS, true)
-                                ? $themeTokens['font']
-                                : 'inter',
-                        ],
+                        'theme_tokens' => $this->sanitizeThemeTokens($config?->theme_tokens),
                         'hero_title' => $config?->hero_title ?? $clinic->name,
                         'hero_subtitle' => $config?->hero_subtitle ?? 'Modern dental care tailored to your family.',
                         'about_text' => $config?->about_text,
@@ -99,7 +91,12 @@ class ClinicLandingController extends Controller
         if ($config === null) {
             $config = new ClinicLandingConfig([
                 'clinic_id' => $clinic->id,
-                'theme_tokens' => ['primary' => '#0F766E', 'accent' => '#14B8A6', 'font' => 'inter'],
+                'theme_tokens' => [
+                    'primary' => '#0F766E',
+                    'accent' => '#14B8A6',
+                    'font' => 'inter',
+                    'template' => 'classic',
+                ],
                 'hero_title' => $clinic->name,
                 'hero_subtitle' => 'Modern dental care tailored to your family.',
             ]);
@@ -109,7 +106,7 @@ class ClinicLandingController extends Controller
             $existingTokens = is_array($config->theme_tokens) ? $config->theme_tokens : [];
             $validated['theme_tokens'] = array_merge($existingTokens, array_intersect_key(
                 $validated['theme_tokens'],
-                array_flip(['primary', 'accent', 'font']),
+                array_flip(['primary', 'accent', 'font', 'template']),
             ));
         }
 
@@ -133,7 +130,7 @@ class ClinicLandingController extends Controller
         return response()->json([
             'message' => 'Clinic landing configuration updated.',
             'landing' => [
-                'theme_tokens' => $config->theme_tokens,
+                'theme_tokens' => $this->sanitizeThemeTokens($config->theme_tokens),
                 'hero_title' => $config->hero_title,
                 'hero_subtitle' => $config->hero_subtitle,
                 'about_text' => $config->about_text,
@@ -144,6 +141,27 @@ class ClinicLandingController extends Controller
                 'updated_at' => $config->updated_at?->toIso8601String(),
             ],
         ]);
+    }
+
+    /**
+     * @return array{primary: string, accent: string, font: string, template: string}
+     */
+    private function sanitizeThemeTokens(mixed $rawTokens): array
+    {
+        $themeTokens = is_array($rawTokens) ? $rawTokens : [];
+        $font = is_string($themeTokens['font'] ?? null) ? $themeTokens['font'] : 'inter';
+        $template = is_string($themeTokens['template'] ?? null) ? $themeTokens['template'] : 'classic';
+
+        return [
+            'primary' => $this->sanitizeHex($themeTokens['primary'] ?? '#0F766E', '#0F766E'),
+            'accent' => $this->sanitizeHex($themeTokens['accent'] ?? '#14B8A6', '#14B8A6'),
+            'font' => in_array($font, ClinicLandingConfig::ALLOWED_FONTS, true)
+                ? $font
+                : 'inter',
+            'template' => in_array($template, ClinicLandingConfig::ALLOWED_TEMPLATES, true)
+                ? $template
+                : 'classic',
+        ];
     }
 
     private function sanitizeHex(mixed $value, string $fallback): string

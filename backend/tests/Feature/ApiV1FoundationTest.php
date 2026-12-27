@@ -31,21 +31,143 @@ class ApiV1FoundationTest extends TestCase
 
     public function test_public_landing_returns_isolated_clinic_config_and_caches_per_clinic(): void
     {
+        $expectedClinics = [
+            'smilecare' => [
+                'plan_tier' => 'reverse_trial',
+                'primary' => '#005454',
+                'accent' => '#14B8A6',
+                'font' => 'alata-instrument',
+                'template' => 'family_general',
+            ],
+            'brighttooth' => [
+                'plan_tier' => 'solo',
+                'primary' => '#4338CA',
+                'accent' => '#F59E0B',
+                'font' => 'alata-instrument',
+                'template' => 'orthodontics_implants',
+            ],
+            'lumina' => [
+                'plan_tier' => 'clinic',
+                'primary' => '#1E293B',
+                'accent' => '#C2854C',
+                'font' => 'alata-instrument',
+                'template' => 'cosmetic_aesthetic',
+            ],
+            'littlesmiles' => [
+                'plan_tier' => 'solo',
+                'primary' => '#0F6E6E',
+                'accent' => '#D97757',
+                'font' => 'alata-instrument',
+                'template' => 'pediatric_care',
+            ],
+        ];
+
+        foreach ($expectedClinics as $slug => $expected) {
+            $clinic = Clinic::query()->where('slug', $slug)->firstOrFail();
+
+            $this->getJson("/api/v1/clinics/{$slug}/landing")
+                ->assertOk()
+                ->assertJsonPath('clinic.slug', $slug)
+                ->assertJsonPath('clinic.plan_tier', $expected['plan_tier'])
+                ->assertJsonPath('landing.theme_tokens.primary', $expected['primary'])
+                ->assertJsonPath('landing.theme_tokens.accent', $expected['accent'])
+                ->assertJsonPath('landing.theme_tokens.font', $expected['font'])
+                ->assertJsonPath('landing.theme_tokens.template', $expected['template']);
+
+            $this->assertTrue(Cache::has($clinic->landingCacheKey()));
+        }
+    }
+
+    public function test_public_landing_sanitizes_missing_or_invalid_template_token_to_classic(): void
+    {
         $smilecare = Clinic::query()->where('slug', 'smilecare')->firstOrFail();
-        $brighttooth = Clinic::query()->where('slug', 'brighttooth')->firstOrFail();
+        $migrator = DB::connection('pgsql_migrations');
 
-        $resA = $this->getJson('/api/v1/clinics/smilecare/landing');
-        $resA->assertOk()
-            ->assertJsonPath('clinic.slug', 'smilecare')
-            ->assertJsonPath('landing.theme_tokens.primary', '#0F766E');
+        // Unallowlisted template value falls back to 'classic'
+        $migrator->table('clinic_landing_configs')
+            ->where('clinic_id', $smilecare->id)
+            ->update([
+                'theme_tokens' => json_encode([
+                    'primary' => '#005454',
+                    'accent' => '#14B8A6',
+                    'font' => 'alata-instrument',
+                    'template' => 'injected_template',
+                ]),
+            ]);
+        Cache::forget($smilecare->landingCacheKey());
 
-        $resB = $this->getJson('/api/v1/clinics/brighttooth/landing');
-        $resB->assertOk()
-            ->assertJsonPath('clinic.slug', 'brighttooth')
-            ->assertJsonPath('landing.theme_tokens.primary', '#4338CA');
+        $this->getJson('/api/v1/clinics/smilecare/landing')
+            ->assertOk()
+            ->assertJsonPath('landing.theme_tokens.template', 'classic');
 
-        $this->assertTrue(Cache::has($smilecare->landingCacheKey()));
-        $this->assertTrue(Cache::has($brighttooth->landingCacheKey()));
+        // Legacy row with no template key falls back to 'classic'
+        $migrator->table('clinic_landing_configs')
+            ->where('clinic_id', $smilecare->id)
+            ->update([
+                'theme_tokens' => json_encode([
+                    'primary' => '#005454',
+                    'accent' => '#14B8A6',
+                    'font' => 'inter',
+                ]),
+            ]);
+        Cache::forget($smilecare->landingCacheKey());
+
+        $this->getJson('/api/v1/clinics/smilecare/landing')
+            ->assertOk()
+            ->assertJsonPath('landing.theme_tokens.template', 'classic');
+    }
+
+    public function test_seeded_demo_clinics_have_owner_logins_and_isolated_sample_patients(): void
+    {
+        $lumina = Clinic::query()->where('slug', 'lumina')->firstOrFail();
+        $this->assertSame('vat_registered', $lumina->tax_status);
+        $this->assertSame('clinic', $lumina->plan_tier);
+        $this->assertSame(2500, $lumina->patient_cap);
+
+        $littlesmiles = Clinic::query()->where('slug', 'littlesmiles')->firstOrFail();
+        $this->assertSame('non_vat', $littlesmiles->tax_status);
+        $this->assertSame('solo', $littlesmiles->plan_tier);
+        $this->assertSame(500, $littlesmiles->patient_cap);
+
+        // Lumina owner login & isolated sample patients (including allergy record)
+        $luminaLogin = $this->postJson('/api/v1/auth/login', [
+            'email' => 'admin@lumina.com',
+            'password' => 'password',
+        ])->assertOk()
+            ->assertJsonPath('memberships.0.clinic_slug', 'lumina')
+            ->assertJsonPath('memberships.0.role', 'owner');
+
+        $luminaPatients = $this->withToken((string) $luminaLogin->json('token'))
+            ->withHeader('X-Clinic-Slug', 'lumina')
+            ->getJson('/api/v1/patients')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $luminaHasAllergy = collect($luminaPatients->json('data'))
+            ->contains(static fn (array $patient): bool => count($patient['life_threatening_allergies'] ?? []) > 0);
+        $this->assertTrue($luminaHasAllergy);
+
+        // LittleSmiles owner login & isolated pediatric sample patients (with guardian_name & allergy)
+        $this->app['auth']->forgetGuards();
+        $littleLogin = $this->postJson('/api/v1/auth/login', [
+            'email' => 'admin@littlesmiles.com',
+            'password' => 'password',
+        ])->assertOk()
+            ->assertJsonPath('memberships.0.clinic_slug', 'littlesmiles')
+            ->assertJsonPath('memberships.0.role', 'owner');
+
+        $littlePatients = $this->withToken((string) $littleLogin->json('token'))
+            ->withHeader('X-Clinic-Slug', 'littlesmiles')
+            ->getJson('/api/v1/patients')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $littleAllHaveGuardians = collect($littlePatients->json('data'))
+            ->every(static fn (array $patient): bool => is_string($patient['guardian_name'] ?? null) && $patient['guardian_name'] !== '');
+        $littleHasAllergy = collect($littlePatients->json('data'))
+            ->contains(static fn (array $patient): bool => count($patient['life_threatening_allergies'] ?? []) > 0);
+        $this->assertTrue($littleAllHaveGuardians);
+        $this->assertTrue($littleHasAllergy);
     }
 
     public function test_patient_registration_requires_ra_10173_privacy_consent(): void
@@ -159,16 +281,18 @@ class ApiV1FoundationTest extends TestCase
         $owner = User::query()->where('email', 'admin@smilecare.com')->firstOrFail();
         $ownerToken = $owner->createToken('test')->plainTextToken;
 
-        // Invalid CSS injection in theme_tokens must fail validation (422)
+        // Invalid CSS injection, unknown font, and unknown template in theme_tokens must fail validation (422)
         $this->withToken($ownerToken)
             ->withHeader('X-Clinic-Slug', 'smilecare')
             ->patchJson('/api/v1/clinic/landing-config', [
                 'theme_tokens' => [
                     'primary' => 'red; background: url(javascript:alert(1))',
+                    'font' => 'comic-sans-ms',
+                    'template' => 'raw_html_template',
                 ],
             ])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['theme_tokens.primary']);
+            ->assertJsonValidationErrors(['theme_tokens.primary', 'theme_tokens.font', 'theme_tokens.template']);
 
         // Valid owner update succeeds and busts cache
         $this->withToken($ownerToken)
@@ -178,11 +302,14 @@ class ApiV1FoundationTest extends TestCase
                 'theme_tokens' => [
                     'primary' => '#0D9488',
                     'accent' => '#2DD4BF',
-                    'font' => 'inter',
+                    'font' => 'alata-instrument',
+                    'template' => 'cosmetic_aesthetic',
                 ],
             ])
             ->assertOk()
-            ->assertJsonPath('landing.hero_title', 'Updated SmileCare Headline');
+            ->assertJsonPath('landing.hero_title', 'Updated SmileCare Headline')
+            ->assertJsonPath('landing.theme_tokens.font', 'alata-instrument')
+            ->assertJsonPath('landing.theme_tokens.template', 'cosmetic_aesthetic');
 
         $this->assertFalse(Cache::has($smilecare->landingCacheKey()));
 
@@ -190,6 +317,24 @@ class ApiV1FoundationTest extends TestCase
         $this->getJson('/api/v1/clinics/smilecare/landing')
             ->assertOk()
             ->assertJsonPath('landing.hero_title', 'Updated SmileCare Headline')
-            ->assertJsonPath('landing.theme_tokens.primary', '#0D9488');
+            ->assertJsonPath('landing.theme_tokens.primary', '#0D9488')
+            ->assertJsonPath('landing.theme_tokens.font', 'alata-instrument')
+            ->assertJsonPath('landing.theme_tokens.template', 'cosmetic_aesthetic');
+
+        // Partial template-only patch preserves existing primary, accent, and font tokens
+        $this->withToken($ownerToken)
+            ->withHeader('X-Clinic-Slug', 'smilecare')
+            ->patchJson('/api/v1/clinic/landing-config', [
+                'theme_tokens' => [
+                    'template' => 'pediatric_care',
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('landing.theme_tokens.primary', '#0D9488')
+            ->assertJsonPath('landing.theme_tokens.accent', '#2DD4BF')
+            ->assertJsonPath('landing.theme_tokens.font', 'alata-instrument')
+            ->assertJsonPath('landing.theme_tokens.template', 'pediatric_care');
+
+        $this->assertFalse(Cache::has($smilecare->landingCacheKey()));
     }
 }

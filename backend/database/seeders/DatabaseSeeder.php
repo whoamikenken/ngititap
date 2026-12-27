@@ -17,9 +17,10 @@ use Illuminate\Support\Facades\Hash;
 class DatabaseSeeder extends Seeder
 {
     /**
-     * Seed two distinct demo clinics (`smilecare` and `brighttooth`) using the
-     * privileged `pgsql_migrations` connection so multi-tenancy and customizable
-     * landing pages can be tested side-by-side immediately.
+     * Seed four distinct demo clinics (`smilecare`, `brighttooth`, `lumina`, and
+     * `littlesmiles`) using the privileged `pgsql_migrations` connection so
+     * multi-tenancy and all four customizable landing templates can be tested
+     * side-by-side immediately.
      */
     public function run(): void
     {
@@ -44,9 +45,10 @@ class DatabaseSeeder extends Seeder
                 ],
                 landingAttributes: [
                     'theme_tokens' => [
-                        'primary' => '#0F766E',
+                        'primary' => '#005454',
                         'accent' => '#14B8A6',
-                        'font' => 'plus-jakarta',
+                        'font' => 'alata-instrument',
+                        'template' => 'family_general',
                     ],
                     'hero_title' => 'Gentle, Modern Dental Care in Metro Manila',
                     'hero_subtitle' => 'Preventive, cosmetic, and family dentistry with transparent pricing and digital FDI charting.',
@@ -130,7 +132,8 @@ class DatabaseSeeder extends Seeder
                     'theme_tokens' => [
                         'primary' => '#4338CA',
                         'accent' => '#F59E0B',
-                        'font' => 'dm-sans',
+                        'font' => 'alata-instrument',
+                        'template' => 'orthodontics_implants',
                     ],
                     'hero_title' => 'Confident Smiles & Precision Braces for Every Generation',
                     'hero_subtitle' => 'Orthodontics, self-ligating braces, clear aligners, and gentle family dentistry tailored to your budget.',
@@ -175,6 +178,176 @@ class DatabaseSeeder extends Seeder
                         'guardian_name' => null,
                         'life_threatening_allergies' => ['Lidocaine (Epinephrine-sensitive)'],
                         'medical_history_json' => ['notes' => 'Self-ligating upper & lower braces adjustment plan.'],
+                    ],
+                ],
+            );
+
+            $this->seedClinic(
+                clinicAttributes: [
+                    'slug' => 'lumina',
+                    'name' => 'Lumina Aesthetic & Cosmetic Dentistry',
+                    'tax_status' => 'vat_registered',
+                    'default_tooth_notation' => 'fdi',
+                    'plan_tier' => 'clinic',
+                    'trial_ends_at' => null,
+                    'patient_cap' => 2500,
+                ],
+                ownerAttributes: [
+                    'name' => 'Dr. Sofia Araneta, DMD',
+                    'email' => 'admin@lumina.com',
+                    'phone' => '+639178204455',
+                ],
+                landingAttributes: [
+                    'theme_tokens' => [
+                        'primary' => '#1E293B',
+                        'accent' => '#C2854C',
+                        'font' => 'alata-instrument',
+                        'template' => 'cosmetic_aesthetic',
+                    ],
+                    'hero_title' => 'Bespoke Smile Design & Aesthetic Dentistry in BGC',
+                    'hero_subtitle' => 'Handcrafted porcelain veneers, laser teeth whitening, and digital smile planning tailored to your facial harmony.',
+                    'about_text' => 'Lumina Aesthetic & Cosmetic Dentistry pairs minimally invasive restorative artistry with 3D digital smile simulation in the heart of Bonifacio Global City.',
+                    'services_json' => [
+                        [
+                            'name' => 'Porcelain Veneers',
+                            'description' => 'Ultra-thin E-max ceramic veneers custom-shaded for natural translucency and durability.',
+                            'duration_minutes' => 90,
+                        ],
+                        [
+                            'name' => 'Laser Teeth Whitening',
+                            'description' => 'Chairside diode-laser brightening with desensitizing enamel protection.',
+                            'duration_minutes' => 60,
+                        ],
+                        [
+                            'name' => 'Digital Smile Design',
+                            'description' => '3D intraoral scanning and mock-up preview before any tooth preparation begins.',
+                            'duration_minutes' => 45,
+                        ],
+                        [
+                            'name' => 'Gum Contouring',
+                            'description' => 'Precision laser gingival sculpting to balance asymmetrical or gummy smile lines.',
+                            'duration_minutes' => 45,
+                        ],
+                    ],
+                    'clinic_hours_json' => [
+                        ['day' => 'Monday – Friday', 'hours' => '10:00 AM – 07:00 PM'],
+                        ['day' => 'Saturday', 'hours' => '09:00 AM – 05:00 PM'],
+                        ['day' => 'Sunday', 'hours' => 'By Private Appointment'],
+                    ],
+                    'contact_info_json' => [
+                        'phone' => '+639178204455',
+                        'email' => 'concierge@lumina.test',
+                        'address' => 'Unit 1804, High Street South Corporate Plaza, BGC, Taguig City, Metro Manila',
+                    ],
+                    'show_doctors_section' => true,
+                ],
+                samplePatients: [
+                    [
+                        'first_name' => 'Camille',
+                        'last_name' => 'Dizon',
+                        'birthdate' => '1992-05-14',
+                        'sex' => 'female',
+                        'phone' => '+639178201100',
+                        'email' => 'camille.dizon@example.test',
+                        'guardian_name' => null,
+                        'life_threatening_allergies' => ['Amoxicillin', 'Sulfa drugs'],
+                        'medical_history_json' => ['hypertension' => false, 'notes' => 'Scheduled for Digital Smile Design mock-up and upper porcelain veneers.'],
+                    ],
+                    [
+                        'first_name' => 'Miguel',
+                        'last_name' => 'Soriano',
+                        'birthdate' => '1988-10-03',
+                        'sex' => 'male',
+                        'phone' => '+639178202200',
+                        'email' => 'miguel.soriano@example.test',
+                        'guardian_name' => null,
+                        'life_threatening_allergies' => [],
+                        'medical_history_json' => ['notes' => 'In-office laser teeth whitening follow-up and enamel sensitivity check.'],
+                    ],
+                ],
+            );
+
+            $this->seedClinic(
+                clinicAttributes: [
+                    'slug' => 'littlesmiles',
+                    'name' => 'LittleSmiles Pediatric Dental Clinic',
+                    'tax_status' => 'non_vat',
+                    'default_tooth_notation' => 'fdi',
+                    'plan_tier' => 'solo',
+                    'trial_ends_at' => null,
+                    'patient_cap' => 500,
+                ],
+                ownerAttributes: [
+                    'name' => 'Dr. Bianca Navarro, DMD',
+                    'email' => 'admin@littlesmiles.com',
+                    'phone' => '+639176309988',
+                ],
+                landingAttributes: [
+                    'theme_tokens' => [
+                        'primary' => '#0F6E6E',
+                        'accent' => '#D97757',
+                        'font' => 'alata-instrument',
+                        'template' => 'pediatric_care',
+                    ],
+                    'hero_title' => 'Happy, Fear-Free Dental Visits for Growing Smiles',
+                    'hero_subtitle' => 'Gentle pediatric specialists creating positive first dental memories with tell-show-do care in Alabang.',
+                    'about_text' => 'LittleSmiles Pediatric Dental Clinic is designed from the ground up for infants, toddlers, and kids—combining child-friendly rooms with preventive cavity protection.',
+                    'services_json' => [
+                        [
+                            'name' => 'First Dental Checkup',
+                            'description' => 'Gentle knee-to-knee infant and toddler oral assessment with parent brushing coaching.',
+                            'duration_minutes' => 30,
+                        ],
+                        [
+                            'name' => 'Fluoride Varnish',
+                            'description' => 'Quick, painless remineralizing varnish to strengthen developing primary and permanent teeth.',
+                            'duration_minutes' => 20,
+                        ],
+                        [
+                            'name' => 'Pit-and-Fissure Sealants',
+                            'description' => 'Protective tooth-colored shields placed over back molars to block cavity-causing bacteria.',
+                            'duration_minutes' => 30,
+                        ],
+                        [
+                            'name' => 'Pediatric Space Maintainers',
+                            'description' => 'Custom appliances that hold space for incoming permanent teeth after early baby-tooth loss.',
+                            'duration_minutes' => 45,
+                        ],
+                    ],
+                    'clinic_hours_json' => [
+                        ['day' => 'Tuesday – Saturday', 'hours' => '09:00 AM – 05:30 PM'],
+                        ['day' => 'Sunday', 'hours' => '10:00 AM – 03:00 PM'],
+                        ['day' => 'Monday', 'hours' => 'Closed'],
+                    ],
+                    'contact_info_json' => [
+                        'phone' => '+639176309988',
+                        'email' => 'hello@littlesmiles.test',
+                        'address' => '2F Molito Lifestyle Center, Madrigal Ave, Alabang, Muntinlupa City',
+                    ],
+                    'show_doctors_section' => true,
+                ],
+                samplePatients: [
+                    [
+                        'first_name' => 'Lucas',
+                        'last_name' => 'Bautista',
+                        'birthdate' => '2019-07-22',
+                        'sex' => 'male',
+                        'phone' => '+639176301122',
+                        'email' => 'patricia.bautista@example.test',
+                        'guardian_name' => 'Patricia Bautista (Mother)',
+                        'life_threatening_allergies' => ['Peanuts', 'Penicillin'],
+                        'medical_history_json' => ['asthma' => false, 'notes' => 'Pediatric recall patient; guardian carries epinephrine auto-injector.'],
+                    ],
+                    [
+                        'first_name' => 'Chloe',
+                        'last_name' => 'Ramos',
+                        'birthdate' => '2021-02-11',
+                        'sex' => 'female',
+                        'phone' => '+639176303344',
+                        'email' => null,
+                        'guardian_name' => 'Marco Ramos (Father)',
+                        'life_threatening_allergies' => ['Latex'],
+                        'medical_history_json' => ['notes' => 'First dental checkup and fluoride varnish scheduled; latex-free gloves required.'],
                     ],
                 ],
             );

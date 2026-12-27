@@ -46,9 +46,10 @@ Offline-capable clinical mutation endpoints support safe retry semantics via `Ap
   },
   "landing": {
     "theme_tokens": {
-      "primary": "#0F766E",
+      "primary": "#005454",
       "accent": "#14B8A6",
-      "font": "plus-jakarta"
+      "font": "alata-instrument",
+      "template": "family_general"
     },
     "hero_title": "...",
     "hero_subtitle": "...",
@@ -65,6 +66,10 @@ Offline-capable clinical mutation endpoints support safe retry semantics via `Ap
   }
 }
 ```
+- **Sanitized Theme Tokens**:
+  - `primary` & `accent`: Strictly `#RRGGBB` hex colors.
+  - `font`: Allowlisted tokens (`inter`, `plus-jakarta`, `dm-sans`, `lora`, `alata-instrument`; falls back to `inter`).
+  - `template`: Allowlisted Zone 1 landing page templates (`classic`, `family_general`, `cosmetic_aesthetic`, `orthodontics_implants`, `pediatric_care`; falls back to `classic`).
 
 ### 2. `POST /api/v1/clinics/{slug}/patients/register`
 - **Auth**: Public, rate-limited (`throttle:patient-register`)
@@ -101,9 +106,9 @@ Offline-capable clinical mutation endpoints support safe retry semantics via `Ap
 
 ### 5. `PATCH /api/v1/clinic/landing-config`
 - **Auth**: Bearer token (`auth:sanctum`) + Tenant Context (`X-Clinic-Slug` or subdomain) + **`owner` role only**
-- **Request Body**: Validated `theme_tokens` (strict hex colors + allowlisted font), `hero_title`, `hero_subtitle`, `about_text`, `services_json`, `clinic_hours_json`, `contact_info_json`, `show_doctors_section`.
+- **Request Body**: Validated `theme_tokens` (`primary` & `accent` strict `#RRGGBB` hex colors, `font` in `['inter', 'plus-jakarta', 'dm-sans', 'lora', 'alata-instrument']`, `template` in `['classic', 'family_general', 'cosmetic_aesthetic', 'orthodontics_implants', 'pediatric_care']` — invalid values return `422 Unprocessable Entity`; partial `theme_tokens` patches preserve omitted keys), `hero_title`, `hero_subtitle`, `about_text`, `services_json`, `clinic_hours_json`, `contact_info_json`, `show_doctors_section`.
 - **Effects**: Updates `clinic_landing_configs`, writes `audit_logs` (`landing_config.updated`), and invalidates `clinic:{clinic_id}:landing` cache key.
-- **Response (`200 OK`)**: Returns updated landing configuration.
+- **Response (`200 OK`)**: Returns updated landing configuration (including sanitized `theme_tokens.template`).
 
 ### 6. `GET /api/v1/patients`
 - **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` gets `403`)

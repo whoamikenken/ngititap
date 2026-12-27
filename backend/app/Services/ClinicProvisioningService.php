@@ -55,6 +55,7 @@ class ClinicProvisioningService
      *     default_tooth_notation?: ?string,
      *     plan_tier?: ?string,
      *     patient_cap?: ?int,
+     *     template?: ?string,
      *     actor_ip?: ?string,
      * }  $input
      * @return array{
@@ -105,6 +106,7 @@ class ClinicProvisioningService
             'default_tooth_notation' => (string) ($input['default_tooth_notation'] ?? 'fdi'),
             'plan_tier' => (string) ($input['plan_tier'] ?? 'reverse_trial'),
             'patient_cap' => $input['patient_cap'] ?? null,
+            'template' => (string) ($input['template'] ?? 'family_general'),
         ];
 
         $validator = Validator::make($data, [
@@ -127,6 +129,7 @@ class ClinicProvisioningService
             'default_tooth_notation' => ['required', 'string', Rule::in(['fdi', 'universal', 'palmer'])],
             'plan_tier' => ['required', 'string', Rule::in(array_keys(self::PLAN_PATIENT_CAPS))],
             'patient_cap' => ['nullable', 'integer', 'min:1'],
+            'template' => ['required', 'string', Rule::in(ClinicLandingConfig::ALLOWED_TEMPLATES)],
         ], [
             'slug.regex' => 'The clinic slug must be a valid DNS label (1–63 lowercase letters, digits, or internal hyphens).',
             'slug.not_in' => 'The clinic slug is a reserved platform subdomain and cannot be used.',
@@ -208,9 +211,10 @@ class ClinicProvisioningService
                 $landingConfig = ClinicLandingConfig::on($connectionName)->create([
                     'clinic_id' => $clinic->id,
                     'theme_tokens' => [
-                        'primary' => '#0F766E',
+                        'primary' => '#005454',
                         'accent' => '#14B8A6',
-                        'font' => 'inter',
+                        'font' => 'alata-instrument',
+                        'template' => (string) $validated['template'],
                     ],
                     'hero_title' => $clinic->name,
                     'hero_subtitle' => 'Modern, patient-centered dental care powered by NgitiTap.',
@@ -250,6 +254,7 @@ class ClinicProvisioningService
                     'metadata_json' => [
                         'slug' => $clinic->slug,
                         'plan_tier' => $clinic->plan_tier,
+                        'template' => (string) $validated['template'],
                         'owner_created' => $ownerCreated,
                     ],
                     'ip_address' => $actorIp,
