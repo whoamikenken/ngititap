@@ -160,8 +160,8 @@ export function PediatricCareTemplate({
     { label: 'Age guide', href: '#age-guide' },
     { label: 'Comfort', href: '#comfort' },
     ...(hasServices ? [{ label: 'Treatments', href: '#services' }] : []),
-    { label: 'Parent FAQ', href: '#faq' },
-    { label: 'Hours & visit', href: '#contact' },
+    { label: 'FAQ', href: '#faq' },
+    { label: 'Hours', href: '#contact' },
   ]
 
   const parentFaqItems: LandingFaqItem[] = [
@@ -221,8 +221,8 @@ export function PediatricCareTemplate({
         loginPath={loginPath}
         navLinks={navLinks}
         subtitle="Pediatric dental care"
-        ctaLabel="Book a Gentle First Visit"
-        loginLabel="Parent & staff sign in"
+        ctaLabel="Book child's visit"
+        loginLabel="Sign in"
         monogramShape="rounded-full"
         phone={landing.contact_info.phone}
       />

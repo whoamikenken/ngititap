@@ -284,7 +284,7 @@ describe('PediatricCareTemplate', () => {
 
     // Every booking CTA routes through tenant-scoped signupPath
     const bookingLinks = screen.getAllByRole('link', {
-      name: /Book a Gentle First Visit|Prepare your child’s visit|Register your child online|Book first visit/i,
+      name: /Book a Gentle First Visit|Book child's visit|Prepare your child’s visit|Register your child online|Book first visit/i,
     })
     expect(bookingLinks.length).toBeGreaterThanOrEqual(5)
     for (const link of bookingLinks) {

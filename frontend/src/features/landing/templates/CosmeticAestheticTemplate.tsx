@@ -74,13 +74,14 @@ export function CosmeticAestheticTemplate({
   const notationLabel = (clinic.default_tooth_notation || 'fdi').toUpperCase()
   const primaryHours = landing.clinic_hours[0] ?? null
 
+  const studioHref = hasAbout ? '#about' : landing.show_doctors_section ? '#team' : null
+
   const navLinks: LandingNavLink[] = [
     ...(hasServices ? [{ label: 'Treatments', href: '#services' }] : []),
-    { label: 'Smile journey', href: '#journey' },
-    ...(hasAbout ? [{ label: 'Philosophy', href: '#about' }] : []),
-    ...(landing.show_doctors_section ? [{ label: 'Specialists', href: '#team' }] : []),
+    { label: 'Journey', href: '#journey' },
+    ...(studioHref ? [{ label: 'Studio', href: studioHref }] : []),
     { label: 'FAQ', href: '#faq' },
-    { label: 'Hours & studio', href: '#contact' },
+    { label: 'Hours', href: '#contact' },
   ]
 
   const faqItems: LandingFaqItem[] = [
@@ -141,7 +142,7 @@ export function CosmeticAestheticTemplate({
         loginPath={loginPath}
         navLinks={navLinks}
         subtitle="Aesthetic & cosmetic dentistry"
-        ctaLabel="Request Smile Consultation"
+        ctaLabel="Request consultation"
         loginLabel="Sign in"
         monogramShape="rounded-full"
         phone={landing.contact_info.phone}
