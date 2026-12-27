@@ -59,17 +59,17 @@ Gap analysis and complete implementation backlog comparing Stitch project **`Den
 
 ## Task Group 3 — Backend: Digital Consent & Intake Admin + Full Patient Self-Service Portal APIs
 
-- [ ] Admin `ConsentIntakeController`:
+- [x] Admin `ConsentIntakeController`:
   - `GET /api/v1/consents`: lists clinic RA 10173 consent records joined with patient demographics, consent version, IP/user-agent, and fresh 5-minute signed URL for sealed PDF (`sealed_pdf_file_id`). Supports search & missing-consent filter.
   - `POST /api/v1/patients/{patientId}/consents`: records chairside/walk-in RA 10173 digital consent, generates and persists sealed RA 10173 PDF via `SealedConsentPdfService`, writes `audit_logs`.
-- [ ] Patient Self-Service APIs (strictly scoped to `auth()->id()`'s own `patients` record in the active clinic via RLS + `user_id` check; NEVER expose private `clinical_notes` or other patients!):
+- [x] Patient Self-Service APIs (strictly scoped to `auth()->id()`'s own `patients` record in the active clinic via RLS + `user_id` check; NEVER expose private `clinical_notes` or other patients!):
   - `PATCH /api/v1/patient/me`: patient updates own contact phone (`+63` normalized), email, `guardian_name`, `life_threatening_allergies`, and `medical_history_json` + `audit_logs`.
   - `GET /api/v1/patient/me/appointments`, `POST /api/v1/patient/me/appointments` (self-service visit booking with conflict check), `POST /api/v1/patient/me/appointments/{appointmentId}/cancel` (cancel own scheduled visit).
   - `GET /api/v1/patient/me/treatments`: read-only view of patient's own treatment plans & odontogram summary (strictly zero `clinical_notes` SOAP data!).
   - `GET /api/v1/patient/me/files`: read-only list of patient's own `patient_files` (X-rays, intraoral photos, sealed consent PDFs) with fresh 5-minute signed URLs.
   - `GET /api/v1/patient/me/consents` & `POST /api/v1/patient/me/consents`: view signed RA 10173 consents (with sealed PDF signed URL) and submit updated medical intake / consent renewal.
-- [ ] PHPUnit feature tests (`ConsentAndPatientPortalTest.php`) proving RLS as `ngititap_app`, cross-patient isolation (`403`/`404`), zero SOAP note leakage to patients, self-service booking/cancellation, profile editing, and sealed consent PDF generation.
-- [ ] Update `docs/API_CONTRACTS.md`.
+- [x] PHPUnit feature tests (`ConsentAndPatientPortalTest.php`) proving RLS as `ngititap_app`, cross-patient isolation (`403`/`404`), zero SOAP note leakage to patients, self-service booking/cancellation, profile editing, and sealed consent PDF generation.
+- [x] Update `docs/API_CONTRACTS.md`.
 
 ---
 

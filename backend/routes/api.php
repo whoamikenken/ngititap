@@ -9,11 +9,13 @@ use App\Http\Controllers\Api\V1\ClinicalNoteController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
 use App\Http\Controllers\Api\V1\ClinicSettingsController;
 use App\Http\Controllers\Api\V1\ClinicStaffController;
+use App\Http\Controllers\Api\V1\ConsentIntakeController;
 use App\Http\Controllers\Api\V1\InventoryController;
 use App\Http\Controllers\Api\V1\LabCaseController;
 use App\Http\Controllers\Api\V1\OdontogramController;
 use App\Http\Controllers\Api\V1\PatientController;
 use App\Http\Controllers\Api\V1\PatientFileController;
+use App\Http\Controllers\Api\V1\PatientPortalController;
 use App\Http\Controllers\Api\V1\PatientRegistrationController;
 use App\Http\Controllers\Api\V1\ReminderController;
 use App\Http\Controllers\Api\V1\TreatmentPlanController;
@@ -60,9 +62,33 @@ Route::prefix('v1')->group(function (): void {
                 ->whereUuid('membershipId')
                 ->name('api.v1.clinic.staff.update');
 
-            // Patient Portal self-view
+            // Patient Portal self-service (strictly scoped to auth()->id() via RLS + user_id; NEVER exposes clinical_notes)
             Route::get('/patient/me', [PatientController::class, 'me'])
                 ->name('api.v1.patient.me');
+            Route::patch('/patient/me', [PatientPortalController::class, 'updateProfile'])
+                ->name('api.v1.patient.me.update');
+            Route::get('/patient/me/appointments', [PatientPortalController::class, 'appointments'])
+                ->name('api.v1.patient.me.appointments.index');
+            Route::post('/patient/me/appointments', [PatientPortalController::class, 'storeAppointment'])
+                ->name('api.v1.patient.me.appointments.store');
+            Route::post('/patient/me/appointments/{appointmentId}/cancel', [PatientPortalController::class, 'cancelAppointment'])
+                ->whereUuid('appointmentId')
+                ->name('api.v1.patient.me.appointments.cancel');
+            Route::get('/patient/me/treatments', [PatientPortalController::class, 'treatments'])
+                ->name('api.v1.patient.me.treatments');
+            Route::get('/patient/me/files', [PatientPortalController::class, 'files'])
+                ->name('api.v1.patient.me.files');
+            Route::get('/patient/me/consents', [PatientPortalController::class, 'consents'])
+                ->name('api.v1.patient.me.consents.index');
+            Route::post('/patient/me/consents', [PatientPortalController::class, 'storeConsent'])
+                ->name('api.v1.patient.me.consents.store');
+
+            // Digital Consent & Intake Admin (RA 10173 compliance registry + chairside capture)
+            Route::get('/consents', [ConsentIntakeController::class, 'index'])
+                ->name('api.v1.consents.index');
+            Route::post('/patients/{patientId}/consents', [ConsentIntakeController::class, 'store'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.consents.store');
 
             // Staff Patient Directory & Clinical Chart CRUD (soft-delete only; RA 9484)
             Route::get('/patients', [PatientController::class, 'index'])

@@ -821,3 +821,141 @@ All endpoints below require `auth:sanctum`, active Tenant Context (`X-Clinic-Slu
 - **Auth**: Staff roles only + Tenant Context
 - **Behavior**: Soft-deletes (`deleted_at` tombstone — NEVER hard-deletes, RA 9484) and appends `audit_logs` (`lab_case.archived`).
 - **Response (`200 OK`)**: `{ "message": "Lab case archived (soft-deleted under RA 9484 retention policy)." }`
+
+---
+
+## Digital Consent & Intake Admin (RA 10173 Compliance Registry)
+
+All endpoints enforce PostgreSQL `FORCE ROW LEVEL SECURITY` (`patient_consents`, `patients`, `patient_files`, `audit_logs`) and staff-only RBAC (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` strictly receives `403 Forbidden`).
+
+### 54. `GET /api/v1/consents`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`owner`, `associate_dentist`, `hygienist`, `receptionist`; `patient` gets `403`)
+- **Query Params**:
+  - `q` (string, optional — searches patient first/last/full name, phone, email, or `consent_version`)
+  - `missing` (`true` | `1`, optional — returns `data: []` and focuses on active patients with zero `patient_consents` rows in `patients_missing_consent`)
+- **Response (`200 OK`)**:
+```json
+{
+  "data": [
+    {
+      "id": "uuid",
+      "clinic_id": "uuid",
+      "patient_id": "uuid",
+      "consent_version": "ra10173-v1.0",
+      "consented_at": "2026-12-27T09:00:00+00:00",
+      "ip_address": "127.0.0.1",
+      "user_agent": "NgitiTapChairsideTablet/1.0",
+      "sealed_pdf_file_id": "uuid|null",
+      "sealed_pdf_url": "https://...|null",
+      "sealed_pdf_expires_at": "2026-12-27T09:05:00+00:00|null",
+      "sealed_pdf_sha256": "64-hex-char-sha256|null",
+      "created_at": "2026-12-27T09:00:00+00:00",
+      "patient": {
+        "id": "uuid",
+        "first_name": "Clarissa",
+        "last_name": "Mendoza",
+        "phone": "+639175001122",
+        "email": "clarissa.mendoza@example.test",
+        "life_threatening_allergies": ["Penicillin", "Latex"]
+      }
+    }
+  ],
+  "patients_missing_consent": [
+    {
+      "id": "uuid",
+      "first_name": "Mateo",
+      "last_name": "Villanueva",
+      "phone": "+639175003344",
+      "email": null,
+      "birthdate": "2016-04-07",
+      "sex": "male",
+      "guardian_name": "Elena Villanueva (Mother)",
+      "life_threatening_allergies": [],
+      "is_walk_in": true,
+      "created_at": "2026-12-27T00:00:00+00:00"
+    }
+  ],
+  "meta": {
+    "total_consents": 1,
+    "patients_with_consent": 1,
+    "patients_missing_consent": 1,
+    "signed_url_ttl_seconds": 300
+  }
+}
+```
+- **Signed URL Safety**: Mints fresh 5-minute (300s) signed URLs from private `s3` storage when `sealed_pdf_file_id` is linked; gracefully returns `null` if the file record is missing, archived, or storage URL signing is unavailable.
+
+### 55. `POST /api/v1/patients/{patientId}/consents`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context + Staff roles (`patient` gets `403`; PostgreSQL RLS returns `404` for other clinics' patient UUIDs)
+- **Request Body**:
+  - `ra_10173_privacy_consent` (boolean, **required and MUST be `true`** — `422` otherwise)
+  - `consent_version` (string, optional, max 64 — defaults to `ra10173-v1.0`)
+  - `life_threatening_allergies` (array of strings, optional, max 20 items)
+  - `medical_history_updates` (object, optional — merged into existing `patients.medical_history_json`)
+  - `medical_history_json` (object, optional — full replacement when `medical_history_updates` is omitted)
+- **Transactional Effects**:
+  1. Applies optional allergy / medical history updates to the active `patients` row.
+  2. Inserts an immutable `patient_consents` row with UTC `consented_at`, client `ip_address`, and `user_agent`.
+  3. Generates and persists a deterministic sealed RA 10173 PDF via `SealedConsentPdfService` to private S3/MinIO storage and links `sealed_pdf_file_id`.
+  4. Appends `audit_logs` (`patient_consent.recorded_chairside`).
+- **Response (`201 Created`)**: `{ "message": "...", "consent": ConsentRecord }` (including fresh 5-minute `sealed_pdf_url` & `sealed_pdf_expires_at`).
+
+---
+
+## Full Patient Self-Service Portal APIs (`/api/v1/patient/me/*`)
+
+All endpoints below require `auth:sanctum` + active Tenant Context (`X-Clinic-Slug` or subdomain) and are strictly scoped to the authenticated user's OWN `patients` record in the active clinic (`PostgreSQL FORCE RLS` + `where('user_id', $user->id)`). Returns `404 Not Found` if the authenticated user has no patient chart in the active clinic. **CRITICAL COMPLIANCE INVARIANT**: Private `clinical_notes` (SOAP notes) and other patients' records are NEVER queried or exposed.
+
+### 56. `PATCH /api/v1/patient/me`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context
+- **Request Body** (all fields optional):
+  - `phone` (string — normalized to Philippine E.164 `+639XXXXXXXXX` via `PhoneNormalizer::normalizePh`; invalid numbers return `422`)
+  - `email` (email, nullable)
+  - `guardian_name` (string, nullable, max 160)
+  - `life_threatening_allergies` (array of strings, max 20)
+  - `medical_history_json` (object)
+- **Effects**: Updates the patient's own chart and appends `audit_logs` (`patient.profile_updated_self`).
+- **Response (`200 OK`)**: `{ "message": "Patient profile updated.", "patient": PatientRecord }`
+
+### 57. `GET /api/v1/patient/me/appointments`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context
+- **Behavior**: Lists ONLY the authenticated patient's own upcoming & past appointments in the active clinic (including dentist `name`, `role`, `specialty`, `chair_label`, `status`, `notes`, and `can_cancel`), plus `meta.providers` listing active clinic dentists for self-booking.
+- **Response (`200 OK`)**: `{ "data": [PatientAppointmentRecord], "upcoming": [...], "past": [...], "meta": { "patient_id", "total", "upcoming_count", "past_count", "providers": [...] } }`
+
+### 58. `POST /api/v1/patient/me/appointments`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context
+- **Request Body**:
+  - `scheduled_start` (ISO-8601 datetime, required, **must be in the future**)
+  - `scheduled_end` (ISO-8601 datetime, required, must be after `scheduled_start`)
+  - `dentist_user_id` (UUID, nullable — if supplied, must be an active `owner`, `associate_dentist`, or `hygienist` in the active clinic)
+  - `notes` (string, nullable, max 2000)
+- **Conflict Validation (`422 Unprocessable Entity`)**: Rejects overlapping half-open time slots for the selected dentist against active visits (`scheduled`, `checked_in`, `in_chair`).
+- **Effects**: Creates an appointment with `status = 'scheduled'` and `visit_type = 'appointment'` for the authenticated patient and appends `audit_logs` (`appointment.booked_self`).
+- **Response (`201 Created`)**: `{ "message": "Appointment booked successfully.", "appointment": PatientAppointmentRecord }`
+
+### 59. `POST /api/v1/patient/me/appointments/{appointmentId}/cancel`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context
+- **Behavior**: Allows the patient to cancel ONLY their own `scheduled` appointment. Returns `404 Not Found` for another patient's or another clinic's appointment UUID; returns `422 Unprocessable Entity` if the appointment is not in `scheduled` status (e.g., `in_chair`, `completed`, `cancelled`). Appends `audit_logs` (`appointment.cancelled_self`).
+- **Response (`200 OK`)**: `{ "message": "Appointment cancelled.", "appointment": PatientAppointmentRecord }`
+
+### 60. `GET /api/v1/patient/me/treatments`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context
+- **Behavior**: Read-only view of ONLY the authenticated patient's own `treatment_plans` (with `items`, `phase_summaries`, `total_estimated_centavos`) and `odontogram_summary` (`default_tooth_notation`, `total_entries`, `teeth_charted_count`, `condition_counts`, `entries`). **NEVER queries or returns private `clinical_notes` SOAP data.**
+- **Response (`200 OK`)**: `{ "treatment_plans": [...], "odontogram_summary": { ... }, "meta": { "patient_id", "total_plans", "total_estimated_centavos", "total_odontogram_entries" } }`
+
+### 61. `GET /api/v1/patient/me/files`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context
+- **Query Params**: `category` (`intraoral_photo` | `xray` | `scanned_chart` | `sealed_consent_pdf`, optional)
+- **Behavior**: Read-only list of ONLY the authenticated patient's own non-archived `patient_files` with fresh 5-minute (300s) signed URLs from private `s3` storage. Appends `audit_logs` (`patient_file.self_listed`).
+- **Response (`200 OK`)**: `{ "data": [PatientSelfFileRecord], "meta": { "patient_id", "total_files", "signed_url_ttl_seconds": 300 } }`
+
+### 62. `GET /api/v1/patient/me/consents` & `POST /api/v1/patient/me/consents`
+- **Auth**: Bearer token (`auth:sanctum`) + Tenant Context
+- **`GET` Behavior**: Lists ONLY the authenticated patient's own RA 10173 `patient_consents` records ordered newest-first, each with a fresh 5-minute `sealed_pdf_url` (gracefully `null` if file missing/archived).
+- **`POST` Request Body**:
+  - `ra_10173_privacy_consent` (boolean, **required and MUST be `true`** — `422` otherwise)
+  - `consent_version` (string, optional, max 64 — defaults to `ra10173-v1.0`)
+  - `life_threatening_allergies` (array of strings, optional)
+  - `medical_history_json` / `medical_history_updates` (object, optional)
+- **`POST` Effects**: Optionally updates patient allergies/medical history, records a new `patient_consents` row, generates and stores a sealed RA 10173 PDF via `SealedConsentPdfService`, and appends `audit_logs` (`patient_consent.renewed_self`).
+- **`POST` Response (`201 Created`)**: `{ "message": "...", "consent": PatientSelfConsentRecord, "patient": PatientRecord }`
