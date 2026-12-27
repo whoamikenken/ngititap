@@ -134,7 +134,7 @@ function makeProps(
 }
 
 describe('CosmeticAestheticTemplate', () => {
-  it('renders editorial hero, Digital Smile Design studio card, philosophy, numbered services, 4-stage journey, specialists band, and cosmetic-faq', () => {
+  it('renders Stitch editorial hero photography, trust bar, services, dentists portraits, before/after gallery, HMOs, interactive facility carousel, and cosmetic-faq', () => {
     const props = makeProps(LUMINA_CLINIC, LUMINA_LANDING, 'LA')
     const { container } = render(
       <MemoryRouter>
@@ -145,46 +145,72 @@ describe('CosmeticAestheticTemplate', () => {
     const root = container.querySelector('[data-landing-template="cosmetic_aesthetic"]')
     expect(root).not.toBeNull()
 
-    // Editorial hero & Digital Smile Design Studio card
+    // Editorial hero & eager hero photography
     expect(
       screen.getByRole('heading', {
         level: 1,
         name: 'Bespoke Smile Design & Aesthetic Dentistry in BGC',
       }),
     ).toBeInTheDocument()
-    expect(screen.getByText('Digital Smile Design Studio')).toBeInTheDocument()
-    expect(screen.getByText('0.3–0.5 mm')).toBeInTheDocument()
-    expect(screen.getByText('16-Shade')).toBeInTheDocument()
-    expect(screen.getByText('100%')).toBeInTheDocument()
-    expect(screen.getByText('Shade matching')).toBeInTheDocument()
-    expect(screen.getByText('Minimal-prep veneers')).toBeInTheDocument()
-    expect(screen.getByText('Preview mock-up')).toBeInTheDocument()
+    const heroImg = container.querySelector('img[src="/landing-assets/cosmetic/img-02.webp"]')
+    expect(heroImg).not.toBeNull()
+    expect(heroImg).toHaveAttribute('loading', 'eager')
+    expect(screen.getByText('Private 3D Smile Preview')).toBeInTheDocument()
 
     // Philosophy section hydrated from about_text
     expect(screen.getByText(LUMINA_LANDING.about_text!)).toBeInTheDocument()
 
-    // 2-column numbered Signature Aesthetic Treatments hydrated from landing.services
+    // Roman-numeral Signature Menu hydrated from landing.services
     const servicesSection = container.querySelector<HTMLElement>('#services')
     expect(servicesSection).not.toBeNull()
-    expect(within(servicesSection!).getByText('01')).toBeInTheDocument()
-    expect(within(servicesSection!).getByText('02')).toBeInTheDocument()
-    expect(within(servicesSection!).getByText('03')).toBeInTheDocument()
-    expect(within(servicesSection!).getByText('04')).toBeInTheDocument()
+    expect(within(servicesSection!).getByText('I.')).toBeInTheDocument()
+    expect(within(servicesSection!).getByText('II.')).toBeInTheDocument()
     expect(within(servicesSection!).getByText('Porcelain Veneers')).toBeInTheDocument()
     expect(within(servicesSection!).getByText('90 mins')).toBeInTheDocument()
     expect(within(servicesSection!).getByText('Gum Contouring')).toBeInTheDocument()
 
-    // 4-stage Smile Transformation Journey
-    const journeySection = container.querySelector<HTMLElement>('#journey')
-    expect(journeySection).not.toBeNull()
-    expect(within(journeySection!).getByText('Digital Scan & Shade Mapping')).toBeInTheDocument()
-    expect(within(journeySection!).getByText('Trial Smile Preview')).toBeInTheDocument()
-    expect(within(journeySection!).getByText('Precision Artistry')).toBeInTheDocument()
-    expect(within(journeySection!).getByText('Lasting Care')).toBeInTheDocument()
+    // Meet our aesthetic dentists with real portrait photos (visible when show_doctors_section is true)
+    const dentistsSection = container.querySelector<HTMLElement>('#dentists')
+    expect(dentistsSection).not.toBeNull()
+    expect(within(dentistsSection!).getByText('Dr. Camille Vance, DMD')).toBeInTheDocument()
+    expect(
+      dentistsSection!.querySelector('img[src="/landing-assets/cosmetic/img-03.webp"]'),
+    ).toHaveAttribute('loading', 'lazy')
+    expect(
+      dentistsSection!.querySelector('img[src="/landing-assets/cosmetic/img-04.webp"]'),
+    ).not.toBeNull()
+    expect(
+      dentistsSection!.querySelector('img[src="/landing-assets/cosmetic/img-05.webp"]'),
+    ).not.toBeNull()
 
-    // Conditional Aesthetic Specialists band visible when show_doctors_section is true
-    expect(container.querySelector('#team')).not.toBeNull()
-    expect(screen.getByText('Aesthetic Specialists')).toBeInTheDocument()
+    // Before & after gallery + verified reviews
+    const reviewsSection = container.querySelector<HTMLElement>('#reviews')
+    expect(reviewsSection).not.toBeNull()
+    expect(
+      reviewsSection!.querySelector('img[src="/landing-assets/cosmetic/img-06.webp"]'),
+    ).not.toBeNull()
+    expect(
+      reviewsSection!.querySelector('img[src="/landing-assets/cosmetic/img-07.webp"]'),
+    ).not.toBeNull()
+    expect(
+      reviewsSection!.querySelector('img[src="/landing-assets/cosmetic/img-08.webp"]'),
+    ).not.toBeNull()
+
+    // Accepted HMOs & 0% financing
+    const insuranceSection = container.querySelector<HTMLElement>('#insurance')
+    expect(insuranceSection).not.toBeNull()
+    expect(within(insuranceSection!).getByText('Maxicare')).toBeInTheDocument()
+    expect(within(insuranceSection!).getByText('₱2,500')).toBeInTheDocument()
+
+    // Interactive Studio Technology facility carousel
+    const techSection = container.querySelector<HTMLElement>('#technology')
+    expect(techSection).not.toBeNull()
+    expect(within(techSection!).getByText('1 / 3 · Main Aesthetic Suite')).toBeInTheDocument()
+    fireEvent.click(within(techSection!).getByRole('button', { name: 'Next facility photo' }))
+    expect(within(techSection!).getByText('2 / 3 · 3D CBCT & Scanning Room')).toBeInTheDocument()
+    expect(
+      techSection!.querySelector('img[src="/landing-assets/cosmetic/img-10.webp"]'),
+    ).not.toBeNull()
 
     // Native <details name="cosmetic-faq"> accordion
     const faqDetails = container.querySelectorAll('details[name="cosmetic-faq"]')
@@ -193,7 +219,7 @@ describe('CosmeticAestheticTemplate', () => {
 
     // All consultation / signup links use tenant-scoped signupPath and sign-in uses loginPath
     const consultationLinks = screen.getAllByRole('link', {
-      name: /Request Smile Consultation|Request consultation|Schedule private consultation/i,
+      name: /Request Smile Consultation|Request consultation|Book Appointment|Claim Studio Package/i,
     })
     expect(consultationLinks.length).toBeGreaterThanOrEqual(6)
     for (const link of consultationLinks) {
@@ -224,8 +250,11 @@ describe('CosmeticAestheticTemplate', () => {
 
     expect(container.querySelector('#about')).toBeNull()
     expect(container.querySelector('#services')).toBeNull()
-    expect(container.querySelector('#team')).toBeNull()
-    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('#dentists')).toBeNull()
+    expect(container.querySelector('img[src="x"]')).toBeNull()
+    for (const img of container.querySelectorAll('img')) {
+      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/cosmetic\/img-\d{2}\.webp$/)
+    }
     expect(
       screen.getByRole('heading', {
         level: 1,
@@ -236,7 +265,7 @@ describe('CosmeticAestheticTemplate', () => {
 })
 
 describe('PediatricCareTemplate', () => {
-  it('renders reassuring hero, Tear-Free Promise card, 4 comfort pillars, services, about/team, and pediatric-faq with locked Zone 2 paths', () => {
+  it('renders Stitch pediatric photography, trust bar, colorful services, kid-loving dentists, happy smiles gallery, HMOs, facility carousel, and pediatric-faq', () => {
     const props = makeProps(LITTLESMILES_CLINIC, LITTLESMILES_LANDING, 'LP')
     const { container } = render(
       <MemoryRouter>
@@ -246,7 +275,7 @@ describe('PediatricCareTemplate', () => {
 
     expect(container.querySelector('[data-landing-template="pediatric_care"]')).not.toBeNull()
 
-    // Hero badge, headline, and Tear-Free First Visit Promise card
+    // Hero badge, headline, and eager butter-framed photography
     expect(screen.getByText('Gentle, Tear-Free Visits · Ages 1–12+')).toBeInTheDocument()
     expect(
       screen.getByRole('heading', {
@@ -254,15 +283,9 @@ describe('PediatricCareTemplate', () => {
         name: 'Happy, Fear-Free Dental Visits for Growing Smiles',
       }),
     ).toBeInTheDocument()
-    expect(screen.getByText('Tear-Free First Visit Promise')).toBeInTheDocument()
-
-    // 4 Kid-Friendly Comfort Pillars
-    const comfortSection = container.querySelector<HTMLElement>('#comfort')
-    expect(comfortSection).not.toBeNull()
-    expect(within(comfortSection!).getByText('Tell-Show-Do Pacing')).toBeInTheDocument()
-    expect(within(comfortSection!).getByText('Parent-Beside-Chair Policy')).toBeInTheDocument()
-    expect(within(comfortSection!).getByText('Allergy-First Pediatric Safety')).toBeInTheDocument()
-    expect(within(comfortSection!).getByText('Positive Milestone Rewards')).toBeInTheDocument()
+    const heroImg = container.querySelector('img[src="/landing-assets/pediatric/img-02.webp"]')
+    expect(heroImg).not.toBeNull()
+    expect(heroImg).toHaveAttribute('loading', 'eager')
 
     // Pediatric services hydrated from landing.services
     const servicesSection = container.querySelector<HTMLElement>('#services')
@@ -272,10 +295,31 @@ describe('PediatricCareTemplate', () => {
     expect(within(servicesSection!).getByText('Pit-and-Fissure Sealants')).toBeInTheDocument()
     expect(within(servicesSection!).getByText('Pediatric Space Maintainers')).toBeInTheDocument()
 
-    // About + Pediatric Dental Team card
+    // About + Kid-loving dentists portraits
     expect(screen.getByText(LITTLESMILES_LANDING.about_text!)).toBeInTheDocument()
-    expect(container.querySelector('#team')).not.toBeNull()
-    expect(screen.getByText('Pediatric Dental Team')).toBeInTheDocument()
+    const dentistsSection = container.querySelector<HTMLElement>('#dentists')
+    expect(dentistsSection).not.toBeNull()
+    expect(within(dentistsSection!).getByText('Dr. Bea Bautista, DMD')).toBeInTheDocument()
+    expect(
+      dentistsSection!.querySelector('img[src="/landing-assets/pediatric/img-03.webp"]'),
+    ).toHaveAttribute('loading', 'lazy')
+
+    // Happy smiles before/after gallery + parent reviews
+    const reviewsSection = container.querySelector<HTMLElement>('#reviews')
+    expect(reviewsSection).not.toBeNull()
+    expect(
+      reviewsSection!.querySelector('img[src="/landing-assets/pediatric/img-06.webp"]'),
+    ).not.toBeNull()
+
+    // Interactive tear-free facility carousel
+    const techSection = container.querySelector<HTMLElement>('#technology')
+    expect(techSection).not.toBeNull()
+    expect(within(techSection!).getByText('1 / 3 · Sensory-Friendly Suite')).toBeInTheDocument()
+    fireEvent.click(within(techSection!).getByRole('button', { name: 'Next facility photo' }))
+    expect(within(techSection!).getByText('2 / 3 · Kid-Sized Digital Scanner')).toBeInTheDocument()
+    expect(
+      techSection!.querySelector('img[src="/landing-assets/pediatric/img-10.webp"]'),
+    ).not.toBeNull()
 
     // Native <details name="pediatric-faq"> accordion
     const faqDetails = container.querySelectorAll('details[name="pediatric-faq"]')
@@ -284,9 +328,9 @@ describe('PediatricCareTemplate', () => {
 
     // Every booking CTA routes through tenant-scoped signupPath
     const bookingLinks = screen.getAllByRole('link', {
-      name: /Book a Gentle First Visit|Book child's visit|Prepare your child’s visit|Register your child online|Book first visit/i,
+      name: /Book a Gentle First Visit|Book child's visit|Prepare your child’s visit|Claim Happy Visit Offer|Book first visit/i,
     })
-    expect(bookingLinks.length).toBeGreaterThanOrEqual(5)
+    expect(bookingLinks.length).toBeGreaterThanOrEqual(6)
     for (const link of bookingLinks) {
       expect(link).toHaveAttribute('href', '/patient/signup?clinic=littlesmiles')
     }
@@ -361,6 +405,9 @@ describe('PediatricCareTemplate', () => {
 
     expect(container.querySelector('#services')).toBeNull()
     expect(container.querySelector('#about')).toBeNull()
-    expect(container.querySelector('#team')).toBeNull()
+    expect(container.querySelector('#dentists')).toBeNull()
+    for (const img of container.querySelectorAll('img')) {
+      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/pediatric\/img-\d{2}\.webp$/)
+    }
   })
 })

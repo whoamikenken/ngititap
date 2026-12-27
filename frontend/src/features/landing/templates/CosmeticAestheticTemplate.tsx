@@ -1,65 +1,136 @@
 import {
   ArrowRight,
-  CalendarClock,
-  CheckCircle2,
-  MapPin,
-  Quote,
-  ScanFace,
+  Award,
+  BadgeCheck,
+  ChevronLeft,
+  ChevronRight,
   ShieldCheck,
   Sparkles,
+  Star,
 } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { LandingAccordionGroup } from '../components/LandingAccordionGroup'
 import { LandingFooter } from '../components/LandingFooter'
 import { LandingHeader } from '../components/LandingHeader'
 import { LandingHoursContactSection } from '../components/LandingHoursContactSection'
 import { LandingMobileStickyCta } from '../components/LandingMobileStickyCta'
 import { LandingPillButton } from '../components/LandingPillButton'
-import { LandingServiceCard } from '../components/LandingServiceCard'
 import type { LandingFaqItem, LandingNavLink, LandingTemplateProps } from '../components/types'
 
-interface JourneyStage {
-  step: string
-  title: string
-  description: string
-}
+const ROMAN_NUMERALS = ['I.', 'II.', 'III.', 'IV.', 'V.', 'VI.', 'VII.', 'VIII.'] as const
 
-const SMILE_JOURNEY_STAGES: readonly JourneyStage[] = [
+const AESTHETIC_DENTISTS = [
   {
-    step: '01',
-    title: 'Digital Scan & Shade Mapping',
-    description:
-      'Intraoral scanning, calibrated studio photography, and facial proportion mapping without messy traditional impressions.',
+    name: 'Dr. Camille Vance, DMD',
+    credentials: 'UP Manila · Porcelain Veneers',
+    bio: '14 years crafting ultra-thin, natural-looking veneers and digital smile architecture.',
+    photo: '/landing-assets/cosmetic/img-03.webp',
+    alt: 'Dr. Camille Vance, Lead Cosmetic Dentist',
   },
   {
-    step: '02',
-    title: 'Trial Smile Preview',
-    description:
-      'Preview a reversible mock-up of your balanced tooth shape and shade so you can approve every detail before treatment begins.',
+    name: 'Dr. Rafael Tan, DMD, MSc',
+    credentials: 'UE Dentistry · Prosthodontics',
+    bio: 'Specialist in ceramic crowns, zirconia implants, and full-mouth bite rehabilitation.',
+    photo: '/landing-assets/cosmetic/img-04.webp',
+    alt: 'Dr. Rafael Tan, Prosthodontist',
   },
   {
-    step: '03',
-    title: 'Precision Artistry',
-    description:
-      'Conservative enamel preparation and custom-layered ceramic bonding performed under magnification for natural light translucency.',
+    name: 'Dr. Sofia Lim, DMD',
+    credentials: 'CEU Manila · Aligners & Bonding',
+    bio: 'Conservative edge bonding and clear aligner therapy for camera-ready symmetry.',
+    photo: '/landing-assets/cosmetic/img-05.webp',
+    alt: 'Dr. Sofia Lim, Clear Aligner and Bonding Specialist',
   },
-  {
-    step: '04',
-    title: 'Lasting Care',
-    description:
-      'Bite refinement, protective maintenance guidance, and private digital records preserved under RA 9484 clinical standards.',
-  },
-]
-
-const STUDIO_METRICS = [
-  { value: '0.3–0.5 mm', label: 'Minimal-prep veneer profile' },
-  { value: '16-Shade', label: 'Calibrated natural translucency' },
-  { value: '100%', label: 'Trial mock-up before bonding' },
 ] as const
 
-const STUDIO_CALIBRATION_TAGS = [
-  'Shade matching',
-  'Minimal-prep veneers',
-  'Preview mock-up',
+const BEFORE_AFTER_CASES = [
+  {
+    title: 'Clinical Brightening + Bonding',
+    quote:
+      '“Subtle, natural, and zero zingers. Everyone thinks I just came back from vacation.” — Alyssa G.',
+    afterBadge: 'After · 1 Visit',
+    photo: '/landing-assets/cosmetic/img-06.webp',
+    alt: 'Before and after clinical whitening and edge bonding',
+  },
+  {
+    title: 'Clear Aligners + 4 Veneers',
+    quote: '“The 3D smile preview convinced me immediately. Worth every peso.” — Marco V.',
+    afterBadge: 'After · 8 Mos',
+    photo: '/landing-assets/cosmetic/img-07.webp',
+    alt: 'Before and after aesthetic clear aligners and veneers',
+  },
+  {
+    title: 'Ceramic Braces + Contouring',
+    quote:
+      '“Discreet ceramic brackets aligned my arch before subtle edge shaping.” — Katrina R.',
+    afterBadge: 'After · 14 Mos',
+    photo: '/landing-assets/cosmetic/img-08.webp',
+    alt: 'Before and after ceramic braces and enamel contouring',
+  },
+] as const
+
+const VERIFIED_REVIEWS = [
+  {
+    quote:
+      '“Calm boutique atmosphere—feels more like an architectural gallery than a dental clinic.”',
+    author: '★★★★★ · Isabelle C. · Google Review',
+  },
+  {
+    quote:
+      '“Used 12-month 0% installment for my porcelain veneers. Transparent pricing from day one.”',
+    author: '★★★★★ · Patricia N. · Facebook Review',
+  },
+  {
+    quote:
+      '“My two front veneers match so naturally that even my close friends cannot tell.”',
+    author: '★★★★★ · Lorenzo S. · Google Review',
+  },
+] as const
+
+const ACCEPTED_HMOS = [
+  'Maxicare',
+  'Medicard',
+  'Intellicare',
+  'Avega',
+  '0% Card Installment',
+] as const
+
+const FACILITY_SLIDES = [
+  {
+    src: '/landing-assets/cosmetic/img-09.webp',
+    alt: 'Aesthetic dental suite with 3D digital scanner',
+    caption: '1 / 3 · Main Aesthetic Suite',
+  },
+  {
+    src: '/landing-assets/cosmetic/img-10.webp',
+    alt: '3D CBCT digital imaging and scanning room',
+    caption: '2 / 3 · 3D CBCT & Scanning Room',
+  },
+  {
+    src: '/landing-assets/cosmetic/img-11.webp',
+    alt: 'Boutique studio waiting lounge with warm wood seating',
+    caption: '3 / 3 · Private Penthouse Lounge',
+  },
+] as const
+
+const STUDIO_TECH_FEATURES = [
+  {
+    title: '3D Facial & Intraoral Scan',
+    description: 'Preview your veneer proportions on screen before treatment.',
+  },
+  {
+    title: 'Low-Dose Digital X-Rays',
+    description: 'Instant high-definition diagnostics with minimal exposure.',
+  },
+  {
+    title: 'Painless Comfort Protocol',
+    description: 'Buffered numbing, noise-canceling audio, and gentle sedation.',
+  },
+  {
+    title: 'Private Penthouse Lounge',
+    description: 'Discreet waiting suites designed for quiet, unhurried visits.',
+  },
 ] as const
 
 export function CosmeticAestheticTemplate({
@@ -69,17 +140,22 @@ export function CosmeticAestheticTemplate({
   signupPath,
   loginPath,
 }: LandingTemplateProps) {
+  const [slideIdx, setSlideIdx] = useState(0)
+
   const hasAbout = Boolean(landing.about_text?.trim())
   const hasServices = landing.services.length > 0
   const notationLabel = (clinic.default_tooth_notation || 'fdi').toUpperCase()
-  const primaryHours = landing.clinic_hours[0] ?? null
+  const activeSlide = FACILITY_SLIDES[slideIdx] ?? FACILITY_SLIDES[0]
 
-  const studioHref = hasAbout ? '#about' : landing.show_doctors_section ? '#team' : null
+  function moveSlide(delta: number) {
+    setSlideIdx((prev) => (prev + delta + FACILITY_SLIDES.length) % FACILITY_SLIDES.length)
+  }
 
   const navLinks: LandingNavLink[] = [
-    ...(hasServices ? [{ label: 'Treatments', href: '#services' }] : []),
-    { label: 'Journey', href: '#journey' },
-    ...(studioHref ? [{ label: 'Studio', href: studioHref }] : []),
+    ...(hasServices ? [{ label: 'Services', href: '#services' }] : []),
+    ...(landing.show_doctors_section ? [{ label: 'Dentists', href: '#dentists' }] : []),
+    { label: 'Reviews', href: '#reviews' },
+    { label: 'Financing', href: '#insurance' },
     { label: 'FAQ', href: '#faq' },
     { label: 'Hours', href: '#contact' },
   ]
@@ -88,47 +164,33 @@ export function CosmeticAestheticTemplate({
     {
       id: 'cosmetic-dsd',
       question: 'Can I preview my smile design before any tooth preparation?',
-      answer: `Yes. Every aesthetic plan at ${clinic.name} begins with digital photography, shade calibration, and a conservative trial smile preview so you can evaluate proportion and comfort before committing to final restorations.`,
+      answer: `Yes. Every aesthetic plan at ${clinic.name} begins with studio photography, 3D intraoral scanning, and a reversible digital smile simulation so you can approve proportion and shade before any enamel is touched.`,
+    },
+    {
+      id: 'cosmetic-hmo',
+      question: 'Can I use my HMO for diagnostics and cleaning?',
+      answer:
+        'Yes. Maxicare, Medicard, Intellicare, and Avega cover preventive exams, digital X-rays, and prophylaxis; cosmetic veneers and aligners are eligible for 0% APR installment plans.',
     },
     {
       id: 'cosmetic-enamel',
       question: 'Are porcelain veneers and whitening safe for natural enamel?',
       answer:
-        'We prioritize minimally invasive dentistry—preserving healthy tooth structure with ultra-thin ceramic designs and sensitivity-managed whitening protocols tailored to your enamel thickness.',
-    },
-    {
-      id: 'cosmetic-timeline',
-      question: 'How many studio visits does a smile transformation usually take?',
-      answer:
-        'Whitening and contouring can often be completed in a single focused visit, while custom porcelain veneers typically span two to three calm appointments from digital scan to final bonding.',
+        'We prioritize minimally invasive dentistry—preserving healthy tooth structure with ultra-thin E-max ceramic designs and mineral-buffered desensitizing whitening protocols.',
     },
     {
       id: 'cosmetic-privacy',
       question: 'How are treatment estimates and clinical photographs handled?',
-      answer: `You receive a clear, itemized written plan before any procedure begins. All dental records and clinical photography at ${clinic.name} are securely stored under Philippine RA 10173 Data Privacy standards.`,
-    },
-  ]
-
-  const clientImpressions = [
-    {
-      id: 'impression-1',
-      quote: `The digital mock-up took all the guesswork out of veneers. Everything at ${clinic.name} felt quiet, unhurried, and completely tailored to my natural features.`,
-      author: 'Porcelain veneer & smile design client',
-    },
-    {
-      id: 'impression-2',
-      quote:
-        'Every shade option and cost breakdown was walked through calmly before we started. The whitening result looked effortlessly bright without sensitivity.',
-      author: 'In-office brightening & contouring client',
+      answer: `You receive a clear, itemized Philippine Peso quote before any procedure begins. All dental records and clinical photography at ${clinic.name} are securely stored under Philippine RA 10173 Data Privacy standards.`,
     },
   ]
 
   return (
     <div
       data-landing-template="cosmetic_aesthetic"
-      className="min-h-screen bg-[#F7FAF9] text-[#181C1C]"
+      className="min-h-screen bg-[#FCFBF9] text-[#161616]"
     >
-      {/* Subtle top clinic-accent hairline bar above header */}
+      {/* Top Clinic Accent Hairline */}
       <div
         className="h-1 w-full"
         style={{ backgroundColor: 'var(--clinic-accent)' }}
@@ -141,519 +203,544 @@ export function CosmeticAestheticTemplate({
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}
-        subtitle="Aesthetic & cosmetic dentistry"
-        ctaLabel="Request consultation"
+        subtitle="Cosmetic & aesthetic studio"
+        ctaLabel="Book Appointment"
         loginLabel="Sign in"
         monogramShape="rounded-full"
         phone={landing.contact_info.phone}
       />
 
-      <main>
-        {/* Editorial Split Hero */}
-        <section className="py-12 sm:py-16 lg:py-24">
-          <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-            <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
-              <div className="min-w-0 space-y-6 lg:col-span-7">
-                <div className="inline-flex items-center gap-3">
-                  <span
-                    className="h-px w-8 shrink-0"
-                    style={{ backgroundColor: 'var(--clinic-accent)' }}
-                    aria-hidden="true"
-                  />
-                  <span className="dc-font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-[#3E4948]">
-                    Aesthetic &amp; restorative studio
-                  </span>
-                </div>
+      <main id="top">
+        {/* 1. Centered Editorial Hero + Full-Width Studio Photography */}
+        <section className="mx-auto max-w-[1280px] px-5 pt-8 pb-12 sm:px-8 lg:px-12 lg:pt-12 lg:pb-14">
+          <div className="mx-auto mb-8 flex max-w-3xl flex-col items-center gap-4 text-center md:mb-10 md:gap-5">
+            <span
+              className="dc-font-mono text-[12px] font-medium uppercase tracking-[0.16em] sm:text-[13px]"
+              style={{ color: 'var(--clinic-accent)' }}
+            >
+              Cosmetic &amp; Aesthetic Dentistry
+            </span>
 
-                <h1 className="dc-font-display text-[32px] font-normal leading-[38px] tracking-[-0.25px] text-[#181C1C] md:text-[52px] md:leading-[58px] md:tracking-[-0.5px]">
-                  {landing.hero_title || clinic.name}
-                </h1>
+            <h1 className="dc-font-display text-[34px] font-medium leading-[40px] tracking-[-0.25px] text-[#161616] text-balance md:text-[56px] md:leading-[62px] md:tracking-[-0.5px]">
+              {landing.hero_title || clinic.name}
+            </h1>
 
-                {landing.hero_subtitle ? (
-                  <p className="max-w-xl text-[16px] leading-[26px] text-[#3E4948] md:text-[17px]">
-                    {landing.hero_subtitle}
+            {landing.hero_subtitle ? (
+              <p className="max-w-xl text-[15px] leading-[24px] text-[#4F4B45] text-pretty md:text-[17px] md:leading-[27px]">
+                {landing.hero_subtitle}
+              </p>
+            ) : null}
+
+            <div className="flex w-full flex-col items-center justify-center gap-3 pt-1 sm:w-auto sm:flex-row">
+              <LandingPillButton
+                to={signupPath}
+                variant="primary"
+                size="lg"
+                trailingIcon={<ArrowRight className="h-4 w-4" />}
+                className="w-full sm:w-auto"
+              >
+                Request Smile Consultation
+              </LandingPillButton>
+
+              <LandingPillButton
+                href={hasServices ? '#services' : '#reviews'}
+                variant="secondary"
+                size="lg"
+                className="w-full sm:w-auto"
+              >
+                Explore Treatments
+              </LandingPillButton>
+            </div>
+          </div>
+
+          <div className="relative overflow-hidden rounded-xl border border-[#E2DDD5] bg-[#F4F0EA]">
+            <img
+              src="/landing-assets/cosmetic/img-02.webp"
+              alt={`Confident patient with a natural radiant smile at ${clinic.name}`}
+              loading="eager"
+              className="w-full aspect-[4/3] object-cover object-center md:aspect-auto md:max-h-[500px]"
+            />
+            <div className="flex flex-col gap-1.5 border-t border-[#E2DDD5] bg-[#FCFBF9] p-4 md:absolute md:right-6 md:bottom-6 md:max-w-sm md:border md:p-5">
+              <span
+                className="dc-font-mono text-[11px] font-medium uppercase tracking-[0.14em]"
+                style={{ color: 'var(--clinic-accent)' }}
+              >
+                Private 3D Smile Preview
+              </span>
+              <p className="text-[14px] leading-[22px] text-[#161616] md:text-[15px]">
+                See a digital simulation of your new smile before any enamel is touched.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Studio Trust Signals Bar */}
+        <section
+          aria-label="Studio trust signals"
+          className="border-y border-[#E2DDD5] bg-[#F4F0EA]"
+        >
+          <div className="mx-auto grid max-w-[1280px] grid-cols-2 items-center gap-5 px-5 py-5 sm:px-8 lg:grid-cols-4 lg:gap-6 lg:px-12">
+            <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
+              <Star
+                className="mt-0.5 h-5 w-5 shrink-0 sm:mt-0 sm:h-6 sm:w-6"
+                style={{ color: 'var(--clinic-accent)' }}
+                aria-hidden="true"
+              />
+              <div>
+                <p className="text-[15px] font-semibold text-[#161616] tabular-nums sm:text-[17px]">
+                  4.9 ★ Google Rating
+                </p>
+                <p className="text-[12px] text-[#4F4B45]">340+ aesthetic studio reviews</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
+              <BadgeCheck
+                className="mt-0.5 h-5 w-5 shrink-0 sm:mt-0 sm:h-6 sm:w-6"
+                style={{ color: 'var(--clinic-primary)' }}
+                aria-hidden="true"
+              />
+              <div>
+                <p className="text-[15px] font-semibold text-[#161616] tabular-nums sm:text-[17px]">
+                  14+ Years Experience
+                </p>
+                <p className="text-[12px] text-[#4F4B45]">{notationLabel} digital charting</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
+              <Award
+                className="mt-0.5 h-5 w-5 shrink-0 sm:mt-0 sm:h-6 sm:w-6"
+                style={{ color: 'var(--clinic-primary)' }}
+                aria-hidden="true"
+              />
+              <div>
+                <p className="text-[15px] font-semibold text-[#161616] sm:text-[17px]">
+                  PDA &amp; AACD Craft
+                </p>
+                <p className="text-[12px] text-[#4F4B45]">RA 10173 private records</p>
+              </div>
+            </div>
+
+            <div className="flex items-center">
+              <span
+                className="inline-flex items-center gap-2 rounded-sm px-3.5 py-2 text-[12px] font-medium text-[#4A3619]"
+                style={{ backgroundColor: '#EFE6D8' }}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: 'var(--clinic-accent)' }}
+                  aria-hidden="true"
+                />
+                Accepting New Patients
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Optional Clinic Philosophy / About Band */}
+        {hasAbout ? (
+          <section id="about" className="border-b border-[#E2DDD5] bg-white py-12 lg:py-16">
+            <div className="mx-auto grid max-w-[1280px] grid-cols-1 items-start gap-8 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-12">
+              <div className="lg:col-span-5">
+                <div
+                  className="space-y-2 border-l-2 pl-5"
+                  style={{ borderColor: 'var(--clinic-accent)' }}
+                >
+                  <p
+                    className="dc-font-mono text-[12px] font-medium uppercase tracking-[0.14em]"
+                    style={{ color: 'var(--clinic-accent)' }}
+                  >
+                    Aesthetic Philosophy
                   </p>
-                ) : null}
-
-                <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:flex-wrap sm:items-center">
-                  <LandingPillButton
-                    to={signupPath}
-                    variant="primary"
-                    size="lg"
-                    trailingIcon={<ArrowRight className="h-4 w-4" />}
-                    className="w-full sm:w-auto"
-                  >
-                    Request Smile Consultation
-                  </LandingPillButton>
-
-                  <LandingPillButton
-                    href={hasServices ? '#services' : '#journey'}
-                    variant="secondary"
-                    size="lg"
-                    className="w-full sm:w-auto"
-                  >
-                    View Signature Treatments
-                  </LandingPillButton>
+                  <blockquote className="dc-font-display text-[26px] font-medium leading-[32px] text-[#161616] md:text-[32px] md:leading-[38px]">
+                    &ldquo;Natural proportion, balanced translucency, never overdone.&rdquo;
+                  </blockquote>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-[#BEC9C8]/80 pt-6 text-[13px] font-medium text-[#3E4948]">
-                  <span className="inline-flex items-center gap-2">
+              </div>
+              <div className="space-y-4 lg:col-span-7">
+                <p className="text-[15px] leading-[25px] text-[#4F4B45] md:text-[17px] md:leading-[27px]">
+                  {landing.about_text}
+                </p>
+                <div className="flex flex-wrap items-center gap-4 text-[13px] font-medium text-[#4F4B45]">
+                  <span className="inline-flex items-center gap-1.5">
                     <Sparkles
                       className="h-4 w-4 shrink-0"
                       style={{ color: 'var(--clinic-primary)' }}
                       aria-hidden="true"
                     />
-                    Minimally invasive artistry
+                    Minimally invasive veneers
                   </span>
-                  <span className="inline-flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck
                       className="h-4 w-4 shrink-0"
                       style={{ color: 'var(--clinic-primary)' }}
                       aria-hidden="true"
                     />
-                    RA 10173 private studio records
+                    RA 9484 longitudinal charting
                   </span>
-                  <span className="dc-font-mono text-[12px] text-[#3E4948]">
-                    {notationLabel} digital charting
-                  </span>
-                </div>
-              </div>
-
-              {/* Dark Tonal Digital Smile Design Studio Preview Card */}
-              <div className="min-w-0 lg:col-span-5">
-                <div
-                  className="relative overflow-hidden rounded-[32px] border p-6 text-[#EEF1F0] shadow-[0_12px_32px_rgba(24,28,28,0.12)] sm:p-8"
-                  style={{
-                    background:
-                      'linear-gradient(155deg, var(--clinic-primary) 0%, var(--clinic-primary-deep) 100%)',
-                    borderColor: 'color-mix(in srgb, var(--clinic-accent) 45%, transparent)',
-                  }}
-                >
-                  {/* Subtle decorative geometric arc */}
-                  <svg
-                    className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 opacity-15"
-                    viewBox="0 0 180 180"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <circle
-                      cx="90"
-                      cy="90"
-                      r="78"
-                      stroke="currentColor"
-                      strokeWidth="1"
-                      strokeDasharray="4 6"
-                    />
-                    <circle cx="90" cy="90" r="52" stroke="currentColor" strokeWidth="1" />
-                  </svg>
-
-                  <div className="relative space-y-6">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="dc-font-mono inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.16em] text-white/90">
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: 'var(--clinic-accent)' }}
-                          aria-hidden="true"
-                        />
-                        Digital Smile Design Studio
-                      </span>
-                      <span className="dc-font-mono inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-medium text-white">
-                        <ScanFace className="h-3.5 w-3.5" aria-hidden="true" />
-                        3D Mock-up
-                      </span>
-                    </div>
-
-                    <div className="space-y-2">
-                      <h2 className="dc-font-display text-[22px] font-normal leading-[28px] text-white md:text-[24px] md:leading-[30px]">
-                        Preview proportion &amp; shade before any preparation
-                      </h2>
-                      <p className="text-[14px] leading-[21px] text-white/80">
-                        Each treatment is calibrated to lip dynamics, natural enamel translucency,
-                        and facial symmetry.
-                      </p>
-                    </div>
-
-                    {/* Monospace Studio Preview Metrics */}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
-                      {STUDIO_METRICS.map((metric) => (
-                        <div
-                          key={metric.label}
-                          className="rounded-2xl border border-white/15 bg-white/[0.07] p-3.5"
-                        >
-                          <p className="dc-font-mono text-[15px] font-semibold text-white">
-                            {metric.value}
-                          </p>
-                          <p className="mt-1 text-[12px] leading-4 text-white/80">{metric.label}</p>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Calibration Focus Pills */}
-                    <div className="flex flex-wrap gap-2">
-                      {STUDIO_CALIBRATION_TAGS.map((tag) => (
-                        <span
-                          key={tag}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.08] px-3 py-1 text-[12px] font-medium text-white"
-                        >
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: 'var(--clinic-accent)' }}
-                            aria-hidden="true"
-                          />
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-
-                    {(landing.contact_info.address || primaryHours) && (
-                      <div className="space-y-2 border-t border-white/15 pt-4 text-[13px] text-white/85">
-                        {primaryHours ? (
-                          <p className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-2 text-white/80">
-                              <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                              {primaryHours.day}
-                            </span>
-                            <span className="dc-font-mono text-[12px] font-medium text-white">
-                              {primaryHours.hours}
-                            </span>
-                          </p>
-                        ) : null}
-                        {landing.contact_info.address ? (
-                          <p className="flex items-start gap-2 text-white/80">
-                            <MapPin
-                              className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span className="break-words">{landing.contact_info.address}</span>
-                          </p>
-                        ) : null}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Editorial Split Aesthetic Philosophy */}
-        {hasAbout ? (
-          <section
-            id="about"
-            className="border-y border-[#BEC9C8]/70 bg-white py-16 lg:py-24"
-          >
-            <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-              <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-12">
-                <div className="lg:col-span-5">
-                  <div
-                    className="space-y-3 border-l-2 pl-5 sm:pl-6"
-                    style={{ borderColor: 'var(--clinic-accent)' }}
-                  >
-                    <p className="dc-font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-[#3E4948]">
-                      Aesthetic philosophy
-                    </p>
-                    <blockquote className="dc-font-display text-[26px] font-normal leading-[32px] text-[#181C1C] md:text-[32px] md:leading-[38px]">
-                      &ldquo;Natural proportion, balanced translucency, never overdone.&rdquo;
-                    </blockquote>
-                    <p className="text-[14px] leading-5 text-[#3E4948]">
-                      Thoughtful restorative restraint at {clinic.name}.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-8 lg:col-span-7">
-                  <p className="text-[16px] leading-[27px] text-[#3E4948] md:text-[17px]">
-                    {landing.about_text}
-                  </p>
-
-                  <div className="grid grid-cols-1 gap-4 border-t border-[#EBEEEE] pt-6 sm:grid-cols-3">
-                    <div className="space-y-1">
-                      <p className="dc-font-mono text-[12px] font-medium text-[#3E4948]">01</p>
-                      <p className="text-[15px] font-semibold text-[#181C1C]">
-                        Custom shade matching
-                      </p>
-                      <p className="text-[13px] leading-5 text-[#3E4948]">
-                        Natural warmth matched to skin tone and lighting.
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="dc-font-mono text-[12px] font-medium text-[#3E4948]">02</p>
-                      <p className="text-[15px] font-semibold text-[#181C1C]">
-                        Conservative enamel prep
-                      </p>
-                      <p className="text-[13px] leading-5 text-[#3E4948]">
-                        Preserving healthy tooth structure for long-term vitality.
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="dc-font-mono text-[12px] font-medium text-[#3E4948]">03</p>
-                      <p className="text-[15px] font-semibold text-[#181C1C]">
-                        Transparent planning
-                      </p>
-                      <p className="text-[13px] leading-5 text-[#3E4948]">
-                        Clear timelines and itemized estimates before you begin.
-                      </p>
-                    </div>
-                  </div>
                 </div>
               </div>
             </div>
           </section>
         ) : null}
 
-        {/* 2-Column Numbered Signature Aesthetic Treatments */}
+        {/* 3. Services & Treatments Overview */}
         {hasServices ? (
-          <section id="services" className="bg-[#F7FAF9] py-16 lg:py-24">
-            <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-              <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-                <div className="space-y-2">
-                  <p className="dc-font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-[#3E4948]">
-                    Signature menu
-                  </p>
-                  <h2 className="dc-font-display text-[28px] font-normal leading-[34px] tracking-[-0.2px] text-[#181C1C] md:text-[40px] md:leading-[46px] md:tracking-[-0.25px]">
-                    Signature Aesthetic Treatments
-                  </h2>
-                </div>
+          <section id="services" className="mx-auto max-w-[1280px] px-5 py-12 sm:px-8 lg:px-12 lg:py-16">
+            <div className="mb-8 flex flex-col justify-between gap-3 md:mb-10 md:flex-row md:items-end">
+              <div>
+                <span
+                  className="dc-font-mono text-[13px] font-medium uppercase tracking-[0.14em]"
+                  style={{ color: 'var(--clinic-accent)' }}
+                >
+                  Signature Menu
+                </span>
+                <h2 className="dc-font-display mt-1 text-[28px] font-medium leading-[34px] text-[#161616] md:text-[38px] md:leading-[44px]">
+                  Aesthetic &amp; restorative treatments
+                </h2>
+              </div>
+              <p className="text-[15px] text-[#4F4B45]">
+                Transparent Philippine Peso fees with itemized timelines.
+              </p>
+            </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <span
-                    className="dc-font-mono inline-flex items-center rounded-full border border-[#BEC9C8] bg-white px-3.5 py-1.5 text-[12px] font-medium text-[#181C1C]"
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 lg:gap-6">
+              {landing.services.map((service, index) => (
+                <article
+                  key={`${service.name}-${index}`}
+                  className="flex flex-col justify-between gap-4 rounded-md border border-[#E2DDD5] bg-white p-5 sm:p-6"
+                >
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="dc-font-display text-[24px] font-medium leading-none"
+                        style={{ color: 'var(--clinic-accent)' }}
+                      >
+                        {ROMAN_NUMERALS[index] ?? `${index + 1}.`}
+                      </span>
+                      <span
+                        className="dc-font-mono text-[13px] font-medium tabular-nums"
+                        style={{ color: 'var(--clinic-primary)' }}
+                      >
+                        {service.duration_minutes} mins
+                      </span>
+                    </div>
+                    <h3 className="dc-font-display text-[22px] font-semibold leading-[28px] text-[#161616]">
+                      {service.name}
+                    </h3>
+                    <p className="text-[15px] leading-[23px] text-[#4F4B45]">
+                      {service.description}
+                    </p>
+                  </div>
+
+                  <Link
+                    to={signupPath}
+                    className="w-fit text-[14px] font-medium underline underline-offset-4 transition-opacity hover:opacity-80"
+                    style={{ color: 'var(--clinic-primary)' }}
                   >
-                    {String(landing.services.length).padStart(2, '0')} curated treatments
-                  </span>
-                </div>
+                    Request consultation
+                  </Link>
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {/* 4. Meet our Aesthetic Dentists (Toggled by show_doctors_section) */}
+        {landing.show_doctors_section ? (
+          <section
+            id="dentists"
+            className="border-y border-[#E2DDD5] bg-[#F4F0EA]"
+          >
+            <div className="mx-auto max-w-[1280px] px-5 py-12 sm:px-8 lg:px-12 lg:py-16">
+              <div className="mb-8 max-w-2xl md:mb-10">
+                <span
+                  className="dc-font-mono text-[13px] font-medium uppercase tracking-[0.14em]"
+                  style={{ color: 'var(--clinic-accent)' }}
+                >
+                  Clinical Artisans
+                </span>
+                <h2 className="dc-font-display mt-1 text-[28px] font-medium leading-[34px] text-[#161616] md:text-[38px] md:leading-[44px]">
+                  Meet our aesthetic dentists
+                </h2>
               </div>
 
-              <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
-                {landing.services.map((service, index) => (
-                  <LandingServiceCard
-                    key={`${service.name}-${index}`}
-                    service={service}
-                    variant="action"
-                    index={index}
-                    ctaLabel="Request consultation"
-                    ctaTo={signupPath}
-                    className="p-7 shadow-[0_1px_3px_rgba(24,28,28,0.05)] transition-colors duration-150 hover:border-[var(--clinic-primary-border)] sm:p-8"
-                  />
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-3 lg:gap-8">
+                {AESTHETIC_DENTISTS.map((dentist) => (
+                  <article
+                    key={dentist.name}
+                    className="overflow-hidden rounded-md border border-[#E2DDD5] bg-white"
+                  >
+                    <img
+                      src={dentist.photo}
+                      alt={dentist.alt}
+                      loading="lazy"
+                      className="aspect-[4/3] w-full object-cover object-top"
+                    />
+                    <div className="flex flex-col gap-1.5 p-5 sm:p-6">
+                      <h3 className="dc-font-display text-[22px] font-semibold leading-[28px] text-[#161616]">
+                        {dentist.name}
+                      </h3>
+                      <p
+                        className="dc-font-mono text-[13px] font-medium"
+                        style={{ color: 'var(--clinic-accent)' }}
+                      >
+                        {dentist.credentials}
+                      </p>
+                      <p className="text-[15px] leading-[23px] text-[#4F4B45]">{dentist.bio}</p>
+                    </div>
+                  </article>
                 ))}
               </div>
             </div>
           </section>
         ) : null}
 
-        {/* 4-Stage Smile Transformation Journey */}
-        <section
-          id="journey"
-          className="border-y border-[#BEC9C8]/70 bg-[#F1F4F3] py-16 lg:py-24"
-        >
-          <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-            <div className="max-w-2xl space-y-3">
-              <p className="dc-font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-[#3E4948]">
-                Bespoke clinical process
-              </p>
-              <h2 className="dc-font-display text-[28px] font-normal leading-[34px] tracking-[-0.2px] text-[#181C1C] md:text-[40px] md:leading-[46px] md:tracking-[-0.25px]">
-                Smile Transformation Journey
-              </h2>
-              <p className="text-[15px] leading-[22px] text-[#3E4948] md:text-[16px]">
-                Every aesthetic plan moves at a calm, predictable cadence—from initial digital
-                imaging to lasting enamel care.
-              </p>
-            </div>
-
-            <ol className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {SMILE_JOURNEY_STAGES.map((stage) => (
-                <li
-                  key={stage.step}
-                  className="flex flex-col justify-between gap-4 rounded-3xl border border-[#BEC9C8] bg-white p-6"
-                >
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className="dc-font-mono text-[13px] font-semibold tracking-wider"
-                        style={{ color: 'var(--clinic-primary)' }}
-                      >
-                        {stage.step}
-                      </span>
-                      <span
-                        className="h-0.5 w-10 rounded-full"
-                        style={{ backgroundColor: 'var(--clinic-accent)' }}
-                        aria-hidden="true"
-                      />
-                    </div>
-                    <h3 className="dc-font-display text-[20px] font-normal leading-[26px] text-[#181C1C]">
-                      {stage.title}
-                    </h3>
-                    <p className="text-[15px] leading-[22px] text-[#3E4948]">
-                      {stage.description}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-
-            <div className="mt-10 flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#BEC9C8] bg-white p-6 sm:px-8">
-              <div className="space-y-1">
-                <p className="text-[16px] font-semibold text-[#181C1C]">
-                  Begin with a calm digital consultation
-                </p>
-                <p className="text-[14px] text-[#3E4948]">
-                  Complete private patient intake online and reserve your preferred studio slot.
-                </p>
-              </div>
-              <LandingPillButton
-                to={signupPath}
-                variant="primary"
-                size="md"
-                trailingIcon={<ArrowRight className="h-4 w-4" />}
+        {/* 5. Before & After Gallery + Verified Reviews */}
+        <section id="reviews" className="mx-auto max-w-[1280px] px-5 py-12 sm:px-8 lg:px-12 lg:py-16">
+          <div className="mb-8 flex flex-col justify-between gap-3 md:mb-10 md:flex-row md:items-end">
+            <div>
+              <span
+                className="dc-font-mono text-[13px] font-medium uppercase tracking-[0.14em]"
+                style={{ color: 'var(--clinic-accent)' }}
               >
-                Request Smile Consultation
-              </LandingPillButton>
+                Smile Transformations
+              </span>
+              <h2 className="dc-font-display mt-1 text-[28px] font-medium leading-[34px] text-[#161616] md:text-[38px] md:leading-[44px]">
+                Before &amp; after gallery + verified reviews
+              </h2>
+            </div>
+            <span
+              className="text-[14px] font-semibold"
+              style={{ color: 'var(--clinic-primary)' }}
+            >
+              4.9 ★ Google &amp; Facebook
+            </span>
+          </div>
+
+          <div className="mb-6 grid grid-cols-1 gap-5 md:mb-8 md:grid-cols-3 lg:gap-6">
+            {BEFORE_AFTER_CASES.map((item) => (
+              <article
+                key={item.title}
+                className="overflow-hidden rounded-md border border-[#E2DDD5] bg-white"
+              >
+                <div className="relative">
+                  <img
+                    src={item.photo}
+                    alt={item.alt}
+                    loading="lazy"
+                    className="aspect-[16/9] w-full object-cover"
+                  />
+                  <span className="dc-font-mono absolute bottom-3 left-3 rounded-sm bg-[#FCFBF9]/90 px-2.5 py-1 text-[12px] font-medium text-[#161616]">
+                    Before
+                  </span>
+                  <span
+                    className="dc-font-mono absolute right-3 bottom-3 rounded-sm border border-[#E2DDD5] bg-[#FCFBF9]/95 px-2.5 py-1 text-[12px] font-medium"
+                    style={{ color: 'var(--clinic-primary)' }}
+                  >
+                    {item.afterBadge}
+                  </span>
+                </div>
+                <div className="p-5 sm:p-6">
+                  <h3 className="text-[18px] font-semibold leading-[24px] text-[#161616]">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1.5 text-[15px] leading-[23px] text-[#4F4B45]">{item.quote}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3 lg:gap-6">
+            {VERIFIED_REVIEWS.map((review) => (
+              <blockquote
+                key={review.author}
+                className="rounded-md border border-[#E2DDD5] bg-[#F4F0EA] p-5 sm:p-6"
+              >
+                <p className="text-[15px] leading-[23px] text-[#161616]">{review.quote}</p>
+                <footer className="mt-3 text-[12px] font-medium text-[#4F4B45]">
+                  {review.author}
+                </footer>
+              </blockquote>
+            ))}
+          </div>
+        </section>
+
+        {/* 6. Accepted HMOs & 0% Installment Plans */}
+        <section
+          id="insurance"
+          className="text-white"
+          style={{
+            background:
+              'linear-gradient(145deg, var(--clinic-primary) 0%, var(--clinic-primary-deep) 100%)',
+          }}
+        >
+          <div className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-8 px-5 py-12 sm:px-8 lg:grid-cols-12 lg:gap-10 lg:px-12 lg:py-16">
+            <div className="flex flex-col gap-4 lg:col-span-7">
+              <span className="dc-font-mono text-[13px] font-medium uppercase tracking-[0.14em] text-white/80">
+                HMO &amp; 0% Financing
+              </span>
+              <h2 className="dc-font-display text-[28px] font-medium leading-[34px] text-white md:text-[38px] md:leading-[44px]">
+                Accepted HMOs &amp; flexible aesthetic installments
+              </h2>
+              <p className="max-w-xl text-[15px] leading-[23px] text-white/85">
+                We accept major Philippine HMOs for preventive diagnostics and offer 0% APR
+                installments up to 24 months for veneers and aligners.
+              </p>
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                {ACCEPTED_HMOS.map((hmo) => (
+                  <span
+                    key={hmo}
+                    className="rounded-sm border border-white/15 bg-white/10 px-4 py-2 text-[14px] font-medium text-white"
+                  >
+                    {hmo}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 rounded-md bg-[#FCFBF9] p-6 text-[#161616] sm:p-7 lg:col-span-5">
+              <span
+                className="dc-font-mono text-[13px] font-medium uppercase tracking-[0.14em]"
+                style={{ color: 'var(--clinic-accent)' }}
+              >
+                New Patient Studio Offer
+              </span>
+              <h3 className="dc-font-display text-[26px] font-medium leading-[32px] text-[#161616]">
+                3D Smile Design + Cleaning
+              </h3>
+              <p
+                className="dc-font-mono text-[34px] font-semibold leading-none tabular-nums"
+                style={{ color: 'var(--clinic-primary)' }}
+              >
+                ₱2,500
+              </p>
+              <p className="text-[15px] leading-[23px] text-[#4F4B45]">
+                Includes Airflow hygiene, digital X-rays, 3D intraoral scan, and a mock-up preview.
+              </p>
+              <div className="pt-1">
+                <LandingPillButton
+                  to={signupPath}
+                  variant="primary"
+                  size="md"
+                  className="w-full sm:w-auto"
+                >
+                  Claim Studio Package
+                </LandingPillButton>
+              </div>
             </div>
           </div>
         </section>
 
-        {/* Conditional Full-Bleed Dark-Tonal Aesthetic Specialists Band */}
-        {landing.show_doctors_section ? (
-          <section
-            id="team"
-            className="py-16 text-[#EEF1F0] lg:py-24"
-            style={{
-              background:
-                'linear-gradient(145deg, var(--clinic-primary) 0%, var(--clinic-primary-deep) 100%)',
-            }}
-          >
-            <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-              <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
-                <div className="space-y-5 lg:col-span-7">
-                  <div className="inline-flex items-center gap-3">
-                    <span
-                      className="h-px w-8 shrink-0"
-                      style={{ backgroundColor: 'var(--clinic-accent)' }}
-                      aria-hidden="true"
-                    />
-                    <span className="dc-font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-white/90">
-                      Aesthetic Specialists
-                    </span>
-                  </div>
-
-                  <h2 className="dc-font-display text-[28px] font-normal leading-[34px] text-white md:text-[40px] md:leading-[46px]">
-                    PRC-licensed clinicians dedicated to natural aesthetic balance
-                  </h2>
-
-                  <p className="max-w-2xl text-[16px] leading-[26px] text-white/85">
-                    At {clinic.name}, every consultation is led by licensed restorative and cosmetic
-                    dentists who pair calibrated photography with conservative clinical techniques
-                    and strict sterilization protocols.
-                  </p>
-
-                  <div className="pt-2">
-                    <LandingPillButton
-                      to={signupPath}
-                      variant="inverse"
-                      size="lg"
-                      trailingIcon={<ArrowRight className="h-4 w-4" />}
+        {/* 7. Digital Precision Studio Technology & Facility Carousel */}
+        <section id="technology" className="mx-auto max-w-[1280px] px-5 py-12 sm:px-8 lg:px-12 lg:py-16">
+          <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
+            <div className="flex flex-col gap-3 lg:col-span-6">
+              <div className="relative overflow-hidden rounded-md border border-[#E2DDD5] bg-[#F4F0EA]">
+                <img
+                  src={activeSlide.src}
+                  alt={activeSlide.alt}
+                  loading="lazy"
+                  className="aspect-[16/9] w-full object-cover"
+                />
+                <div className="absolute inset-x-0 bottom-0 flex items-center justify-between border-t border-[#E2DDD5] bg-[#FCFBF9]/90 px-4 py-2.5 backdrop-blur-sm">
+                  <span className="dc-font-mono text-[12px] font-medium text-[#161616]">
+                    {activeSlide.caption}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => moveSlide(-1)}
+                      aria-label="Previous facility photo"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-[#E2DDD5] bg-white text-[#161616] transition-colors hover:border-[#161616] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clinic-primary)]"
                     >
-                      Schedule private consultation
-                    </LandingPillButton>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-5">
-                  <div className="space-y-4 rounded-3xl border border-white/15 bg-white/[0.07] p-6 sm:p-7">
-                    <p className="dc-font-mono text-[12px] font-medium uppercase tracking-[0.14em] text-white/90">
-                      Studio standards
-                    </p>
-                    <ul className="space-y-3.5 text-[15px] leading-[22px] text-white/90">
-                      <li className="flex items-start gap-3">
-                        <CheckCircle2
-                          className="mt-0.5 h-5 w-5 shrink-0 text-white"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          One-on-one digital shade analysis and photographic treatment review
-                        </span>
-                      </li>
-                      <li className="flex items-start gap-3">
-                        <CheckCircle2
-                          className="mt-0.5 h-5 w-5 shrink-0 text-white"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          Minimally invasive ceramic veneers, bonding, and enamel-safe whitening
-                        </span>
-                      </li>
-                      <li className="flex items-start gap-3">
-                        <CheckCircle2
-                          className="mt-0.5 h-5 w-5 shrink-0 text-white"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          Private clinical records and signed consent protected under RA 10173
-                        </span>
-                      </li>
-                    </ul>
+                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveSlide(1)}
+                      aria-label="Next facility photo"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-[#E2DDD5] bg-white text-[#161616] transition-colors hover:border-[#161616] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clinic-primary)]"
+                    >
+                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
                   </div>
                 </div>
               </div>
-            </div>
-          </section>
-        ) : null}
 
-        {/* Editorial Client Impressions */}
-        <section className="bg-[#F7FAF9] py-16">
-          <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-            <div className="space-y-2">
-              <p className="dc-font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-[#3E4948]">
-                Client impressions
-              </p>
-              <h2 className="dc-font-display text-[26px] font-normal leading-[32px] text-[#181C1C] md:text-[32px] md:leading-[38px]">
-                Quiet confidence from consultation to reveal
-              </h2>
-            </div>
-
-            <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
-              {clientImpressions.map((item) => (
-                <figure
-                  key={item.id}
-                  className="flex flex-col justify-between gap-5 rounded-3xl border border-[#BEC9C8] bg-white p-7 sm:p-8"
-                >
-                  <Quote
-                    className="h-6 w-6"
-                    style={{ color: 'var(--clinic-accent)' }}
-                    aria-hidden="true"
+              <div className="flex items-center justify-center gap-2">
+                {FACILITY_SLIDES.map((slide, idx) => (
+                  <button
+                    key={slide.src}
+                    type="button"
+                    onClick={() => setSlideIdx(idx)}
+                    aria-label={`View facility photo ${idx + 1}`}
+                    aria-pressed={idx === slideIdx}
+                    className={`h-2 rounded-full transition-all ${
+                      idx === slideIdx ? 'w-6' : 'w-2 bg-[#E2DDD5]'
+                    }`}
+                    style={
+                      idx === slideIdx ? { backgroundColor: 'var(--clinic-primary)' } : undefined
+                    }
                   />
-                  <blockquote className="text-[16px] leading-[26px] text-[#181C1C]">
-                    &ldquo;{item.quote}&rdquo;
-                  </blockquote>
-                  <figcaption className="text-[13px] font-medium text-[#3E4948]">
-                    {item.author}
-                  </figcaption>
-                </figure>
-              ))}
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-5 lg:col-span-6">
+              <div>
+                <span
+                  className="dc-font-mono text-[13px] font-medium uppercase tracking-[0.14em]"
+                  style={{ color: 'var(--clinic-accent)' }}
+                >
+                  Studio Technology
+                </span>
+                <h2 className="dc-font-display mt-1 text-[28px] font-medium leading-[34px] text-[#161616] md:text-[38px] md:leading-[44px]">
+                  Digital precision, spa-quiet comfort
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {STUDIO_TECH_FEATURES.map((feature) => (
+                  <div
+                    key={feature.title}
+                    className="rounded-md border border-[#E2DDD5] bg-white p-4"
+                  >
+                    <h3 className="text-[17px] font-semibold leading-[24px] text-[#161616]">
+                      {feature.title}
+                    </h3>
+                    <p className="mt-1 text-[14px] leading-[22px] text-[#4F4B45]">
+                      {feature.description}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </section>
 
-        {/* Cosmetic Studio FAQ */}
-        <section
-          id="faq"
-          className="border-t border-[#BEC9C8]/70 bg-[#F1F4F3] py-16 lg:py-24"
-        >
-          <div className="mx-auto max-w-3xl px-5 sm:px-8">
-            <div className="mb-8 space-y-2 text-center">
-              <p className="dc-font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-[#3E4948]">
-                Cosmetic studio FAQ
-              </p>
-              <h2 className="dc-font-display text-[26px] font-normal leading-[32px] text-[#181C1C] md:text-[32px] md:leading-[38px]">
-                Consultation questions
+        {/* 8. FAQ Accordion */}
+        <section id="faq" className="border-y border-[#E2DDD5] bg-[#F4F0EA]">
+          <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-8 px-5 py-12 sm:px-8 lg:grid-cols-12 lg:gap-10 lg:px-12 lg:py-16">
+            <div className="flex flex-col gap-2 lg:col-span-4">
+              <span
+                className="dc-font-mono text-[13px] font-medium uppercase tracking-[0.14em]"
+                style={{ color: 'var(--clinic-accent)' }}
+              >
+                Studio FAQ
+              </span>
+              <h2 className="dc-font-display text-[28px] font-medium leading-[34px] text-[#161616] md:text-[38px] md:leading-[44px]">
+                Questions before your consultation
               </h2>
             </div>
-
-            <LandingAccordionGroup groupName="cosmetic-faq" items={faqItems} />
+            <div className="lg:col-span-8">
+              <LandingAccordionGroup groupName="cosmetic-faq" items={faqItems} />
+            </div>
           </div>
         </section>
 
-        {/* Hours & Private Studio Contact */}
+        {/* 9. Location & Clinic Hours */}
         <LandingHoursContactSection
           clinic={clinic}
           clinicHours={landing.clinic_hours}
@@ -663,7 +750,7 @@ export function CosmeticAestheticTemplate({
           hoursHeading="Studio hours"
           contactHeading="Private studio contact"
           ctaLabel="Request Smile Consultation"
-          className="bg-[#F7FAF9]"
+          className="bg-[#FCFBF9]"
         />
       </main>
 
