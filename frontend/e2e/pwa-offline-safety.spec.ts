@@ -234,9 +234,15 @@ test.describe('PWA Installability, PHI Cache Safety & Offline Outbox Resilience'
       await expect(page.getByRole('heading', { name: 'Patients & Charts' })).toBeVisible()
 
       // BrightTooth has its own separate Dexie DB `ngititap_${brighttoothClinicId}` and cannot see SmileCare's offline-synced patient
-      await expect(page.locator('footer')).toContainText(
-        `ngititap_${brighttoothClinicId.slice(0, 8)}`,
-      )
+      await expect
+        .poll(async () => {
+          return page.evaluate(async () => {
+            if (typeof indexedDB.databases !== 'function') return [] as string[]
+            const list = await indexedDB.databases()
+            return list.map((db) => db.name ?? '').filter(Boolean)
+          })
+        })
+        .toContain(`ngititap_${brighttoothClinicId}`)
       await expect(page.locator('body')).not.toContainText(offlineLastName)
 
       const allDbs = await page.evaluate(async () => {

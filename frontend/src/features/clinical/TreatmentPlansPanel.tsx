@@ -7,10 +7,13 @@ import {
   Lock,
   Pill,
   Plus,
+  Receipt,
   Trash2,
   X,
 } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
+import { AccessibleModal } from '../../components/AccessibleModal'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
 import {
   ApiRequestError,
   apiRequest,
@@ -31,7 +34,12 @@ import type {
   TreatmentPlanRecord,
   TreatmentPlanStatus,
 } from '../../types/api'
-import { formatPhpCentavos, parsePesoInputToCentavos } from '../billing/billingMath'
+import { centavosToPesoInput, formatPhpCentavos, parsePesoInputToCentavos } from '../billing/billingMath'
+import {
+  type ClinicProcedureRecord,
+  createInvoiceFromTreatmentPlan,
+  fetchClinicProcedures,
+} from '../settings/proceduresApi'
 import {
   type CarePacketInstruction,
   type CarePacketMedication,
@@ -202,6 +210,48 @@ export function TreatmentPlansPanel({
     queryKey,
     queryFn: () => fetchTreatmentPlans(token, clinicSlug, patientId),
     enabled: Boolean(patientId),
+  })
+
+  const proceduresQuery = useQuery({
+    queryKey: ['clinic', clinicSlug, 'procedures', 'active-quickpick'],
+    queryFn: () => fetchClinicProcedures(token, clinicSlug, { active: 'true' }),
+    enabled: Boolean(token && clinicSlug),
+  })
+  const catalogProcedures = proceduresQuery.data?.data ?? []
+
+  const [convertingPlanId, setConvertingPlanId] = useState<string | null>(null)
+  const convertToInvoiceMutation = useMutation({
+    mutationFn: (plan: TreatmentPlanRecord) => {
+      setConvertingPlanId(plan.id)
+      const idempKey = `tp-inv-${plan.id}-${Date.now()}`
+      return createInvoiceFromTreatmentPlan(
+        token,
+        clinicSlug,
+        patientId,
+        plan.id,
+        { status: 'issued' },
+        idempKey,
+      )
+    },
+    onSuccess: (res) => {
+      setErrorMsg(null)
+      setNotice(
+        `Created invoice ${res.invoice.invoice_number} (${formatPhpCentavos(res.invoice.total_centavos)}) from ${res.billed_item_ids.length} completed item(s).`,
+      )
+      void queryClient.invalidateQueries({ queryKey })
+      void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'invoices'] })
+    },
+    onError: (err) => {
+      setNotice(null)
+      setErrorMsg(
+        err instanceof ApiRequestError || err instanceof Error
+          ? err.message
+          : 'Failed to convert completed items to invoice.',
+      )
+    },
+    onSettled: () => {
+      setConvertingPlanId(null)
+    },
   })
 
   const createPlanMutation = useMutation({
@@ -598,19 +648,53 @@ export function TreatmentPlansPanel({
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-800">Phased Procedures</span>
-              <button
-                type="button"
-                onClick={() => {
-                  const lastPhase = draftRows[draftRows.length - 1]?.phaseNumber ?? 1
-                  setDraftRows((prev) => [...prev, makeDraftRow(lastPhase)])
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                <Plus className="h-3 w-3" aria-hidden="true" />
-                Add Row
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {catalogProcedures.length > 0 && (
+                  <select
+                    aria-label="Quick-pick procedure from clinic catalog"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const picked = catalogProcedures.find((p) => p.id === e.target.value)
+                      if (!picked) return
+                      const lastPhase = draftRows[draftRows.length - 1]?.phaseNumber ?? 1
+                      const newRow: DraftPlanItemRow = {
+                        key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                        phaseNumber: lastPhase,
+                        toothFdi: '',
+                        procedureCode: picked.code ?? '',
+                        description: picked.name,
+                        pesoEstimate: centavosToPesoInput(picked.default_price_centavos),
+                      }
+                      setDraftRows((prev) =>
+                        prev.length === 1 && !prev[0].description.trim() ? [newRow] : [...prev, newRow],
+                      )
+                      e.target.value = ''
+                    }}
+                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
+                  >
+                    <option value="">+ Pick from Fee Catalog…</option>
+                    {catalogProcedures.map((proc) => (
+                      <option key={proc.id} value={proc.id}>
+                        {proc.code ? `[${proc.code}] ` : ''}
+                        {proc.name} ({formatPhpCentavos(proc.default_price_centavos)})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const lastPhase = draftRows[draftRows.length - 1]?.phaseNumber ?? 1
+                    setDraftRows((prev) => [...prev, makeDraftRow(lastPhase)])
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  Add Row
+                </button>
+              </div>
             </div>
 
             {draftRows.map((row, idx) => (
@@ -729,7 +813,7 @@ export function TreatmentPlansPanel({
 
       {/* Existing Treatment Plans */}
       {isLoading ? (
-        <p className="text-xs text-slate-500">Loading treatment plans…</p>
+        <SkeletonBlock variant="rows" count={3} label="Loading treatment plans..." />
       ) : isError ? (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
           {error instanceof Error ? error.message : 'Unable to load treatment plans.'}
@@ -772,6 +856,11 @@ export function TreatmentPlansPanel({
               onChangeItemStatus={(itemId, status) =>
                 updateItemStatusMutation.mutate({ planId: plan.id, itemId, status })
               }
+              catalogProcedures={catalogProcedures}
+              onConvertCompletedToInvoice={() => convertToInvoiceMutation.mutate(plan)}
+              isConvertingToInvoice={
+                convertingPlanId === plan.id && convertToInvoiceMutation.isPending
+              }
               onArchiveItem={(itemId) => archiveItemMutation.mutate({ planId: plan.id, itemId })}
             />
           ))}
@@ -780,11 +869,10 @@ export function TreatmentPlansPanel({
 
       {/* Issue Post-Procedure Care & Rx Modal */}
       {showCareRxModal && canMutate && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="issue-care-rx-title"
+        <AccessibleModal
+          isOpen={showCareRxModal && canMutate}
+          onClose={() => setShowCareRxModal(false)}
+          titleId="issue-care-rx-title"
         >
           <div
             className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border p-5 shadow-xl space-y-4"
@@ -815,7 +903,7 @@ export function TreatmentPlansPanel({
                 type="button"
                 aria-label="Close Care & Rx modal"
                 onClick={() => setShowCareRxModal(false)}
-                className="rounded-full p-1.5 transition-opacity hover:opacity-80"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-opacity hover:opacity-80"
                 style={{ color: 'var(--hc-on-muted)' }}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -1191,7 +1279,7 @@ export function TreatmentPlansPanel({
               </div>
             </form>
           </div>
-        </div>
+        </AccessibleModal>
       )}
     </div>
   )
@@ -1223,6 +1311,9 @@ interface TreatmentPlanCardProps {
   onArchivePlan: () => void
   onChangeItemStatus: (itemId: string, status: TreatmentItemStatus) => void
   onArchiveItem: (itemId: string) => void
+  catalogProcedures: ClinicProcedureRecord[]
+  onConvertCompletedToInvoice: () => void
+  isConvertingToInvoice: boolean
 }
 
 function TreatmentPlanCard({
@@ -1251,6 +1342,9 @@ function TreatmentPlanCard({
   onArchivePlan,
   onChangeItemStatus,
   onArchiveItem,
+  catalogProcedures,
+  onConvertCompletedToInvoice,
+  isConvertingToInvoice,
 }: TreatmentPlanCardProps) {
   // Group items by phase_number
   const itemsByPhase = new Map<number, TreatmentItemRecord[]>()
@@ -1263,6 +1357,9 @@ function TreatmentPlanCard({
 
   const canApprove =
     canMutate && (plan.status === 'draft' || plan.status === 'proposed')
+  const unbilledCompletedCount = plan.items.filter(
+    (item) => item.status === 'completed' && !item.billed_at,
+  ).length
 
   return (
     <article className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
@@ -1297,6 +1394,20 @@ function TreatmentPlanCard({
             >
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
               Approve
+            </button>
+          )}
+
+          {unbilledCompletedCount > 0 && plan.status !== 'cancelled' && (
+            <button
+              type="button"
+              disabled={isConvertingToInvoice}
+              onClick={onConvertCompletedToInvoice}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+            >
+              <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
+              {isConvertingToInvoice
+                ? 'Creating Invoice…'
+                : `Convert Completed Items to Invoice (${unbilledCompletedCount})`}
             </button>
           )}
 
@@ -1385,6 +1496,11 @@ function TreatmentPlanCard({
                       </div>
 
                       <div className="flex items-center gap-2">
+                        {item.billed_at && (
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 ring-1 ring-emerald-200">
+                            Billed ✓
+                          </span>
+                        )}
                         <span className="hc-font-mono tabular-nums font-semibold text-slate-800">
                           {formatPhpCentavos(item.estimated_cost_centavos)}
                         </span>
@@ -1450,6 +1566,31 @@ function TreatmentPlanCard({
               }}
               className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2"
             >
+              {catalogProcedures.length > 0 && (
+                <div>
+                  <select
+                    aria-label="Pick procedure from clinic catalog"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const picked = catalogProcedures.find((p) => p.id === e.target.value)
+                      if (!picked) return
+                      onChangeNewItemCode(picked.code ?? '')
+                      onChangeNewItemDesc(picked.name)
+                      onChangeNewItemPeso(centavosToPesoInput(picked.default_price_centavos))
+                      e.target.value = ''
+                    }}
+                    className="w-full sm:w-auto rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+                  >
+                    <option value="">Quick-fill from Clinic Fee Catalog…</option>
+                    {catalogProcedures.map((proc) => (
+                      <option key={proc.id} value={proc.id}>
+                        {proc.code ? `[${proc.code}] ` : ''}
+                        {proc.name} ({formatPhpCentavos(proc.default_price_centavos)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="grid gap-2 sm:grid-cols-12">
                 <input
                   type="number"

@@ -12,6 +12,9 @@ import {
   X,
 } from 'lucide-react'
 import { type FormEvent, useMemo, useState } from 'react'
+import { AccessibleModal } from '../../components/AccessibleModal'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
+import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import {
   ApiRequestError,
   apiRequest,
@@ -54,6 +57,8 @@ function issueOfficialReceipt(
     },
   )
 }
+import { fetchClinicDentists } from '../roster/rosterApi'
+import { fetchClinicProcedures } from '../settings/proceduresApi'
 import {
   calculatePhilippineBilling,
   centavosToPesoInput,
@@ -72,6 +77,8 @@ interface DraftLineItem {
   description: string
   quantity: number
   unitPricePeso: string
+  procedureId?: string | null
+  dentistUserId?: string | null
 }
 
 const PROCEDURE_PRESETS: { description: string; unitPricePeso: string }[] = [
@@ -111,12 +118,18 @@ function formatStatusLabel(status: InvoiceStatus): string {
   return status.replace('_', ' ')
 }
 
-function makeLineItem(description = '', unitPricePeso = ''): DraftLineItem {
+function makeLineItem(
+  description = '',
+  unitPricePeso = '',
+  procedureId: string | null = null,
+): DraftLineItem {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     description,
     quantity: 1,
     unitPricePeso,
+    procedureId,
+    dentistUserId: null,
   }
 }
 
@@ -129,6 +142,7 @@ export function BillingLedgerView({
 
   // Filter & selection state
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [statusFilter, setStatusFilter] = useState<InvoiceStatus | 'all'>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
@@ -137,6 +151,7 @@ export function BillingLedgerView({
 
   // New Invoice form state
   const [patientId, setPatientId] = useState('')
+  const [invoiceDentistId, setInvoiceDentistId] = useState('')
   const [isSeniorOrPwd, setIsSeniorOrPwd] = useState(false)
   const [seniorPwdIdNumber, setSeniorPwdIdNumber] = useState('')
   const [lineItems, setLineItems] = useState<DraftLineItem[]>([
@@ -157,8 +172,8 @@ export function BillingLedgerView({
   const [orPreviewInvoice, setOrPreviewInvoice] = useState<BillingInvoiceRecord | null>(null)
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['clinic', clinicSlug, 'invoices', search, statusFilter],
-    queryFn: () => fetchInvoices(token, clinicSlug, { q: search, status: statusFilter }),
+    queryKey: ['clinic', clinicSlug, 'invoices', debouncedSearch, statusFilter],
+    queryFn: () => fetchInvoices(token, clinicSlug, { q: debouncedSearch, status: statusFilter }),
   })
 
   const { data: patientsData } = useQuery({
@@ -166,9 +181,21 @@ export function BillingLedgerView({
     queryFn: () => fetchPatients(token, clinicSlug, { archived: 'exclude' }),
   })
 
+  const { data: dentistsData } = useQuery({
+    queryKey: ['clinic', clinicSlug, 'dentists', 'billing-select'],
+    queryFn: () => fetchClinicDentists(token, clinicSlug),
+  })
+
+  const { data: catalogData } = useQuery({
+    queryKey: ['clinic', clinicSlug, 'procedures', 'billing-quickpick'],
+    queryFn: () => fetchClinicProcedures(token, clinicSlug, { active: 'true' }),
+  })
+
   const clinicTaxStatus: TaxStatus = data?.meta.clinic_tax_status ?? 'non_vat'
   const invoices = (data?.data ?? []) as BillingInvoiceRecord[]
   const patients = patientsData?.data ?? []
+  const dentists = dentistsData?.data ?? []
+  const catalogProcedures = catalogData?.data ?? []
 
   const selectedInvoice: BillingInvoiceRecord | null =
     invoices.find((inv) => inv.id === selectedId) ?? invoices[0] ?? null
@@ -212,6 +239,8 @@ export function BillingLedgerView({
           description: item.description.trim(),
           quantity: item.qty,
           unit_price_centavos: item.unitCentavos,
+          procedure_id: item.procedureId ?? null,
+          dentist_user_id: item.dentistUserId || null,
         }))
 
       if (validItems.length === 0) {
@@ -220,6 +249,7 @@ export function BillingLedgerView({
 
       return createInvoice(token, clinicSlug, {
         patient_id: effectivePatientId,
+        dentist_user_id: invoiceDentistId || null,
         is_senior_or_pwd: isSeniorOrPwd,
         senior_pwd_id_number: isSeniorOrPwd ? seniorPwdIdNumber.trim() : null,
         status: 'issued',
@@ -230,6 +260,7 @@ export function BillingLedgerView({
       setErrorMsg(null)
       setNotice(`Issued ${res.invoice.invoice_number} for ${formatPhpCentavos(res.invoice.total_centavos)}.`)
       setShowCreateForm(false)
+      setInvoiceDentistId('')
       setIsSeniorOrPwd(false)
       setSeniorPwdIdNumber('')
       setLineItems([makeLineItem('Oral Prophylaxis & Scaling', '1500.00')])
@@ -345,8 +376,8 @@ export function BillingLedgerView({
     setLineItems((prev) => (prev.length > 1 ? prev.filter((item) => item.id !== id) : prev))
   }
 
-  function addPresetItem(description: string, unitPricePeso: string) {
-    setLineItems((prev) => [...prev, makeLineItem(description, unitPricePeso)])
+  function addPresetItem(description: string, unitPricePeso: string, procedureId: string | null = null) {
+    setLineItems((prev) => [...prev, makeLineItem(description, unitPricePeso, procedureId)])
   }
 
   return (
@@ -479,45 +510,83 @@ export function BillingLedgerView({
               Create Dental Invoice
             </div>
 
-            <div>
-              <label htmlFor="billing_patient" className="block text-xs font-semibold text-slate-700">
-                Patient *
-              </label>
-              <select
-                id="billing_patient"
-                required
-                value={effectivePatientId}
-                onChange={(e) => setPatientId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              >
-                {patients.length === 0 ? (
-                  <option value="">No active patients found</option>
-                ) : (
-                  patients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.last_name}, {p.first_name} ({p.phone})
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="billing_patient" className="block text-xs font-semibold text-slate-700">
+                  Patient *
+                </label>
+                <select
+                  id="billing_patient"
+                  required
+                  value={effectivePatientId}
+                  onChange={(e) => setPatientId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  {patients.length === 0 ? (
+                    <option value="">No active patients found</option>
+                  ) : (
+                    patients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.last_name}, {p.first_name} ({p.phone})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="billing_dentist" className="block text-xs font-semibold text-slate-700">
+                  Attending Practitioner (Commission Attribution)
+                </label>
+                <select
+                  id="billing_dentist"
+                  value={invoiceDentistId}
+                  onChange={(e) => setInvoiceDentistId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">Unassigned / Auto-detect</option>
+                  {dentists.map((d) => (
+                    <option key={d.user_id} value={d.user_id}>
+                      {d.name ?? 'Practitioner'}
                     </option>
-                  ))
-                )}
-              </select>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            {/* Quick Dental Procedure Presets */}
+            {/* Quick Dental Procedure Presets (Clinic Fee Catalog with default fallback) */}
             <div className="space-y-1.5">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Quick Add Procedure
+                {catalogProcedures.length > 0 ? 'Clinic Procedure Catalog Quick-Pick' : 'Quick Add Procedure'}
               </p>
               <div className="flex flex-wrap gap-1.5">
-                {PROCEDURE_PRESETS.map((preset) => (
-                  <button
-                    key={preset.description}
-                    type="button"
-                    onClick={() => addPresetItem(preset.description, preset.unitPricePeso)}
-                    className="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                  >
-                    + {preset.description} (₱{preset.unitPricePeso})
-                  </button>
-                ))}
+                {catalogProcedures.length > 0
+                  ? catalogProcedures.slice(0, 12).map((proc) => (
+                      <button
+                        key={proc.id}
+                        type="button"
+                        onClick={() =>
+                          addPresetItem(
+                            proc.code ? `[${proc.code}] ${proc.name}` : proc.name,
+                            centavosToPesoInput(proc.default_price_centavos),
+                            proc.id,
+                          )
+                        }
+                        className="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        + {proc.name} ({formatPhpCentavos(proc.default_price_centavos)})
+                      </button>
+                    ))
+                  : PROCEDURE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.description}
+                        type="button"
+                        onClick={() => addPresetItem(preset.description, preset.unitPricePeso)}
+                        className="rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        + {preset.description} (₱{preset.unitPricePeso})
+                      </button>
+                    ))}
               </div>
             </div>
 
@@ -538,7 +607,7 @@ export function BillingLedgerView({
               {lineItems.map((item, idx) => (
                 <div
                   key={item.id}
-                  className="grid gap-2 sm:grid-cols-[1fr_76px_130px_32px] items-center"
+                  className="grid gap-2 sm:grid-cols-[1fr_140px_68px_115px_32px] items-center"
                 >
                   <input
                     type="text"
@@ -549,6 +618,21 @@ export function BillingLedgerView({
                     onChange={(e) => updateLineItem(item.id, { description: e.target.value })}
                     className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
                   />
+                  <select
+                    aria-label={`Item ${idx + 1} practitioner`}
+                    value={item.dentistUserId ?? ''}
+                    onChange={(e) =>
+                      updateLineItem(item.id, { dentistUserId: e.target.value || null })
+                    }
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-700"
+                  >
+                    <option value="">Invoice default</option>
+                    {dentists.map((d) => (
+                      <option key={d.user_id} value={d.user_id}>
+                        {d.name ?? 'Practitioner'}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     type="number"
                     min={1}
@@ -732,7 +816,7 @@ export function BillingLedgerView({
 
       {/* Split Invoice Ledger + Detail Panel */}
       {isLoading ? (
-        <p className="text-sm text-slate-500">Loading billing ledger…</p>
+        <SkeletonBlock variant="rows" count={4} label="Loading billing ledger..." />
       ) : isError ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           {error instanceof Error ? error.message : 'Unable to load invoices.'}
@@ -742,10 +826,39 @@ export function BillingLedgerView({
           {/* Invoice List */}
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white overflow-hidden">
             {invoices.length === 0 ? (
-              <p className="p-6 text-center text-sm text-slate-500">
-                No invoices match your current filter. Click <strong>New Invoice</strong> to bill a
-                patient.
-              </p>
+              <div className="p-8 text-center space-y-3">
+                <p className="text-sm font-semibold text-slate-800">
+                  No invoices match your current filter.
+                </p>
+                <p className="text-xs text-slate-500">
+                  Clear active filters or click <strong>New Invoice</strong> to bill a patient.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {(search || statusFilter !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch('')
+                        setStatusFilter('all')
+                      }}
+                      className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold"
+                    >
+                      Clear Filters
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCreateForm(true)
+                      setErrorMsg(null)
+                    }}
+                    className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Create First Invoice
+                  </button>
+                </div>
+              </div>
             ) : (
               invoices.map((invoice) => {
                 const isSelected = selectedInvoice?.id === invoice.id
@@ -858,6 +971,7 @@ export function BillingLedgerView({
                     {selectedInvoice.patient
                       ? `${selectedInvoice.patient.first_name} ${selectedInvoice.patient.last_name} · ${selectedInvoice.patient.phone}`
                       : 'Patient chart'}
+                    {selectedInvoice.dentist_name ? ` · Dr.: ${selectedInvoice.dentist_name}` : ''}
                   </p>
                 </div>
 
@@ -944,6 +1058,11 @@ export function BillingLedgerView({
                         <span className="text-slate-400">
                           ({item.quantity} × {formatPhpCentavos(item.unit_price_centavos)})
                         </span>
+                        {item.dentist_name && (
+                          <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                            {item.dentist_name}
+                          </span>
+                        )}
                       </span>
                       <span className="hc-font-mono font-semibold tabular-nums text-slate-900">
                         {formatPhpCentavos(item.line_total_centavos)}
@@ -1194,13 +1313,11 @@ export function BillingLedgerView({
 
       {/* Printable BIR Official Receipt Preview Modal */}
       {orPreviewInvoice && (
-        <div
+        <AccessibleModal
           id="bir-or-preview-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(23, 19, 15, 0.56)' }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="bir-or-modal-title"
+          isOpen={Boolean(orPreviewInvoice)}
+          onClose={() => setOrPreviewInvoice(null)}
+          titleId="bir-or-modal-title"
         >
           <div
             className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[16px] border p-6 space-y-5 shadow-xl"
@@ -1231,7 +1348,7 @@ export function BillingLedgerView({
                 type="button"
                 onClick={() => setOrPreviewInvoice(null)}
                 aria-label="Close Official Receipt preview"
-                className="hc-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full"
+                className="hc-btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1396,7 +1513,7 @@ export function BillingLedgerView({
               </button>
             </div>
           </div>
-        </div>
+        </AccessibleModal>
       )}
     </div>
   )

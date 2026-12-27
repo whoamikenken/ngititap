@@ -42,9 +42,18 @@ export interface PatientPortalAppointment {
   chair_label: string | null
   scheduled_start: string | null
   scheduled_end: string | null
-  status: 'scheduled' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show'
+  status:
+    | 'pending_approval'
+    | 'scheduled'
+    | 'checked_in'
+    | 'in_chair'
+    | 'completed'
+    | 'cancelled'
+    | 'no_show'
   visit_type: 'appointment' | 'walk_in'
   notes: string | null
+  decline_reason?: string | null
+  appointment_series_id?: string | null
   can_cancel: boolean
   dentist: PatientPortalProvider | null
   created_at: string | null

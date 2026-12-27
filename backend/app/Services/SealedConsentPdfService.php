@@ -9,6 +9,7 @@ use App\Models\Patient;
 use App\Models\PatientConsent;
 use App\Models\PatientFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
@@ -40,15 +41,6 @@ class SealedConsentPdfService
         $pdfBytes = $this->renderPdf($clinic, $patient, $consent);
         $sha256Hash = hash('sha256', $pdfBytes);
 
-        $written = Storage::disk('s3')->put($storageKey, $pdfBytes, [
-            'visibility' => 'private',
-            'ContentType' => 'application/pdf',
-        ]);
-
-        if (! $written) {
-            throw new RuntimeException('Unable to persist sealed RA 10173 consent PDF to private object storage.');
-        }
-
         $patientFile = PatientFile::query()->create([
             'clinic_id' => $clinic->id,
             'patient_id' => $patient->id,
@@ -67,6 +59,19 @@ class SealedConsentPdfService
 
         $consent->sealed_pdf_file_id = $patientFile->id;
         $consent->save();
+
+        // Execute S3/MinIO object upload strictly after the PostgreSQL transaction commits
+        // so external network I/O never holds an open database write lock.
+        DB::afterCommit(static function () use ($storageKey, $pdfBytes): void {
+            $written = Storage::disk('s3')->put($storageKey, $pdfBytes, [
+                'visibility' => 'private',
+                'ContentType' => 'application/pdf',
+            ]);
+
+            if (! $written) {
+                throw new RuntimeException('Unable to persist sealed RA 10173 consent PDF to private object storage.');
+            }
+        });
 
         return $patientFile;
     }

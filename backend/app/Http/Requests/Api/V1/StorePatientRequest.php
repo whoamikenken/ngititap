@@ -24,9 +24,14 @@ class StorePatientRequest extends FormRequest
         }
 
         if (is_string($this->input('phone'))) {
-            $normalized = PhoneNormalizer::normalizePh($this->input('phone'));
-            if ($normalized !== null) {
-                $this->merge(['phone' => $normalized]);
+            $trimmedPhone = trim($this->input('phone'));
+            if ($trimmedPhone === '') {
+                $this->merge(['phone' => null]);
+            } else {
+                $normalized = PhoneNormalizer::normalizePh($trimmedPhone);
+                if ($normalized !== null) {
+                    $this->merge(['phone' => $normalized]);
+                }
             }
         }
     }
@@ -41,7 +46,7 @@ class StorePatientRequest extends FormRequest
             'last_name' => ['required', 'string', 'min:1', 'max:100'],
             'birthdate' => ['required', 'date', 'before:today', 'after:1900-01-01'],
             'sex' => ['required', 'string', Rule::in(['male', 'female', 'other', 'prefer_not_to_say'])],
-            'phone' => ['required', 'string', 'regex:/^\+639\d{9}$/'],
+            'phone' => ['nullable', 'string', 'regex:/^\+639\d{9}$/'],
             'email' => ['nullable', 'string', 'email:rfc', 'max:255'],
             'guardian_name' => ['nullable', 'string', 'max:160'],
             'life_threatening_allergies' => ['nullable', 'array', 'max:20'],

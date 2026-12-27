@@ -689,9 +689,9 @@ class DatabaseSeeder extends Seeder
             );
         }
 
-        $todayStart = now()->startOfDay();
+        $todayStart = now($smilecare->resolvedTimezone())->startOfDay()->utc();
 
-        // 3. Seed 2 realistic today appointments (09:00 PHT = 01:00 UTC, 10:00 PHT = 02:00 UTC)
+        // 3. Seed 2 realistic today appointments (09:00 PHT, 10:00 PHT in clinic timezone)
         if (Schema::hasTable('appointments') && $mateo !== null && $clarissa !== null) {
             Appointment::withTrashed()->updateOrCreate(
                 [
@@ -703,8 +703,8 @@ class DatabaseSeeder extends Seeder
                 [
                     'dentist_user_id' => $owner->id,
                     'chair_label' => 'Chair 1',
-                    'scheduled_start' => $todayStart->copy()->addHours(1),
-                    'scheduled_end' => $todayStart->copy()->addHours(1)->addMinutes(30),
+                    'scheduled_start' => $todayStart->copy()->addHours(9),
+                    'scheduled_end' => $todayStart->copy()->addHours(9)->addMinutes(30),
                     'status' => Appointment::STATUS_CHECKED_IN,
                     'deleted_at' => null,
                 ],
@@ -720,8 +720,8 @@ class DatabaseSeeder extends Seeder
                 [
                     'dentist_user_id' => $associate->id,
                     'chair_label' => 'Chair 2',
-                    'scheduled_start' => $todayStart->copy()->addHours(2),
-                    'scheduled_end' => $todayStart->copy()->addHours(2)->addMinutes(45),
+                    'scheduled_start' => $todayStart->copy()->addHours(10),
+                    'scheduled_end' => $todayStart->copy()->addHours(10)->addMinutes(45),
                     'status' => Appointment::STATUS_SCHEDULED,
                     'deleted_at' => null,
                 ],

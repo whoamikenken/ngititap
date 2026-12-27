@@ -18,8 +18,12 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
+import { AccessibleModal } from '../../components/AccessibleModal'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
 import { ApiRequestError, fetchPatients } from '../../lib/api'
+import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import type { WorkspaceModuleViewProps } from '../workspace/workspaceTypes'
+import { CommissionPayoutsPanel } from './CommissionPayoutsPanel'
 import {
   buildBirOrSummaryCsv,
   buildReportsCsv,
@@ -110,6 +114,7 @@ export function ReportsCommissionsView({
   // HMO Claims tracker state
   const [hmoStatusFilter, setHmoStatusFilter] = useState<HmoClaimStatus | 'all'>('all')
   const [hmoSearch, setHmoSearch] = useState('')
+  const debouncedHmoSearch = useDebouncedValue(hmoSearch, 250)
   const [showHmoModal, setShowHmoModal] = useState(false)
   const [editingClaim, setEditingClaim] = useState<HmoClaimRecord | null>(null)
   const [hmoPatientId, setHmoPatientId] = useState('')
@@ -139,11 +144,11 @@ export function ReportsCommissionsView({
   })
 
   const hmoClaimsQuery = useQuery({
-    queryKey: ['clinic', clinicSlug, 'hmo-claims', { status: hmoStatusFilter, q: hmoSearch }],
+    queryKey: ['clinic', clinicSlug, 'hmo-claims', { status: hmoStatusFilter, q: debouncedHmoSearch }],
     queryFn: () =>
       fetchHmoClaims(token, clinicSlug, {
         status: hmoStatusFilter,
-        q: hmoSearch,
+        q: debouncedHmoSearch,
       }),
     enabled: Boolean(token && clinicSlug && activeReportTab === 'hmo'),
   })
@@ -653,15 +658,7 @@ export function ReportsCommissionsView({
           </div>
 
           {summaryQuery.isLoading ? (
-            <div className="space-y-3 animate-pulse">
-              {[1, 2, 3, 4].map((n) => (
-                <div
-                  key={n}
-                  className="h-9 rounded-[8px]"
-                  style={{ backgroundColor: 'var(--hc-surface-low)' }}
-                />
-              ))}
-            </div>
+            <SkeletonBlock variant="rows" count={4} label="Loading payment method breakdown..." />
           ) : (
             <div className="space-y-3">
               {paymentMethodEntries.map(([methodKey, bucket]) => {
@@ -860,7 +857,7 @@ export function ReportsCommissionsView({
           )}
 
           {ownerCommissionsQuery.isLoading ? (
-            <div className="h-36 rounded-[12px] animate-pulse" style={{ backgroundColor: 'var(--hc-surface-low)' }} />
+            <SkeletonBlock variant="table" count={3} label="Loading practitioner commissions..." />
           ) : ownerCommissions && ownerCommissions.data.length > 0 ? (
             <>
               {/* Desktop Table */}
@@ -1011,11 +1008,46 @@ export function ReportsCommissionsView({
               )}
             </>
           ) : (
-            <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-              No practitioner commission data recorded for this period.
-            </p>
+            <div
+              className="rounded-[12px] border border-dashed p-6 text-center space-y-3"
+              style={{ borderColor: 'var(--hc-outline)' }}
+            >
+              <p className="text-xs font-semibold" style={{ color: 'var(--hc-on-surface)' }}>
+                No practitioner commission data recorded for this period.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const r = getYearToDateRange()
+                    setFromDate(r.from)
+                    setToDate(r.to)
+                  }}
+                  className="hc-btn-secondary rounded-full px-3.5 py-1.5 text-xs font-bold"
+                >
+                  View Year to Date
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('billing')}
+                  className="hc-btn-primary rounded-full px-3.5 py-1.5 text-xs font-bold"
+                >
+                  Open Billing Ledger
+                </button>
+              </div>
+            </div>
           )}
         </section>
+      )}
+
+      {isOwner && isRangeValid && (
+        <CommissionPayoutsPanel
+          token={token}
+          clinicSlug={clinicSlug}
+          fromDate={fromDate}
+          toDate={toDate}
+          practitioners={ownerCommissions?.data ?? []}
+        />
       )}
 
       {isAssociateOrHygienist && (
@@ -1062,7 +1094,7 @@ export function ReportsCommissionsView({
           )}
 
           {myCommissionsQuery.isLoading ? (
-            <div className="h-32 rounded-[12px] animate-pulse" style={{ backgroundColor: 'var(--hc-surface-low)' }} />
+            <SkeletonBlock variant="cards" count={4} gridClassName="grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" label="Loading personal commission statement..." />
           ) : myCommissions ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1289,11 +1321,38 @@ export function ReportsCommissionsView({
         </div>
 
         {hmoClaimsQuery.isLoading ? (
-          <div className="h-28 rounded-[12px] animate-pulse" style={{ backgroundColor: 'var(--hc-surface-low)' }} />
+          <SkeletonBlock variant="table" count={3} label="Loading HMO claims..." />
         ) : (hmoClaimsQuery.data?.data ?? []).length === 0 ? (
-          <p className="rounded-[12px] border border-dashed p-6 text-center text-xs" style={{ borderColor: 'var(--hc-outline)', color: 'var(--hc-on-muted)' }}>
-            No HMO or insurance claims recorded for this filter.
-          </p>
+          <div
+            className="rounded-[12px] border border-dashed p-6 text-center space-y-3"
+            style={{ borderColor: 'var(--hc-outline)' }}
+          >
+            <p className="text-xs font-semibold" style={{ color: 'var(--hc-on-surface)' }}>
+              No HMO or insurance claims recorded for this filter.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {(hmoSearch || hmoStatusFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHmoSearch('')
+                    setHmoStatusFilter('all')
+                  }}
+                  className="hc-btn-secondary rounded-full px-3.5 py-1.5 text-xs font-bold"
+                >
+                  Clear Filters
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openCreateHmoModal}
+                className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                New HMO Claim
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
@@ -1385,12 +1444,13 @@ export function ReportsCommissionsView({
 
       {/* Create / Update HMO Claim Modal */}
       {showHmoModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(23, 19, 15, 0.56)' }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="hmo-claim-modal-title"
+        <AccessibleModal
+          isOpen={showHmoModal}
+          onClose={() => {
+            setShowHmoModal(false)
+            setEditingClaim(null)
+          }}
+          titleId="hmo-claim-modal-title"
         >
           <div
             className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-4 shadow-xl"
@@ -1416,7 +1476,7 @@ export function ReportsCommissionsView({
                   setEditingClaim(null)
                 }}
                 aria-label="Close HMO Claim dialog"
-                className="hc-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full"
+                className="hc-btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1611,17 +1671,15 @@ export function ReportsCommissionsView({
               </div>
             </form>
           </div>
-        </div>
+        </AccessibleModal>
       )}
 
       {/* BIR Official Receipt Summary Modal */}
       {showBirOrModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(23, 19, 15, 0.56)' }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="bir-or-summary-title"
+        <AccessibleModal
+          isOpen={showBirOrModal}
+          onClose={() => setShowBirOrModal(false)}
+          titleId="bir-or-summary-title"
         >
           <div
             className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-5 shadow-xl"
@@ -1660,7 +1718,7 @@ export function ReportsCommissionsView({
                   type="button"
                   onClick={() => setShowBirOrModal(false)}
                   aria-label="Close BIR OR Summary"
-                  className="hc-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full"
+                  className="hc-btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -1668,9 +1726,7 @@ export function ReportsCommissionsView({
             </div>
 
             {birOrQuery.isLoading ? (
-              <div className="py-10 text-center text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-                Loading BIR Official Receipt summary...
-              </div>
+              <SkeletonBlock variant="table" count={4} label="Loading BIR Official Receipt summary..." />
             ) : birOrQuery.isError ? (
               <div
                 role="alert"
@@ -1724,9 +1780,25 @@ export function ReportsCommissionsView({
                 </div>
 
                 {birOrQuery.data.receipts.length === 0 ? (
-                  <p className="rounded-[12px] border border-dashed p-6 text-center text-xs" style={{ borderColor: 'var(--hc-outline)', color: 'var(--hc-on-muted)' }}>
-                    No Official Receipts were issued during this date range. Issue an OR from Billing Ledger to include it here.
-                  </p>
+                  <div
+                    className="rounded-[12px] border border-dashed p-6 text-center space-y-3"
+                    style={{ borderColor: 'var(--hc-outline)', color: 'var(--hc-on-muted)' }}
+                  >
+                    <p className="text-xs">
+                      No Official Receipts were issued during this date range. Issue an OR from
+                      Billing Ledger to include it here.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowBirOrModal(false)
+                        onNavigateTab('billing')
+                      }}
+                      className="hc-btn-primary rounded-full px-4 py-2 text-xs font-bold"
+                    >
+                      Open Billing Ledger
+                    </button>
+                  </div>
                 ) : (
                   <div className="overflow-x-auto rounded-[12px] border" style={{ borderColor: 'var(--hc-outline)' }}>
                     <table className="w-full text-left border-collapse text-xs">
@@ -1785,7 +1857,7 @@ export function ReportsCommissionsView({
               </div>
             ) : null}
           </div>
-        </div>
+        </AccessibleModal>
       )}
     </div>
   )

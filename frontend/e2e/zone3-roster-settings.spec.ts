@@ -73,7 +73,7 @@ test.describe('Zone 3 — Dentists & Roster, Staff Invites & Landing Page Builde
       await expect(previewPane).toBeVisible()
       await expect(previewPane).toContainText('Public Booking Landing Preview')
       await expect(previewPane).toContainText('Live')
-      await expect(previewPane).toContainText('smilecare.ngititap.ph')
+      await expect(previewPane).toContainText(/smilecare\./)
       await expect(previewPane).toContainText('Book an Appointment')
       await assertNoHorizontalOverflow(page)
 

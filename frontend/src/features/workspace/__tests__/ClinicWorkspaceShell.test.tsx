@@ -220,7 +220,7 @@ describe('ClinicWorkspaceShell — Studio Ivory & Cobalt Shell & Role Routing', 
     const user = userEvent.setup()
     renderShellForRole('associate_dentist')
 
-    expect(screen.getByRole('heading', { name: /Chairside Workbench/ })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: /Chairside Workbench/ })).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Clinic Modules' }))
     expect(screen.getByRole('heading', { name: 'Operations Overview' })).toBeVisible()

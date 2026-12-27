@@ -46,6 +46,7 @@ class TreatmentItem extends Model
         'estimated_cost_centavos',
         'status',
         'sort_order',
+        'billed_at',
     ];
 
     /**
@@ -58,6 +59,7 @@ class TreatmentItem extends Model
             'tooth_fdi' => 'integer',
             'estimated_cost_centavos' => 'integer',
             'sort_order' => 'integer',
+            'billed_at' => 'datetime',
         ];
     }
 

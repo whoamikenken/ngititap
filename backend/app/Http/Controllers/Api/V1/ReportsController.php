@@ -9,12 +9,13 @@ use App\Models\Appointment;
 use App\Models\ClinicMembership;
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Services\CommissionSettlementService;
 use App\Services\PhilippineBillingCalculator;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 class ReportsController extends Controller
@@ -33,6 +34,7 @@ class ReportsController extends Controller
     public function __construct(
         private readonly TenantContext $tenantContext,
         private readonly PhilippineBillingCalculator $calculator,
+        private readonly CommissionSettlementService $settlementService,
     ) {}
 
     /**
@@ -65,41 +67,50 @@ class ReportsController extends Controller
 
         [$fromStr, $toStr, $periodStart, $periodEndExclusive] = $period;
 
-        // Non-voided invoices issued/created in period
-        $invoices = Invoice::query()
-            ->where('status', '!=', Invoice::STATUS_VOIDED)
-            ->whereRaw('COALESCE(issued_at, created_at) >= ? AND COALESCE(issued_at, created_at) < ?', [
+        // Non-voided invoices issued/created in period — single SQL aggregate query
+        $invoiceAgg = DB::table('invoices')
+            ->leftJoinSub(
+                DB::table('payments')
+                    ->where('clinic_id', $clinic->id)
+                    ->selectRaw('invoice_id, SUM(amount_centavos) AS paid_centavos')
+                    ->groupBy('invoice_id'),
+                'p',
+                'p.invoice_id',
+                '=',
+                'invoices.id'
+            )
+            ->where('invoices.clinic_id', $clinic->id)
+            ->where('invoices.status', '!=', Invoice::STATUS_VOIDED)
+            ->whereRaw('COALESCE(invoices.issued_at, invoices.created_at) >= ? AND COALESCE(invoices.issued_at, invoices.created_at) < ?', [
                 $periodStart,
                 $periodEndExclusive,
             ])
-            ->withSum('payments', 'amount_centavos')
-            ->get([
-                'id',
-                'total_centavos',
-                'vat_centavos',
-                'discount_centavos',
-                'is_senior_or_pwd',
-                'status',
-            ]);
+            ->selectRaw('
+                COALESCE(SUM(invoices.total_centavos), 0) AS billed_centavos,
+                COALESCE(SUM(invoices.vat_centavos), 0) AS vat_centavos,
+                COALESCE(SUM(invoices.discount_centavos) FILTER (WHERE invoices.is_senior_or_pwd = TRUE), 0) AS sc_pwd_discount_centavos,
+                COALESCE(SUM(GREATEST(0, invoices.total_centavos - COALESCE(p.paid_centavos, 0))), 0) AS outstanding_centavos,
+                COUNT(*) AS invoice_count,
+                COUNT(*) FILTER (WHERE invoices.status = ?) AS paid_invoice_count,
+                COUNT(*) FILTER (WHERE invoices.is_senior_or_pwd = TRUE) AS sc_pwd_invoice_count
+            ', [Invoice::STATUS_PAID])
+            ->first();
 
-        $billedCentavos = (int) $invoices->sum('total_centavos');
-        $vatCentavos = (int) $invoices->sum('vat_centavos');
-        $scPwdDiscountCentavos = (int) $invoices
-            ->where('is_senior_or_pwd', true)
-            ->sum('discount_centavos');
-        $outstandingCentavos = (int) $invoices->sum(
-            static fn (Invoice $inv): int => max(0, $inv->total_centavos - (int) ($inv->payments_sum_amount_centavos ?? 0))
-        );
-
-        // Payments collected in period (excluding voided invoices)
-        $payments = Payment::query()
-            ->whereHas('invoice', static fn ($q) => $q->where('status', '!=', Invoice::STATUS_VOIDED))
-            ->where('paid_at', '>=', $periodStart)
-            ->where('paid_at', '<', $periodEndExclusive)
-            ->orderBy('paid_at')
-            ->get(['id', 'amount_centavos', 'method', 'paid_at']);
-
-        $collectedCentavos = (int) $payments->sum('amount_centavos');
+        // Payments collected in period grouped by method (excluding voided invoices)
+        $methodRows = DB::table('payments')
+            ->join('invoices', 'invoices.id', '=', 'payments.invoice_id')
+            ->where('payments.clinic_id', $clinic->id)
+            ->where('invoices.clinic_id', $clinic->id)
+            ->where('invoices.status', '!=', Invoice::STATUS_VOIDED)
+            ->where('payments.paid_at', '>=', $periodStart)
+            ->where('payments.paid_at', '<', $periodEndExclusive)
+            ->selectRaw('
+                payments.method,
+                COALESCE(SUM(payments.amount_centavos), 0) AS amount_centavos,
+                COUNT(*) AS payment_count
+            ')
+            ->groupBy('payments.method')
+            ->get();
 
         $collectionsByMethod = [];
         foreach (Payment::METHODS as $method) {
@@ -109,38 +120,62 @@ class ReportsController extends Controller
             ];
         }
 
-        $dailyBuckets = [];
-        foreach ($payments as $payment) {
-            $method = (string) $payment->method;
-            if (! array_key_exists($method, $collectionsByMethod)) {
-                $collectionsByMethod[$method] = [
-                    'amount_centavos' => 0,
-                    'count' => 0,
-                ];
-            }
+        $collectedCentavos = 0;
+        foreach ($methodRows as $row) {
+            $method = (string) $row->method;
+            $amount = (int) $row->amount_centavos;
+            $count = (int) $row->payment_count;
 
-            $collectionsByMethod[$method]['amount_centavos'] += $payment->amount_centavos;
-            $collectionsByMethod[$method]['count'] += 1;
-
-            $dayKey = $payment->paid_at->copy()->timezone('UTC')->toDateString();
-            if (! array_key_exists($dayKey, $dailyBuckets)) {
-                $dailyBuckets[$dayKey] = [
-                    'date' => $dayKey,
-                    'amount_centavos' => 0,
-                    'payment_count' => 0,
-                ];
-            }
-            $dailyBuckets[$dayKey]['amount_centavos'] += $payment->amount_centavos;
-            $dailyBuckets[$dayKey]['payment_count'] += 1;
+            $collectionsByMethod[$method] = [
+                'amount_centavos' => $amount,
+                'count' => $count,
+            ];
+            $collectedCentavos += $amount;
         }
 
-        ksort($dailyBuckets);
+        // Daily collections grouped by UTC day in PostgreSQL
+        $dailyCollections = DB::table('payments')
+            ->join('invoices', 'invoices.id', '=', 'payments.invoice_id')
+            ->where('payments.clinic_id', $clinic->id)
+            ->where('invoices.clinic_id', $clinic->id)
+            ->where('invoices.status', '!=', Invoice::STATUS_VOIDED)
+            ->where('payments.paid_at', '>=', $periodStart)
+            ->where('payments.paid_at', '<', $periodEndExclusive)
+            ->selectRaw("
+                TO_CHAR(DATE_TRUNC('day', payments.paid_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
+                COALESCE(SUM(payments.amount_centavos), 0) AS amount_centavos,
+                COUNT(*) AS payment_count
+            ")
+            ->groupByRaw("DATE_TRUNC('day', payments.paid_at AT TIME ZONE 'UTC')")
+            ->orderByRaw("DATE_TRUNC('day', payments.paid_at AT TIME ZONE 'UTC') ASC")
+            ->get()
+            ->map(static fn (object $row): array => [
+                'date' => (string) $row->date,
+                'amount_centavos' => (int) $row->amount_centavos,
+                'payment_count' => (int) $row->payment_count,
+            ])
+            ->values()
+            ->all();
 
-        // Appointments scheduled in period
-        $appointments = Appointment::query()
+        // Appointments scheduled in period — single COUNT(*) FILTER query
+        $apptAgg = DB::table('appointments')
+            ->where('clinic_id', $clinic->id)
+            ->whereNull('deleted_at')
             ->where('scheduled_start', '>=', $periodStart)
             ->where('scheduled_start', '<', $periodEndExclusive)
-            ->get(['id', 'status', 'visit_type']);
+            ->selectRaw('
+                COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE status = ?) AS completed,
+                COUNT(*) FILTER (WHERE status = ?) AS cancelled,
+                COUNT(*) FILTER (WHERE status = ?) AS no_show,
+                COUNT(*) FILTER (WHERE visit_type = ?) AS walk_in
+            ', [
+                Appointment::STATUS_COMPLETED,
+                Appointment::STATUS_CANCELLED,
+                Appointment::STATUS_NO_SHOW,
+                Appointment::VISIT_TYPE_WALK_IN,
+            ])
+            ->first();
 
         return response()->json([
             'period' => [
@@ -148,24 +183,24 @@ class ReportsController extends Controller
                 'to' => $toStr,
             ],
             'revenue' => [
-                'billed_centavos' => $billedCentavos,
+                'billed_centavos' => (int) ($invoiceAgg->billed_centavos ?? 0),
                 'collected_centavos' => $collectedCentavos,
-                'outstanding_centavos' => $outstandingCentavos,
-                'vat_centavos' => $vatCentavos,
-                'sc_pwd_discount_centavos' => $scPwdDiscountCentavos,
-                'invoice_count' => $invoices->count(),
-                'paid_invoice_count' => $invoices->where('status', Invoice::STATUS_PAID)->count(),
-                'sc_pwd_invoice_count' => $invoices->where('is_senior_or_pwd', true)->count(),
+                'outstanding_centavos' => (int) ($invoiceAgg->outstanding_centavos ?? 0),
+                'vat_centavos' => (int) ($invoiceAgg->vat_centavos ?? 0),
+                'sc_pwd_discount_centavos' => (int) ($invoiceAgg->sc_pwd_discount_centavos ?? 0),
+                'invoice_count' => (int) ($invoiceAgg->invoice_count ?? 0),
+                'paid_invoice_count' => (int) ($invoiceAgg->paid_invoice_count ?? 0),
+                'sc_pwd_invoice_count' => (int) ($invoiceAgg->sc_pwd_invoice_count ?? 0),
             ],
             'collections_by_method' => $collectionsByMethod,
             'appointments' => [
-                'total' => $appointments->count(),
-                'completed' => $appointments->where('status', Appointment::STATUS_COMPLETED)->count(),
-                'cancelled' => $appointments->where('status', Appointment::STATUS_CANCELLED)->count(),
-                'no_show' => $appointments->where('status', Appointment::STATUS_NO_SHOW)->count(),
-                'walk_in' => $appointments->where('visit_type', Appointment::VISIT_TYPE_WALK_IN)->count(),
+                'total' => (int) ($apptAgg->total ?? 0),
+                'completed' => (int) ($apptAgg->completed ?? 0),
+                'cancelled' => (int) ($apptAgg->cancelled ?? 0),
+                'no_show' => (int) ($apptAgg->no_show ?? 0),
+                'walk_in' => (int) ($apptAgg->walk_in ?? 0),
             ],
-            'daily_collections' => array_values($dailyBuckets),
+            'daily_collections' => $dailyCollections,
         ]);
     }
 
@@ -456,75 +491,32 @@ class ReportsController extends Controller
             $practitionerMap[$membership->user_id] = $membership;
         }
 
-        // Completed visits per practitioner in the reporting period
-        $completedCounts = Appointment::query()
+        $clinicId = (string) $this->tenantContext->clinicId();
+
+        // Completed visits per practitioner in the reporting period (GROUP BY in PostgreSQL)
+        $completedCounts = DB::table('appointments')
+            ->where('clinic_id', $clinicId)
+            ->whereNull('deleted_at')
             ->where('status', Appointment::STATUS_COMPLETED)
             ->whereNotNull('dentist_user_id')
             ->where('scheduled_start', '>=', $periodStart)
             ->where('scheduled_start', '<', $periodEndExclusive)
-            ->get(['id', 'dentist_user_id'])
+            ->selectRaw('dentist_user_id, COUNT(*) AS completed_count')
             ->groupBy('dentist_user_id')
-            ->map(static fn (Collection $group): int => $group->count())
+            ->pluck('completed_count', 'dentist_user_id')
+            ->map(static fn (mixed $count): int => (int) $count)
             ->all();
 
-        // Payments collected in period on non-voided invoices
-        $payments = Payment::query()
-            ->with('invoice:id,patient_id,status,issued_at,created_at')
-            ->whereHas('invoice', static fn ($q) => $q->where('status', '!=', Invoice::STATUS_VOIDED))
-            ->where('paid_at', '>=', $periodStart)
-            ->where('paid_at', '<', $periodEndExclusive)
-            ->get(['id', 'invoice_id', 'amount_centavos', 'paid_at']);
+        $practitionerIds = array_keys($practitionerMap);
+        $attributed = $this->settlementService->attributeCollections(
+            clinicId: $clinicId,
+            periodStart: $periodStart,
+            periodEndExclusive: $periodEndExclusive,
+            practitionerIds: $practitionerIds,
+        );
 
-        // Load non-cancelled/non-no-show appointments with assigned practitioners for those patients
-        $patientIds = $payments
-            ->map(static fn (Payment $payment): ?string => $payment->invoice?->patient_id)
-            ->filter()
-            ->unique()
-            ->values()
-            ->all();
-
-        /** @var Collection<string, Collection<int, Appointment>> $appointmentsByPatient */
-        $appointmentsByPatient = $patientIds !== []
-            ? Appointment::query()
-                ->whereIn('patient_id', $patientIds)
-                ->whereNotNull('dentist_user_id')
-                ->whereNotIn('status', [Appointment::STATUS_CANCELLED, Appointment::STATUS_NO_SHOW])
-                ->orderBy('scheduled_start')
-                ->get(['id', 'patient_id', 'dentist_user_id', 'status', 'scheduled_start'])
-                ->groupBy('patient_id')
-            : collect();
-
-        /** @var array<string, int> $grossByPractitioner */
-        $grossByPractitioner = [];
-        $unassignedCollectionsCentavos = 0;
-
-        foreach ($payments as $payment) {
-            $invoice = $payment->invoice;
-            if ($invoice === null) {
-                $unassignedCollectionsCentavos += $payment->amount_centavos;
-
-                continue;
-            }
-
-            $refTime = $payment->paid_at ?? $invoice->issued_at ?? $invoice->created_at ?? $periodStart;
-            $patientAppointments = $appointmentsByPatient->get($invoice->patient_id, collect());
-
-            $attributedDentistId = $this->resolveAttributedPractitionerId(
-                patientAppointments: $patientAppointments,
-                practitionerMap: $practitionerMap,
-                refTime: $refTime,
-                periodStart: $periodStart,
-                periodEndExclusive: $periodEndExclusive,
-            );
-
-            if ($attributedDentistId === null) {
-                $unassignedCollectionsCentavos += $payment->amount_centavos;
-
-                continue;
-            }
-
-            $grossByPractitioner[$attributedDentistId] = ($grossByPractitioner[$attributedDentistId] ?? 0) + $payment->amount_centavos;
-        }
+        $grossByPractitioner = $attributed['gross_by_practitioner'];
+        $unassignedCollectionsCentavos = $attributed['unassigned_collections_centavos'];
 
         $rows = [];
         $totalCompletedVisits = 0;
@@ -570,72 +562,6 @@ class ReportsController extends Controller
                 'unassigned_collections_centavos' => $unassignedCollectionsCentavos,
             ],
         ];
-    }
-
-    /**
-     * Attribute a patient payment to a clinic practitioner using completed appointments first,
-     * falling back to active scheduled/in-chair appointments with an assigned practitioner.
-     *
-     * @param  Collection<int, Appointment>  $patientAppointments
-     * @param  array<string, ClinicMembership>  $practitionerMap
-     */
-    private function resolveAttributedPractitionerId(
-        Collection $patientAppointments,
-        array $practitionerMap,
-        Carbon $refTime,
-        Carbon $periodStart,
-        Carbon $periodEndExclusive,
-    ): ?string {
-        $validAppointments = $patientAppointments->filter(
-            static fn (Appointment $appt): bool => $appt->dentist_user_id !== null
-                && array_key_exists($appt->dentist_user_id, $practitionerMap)
-        );
-
-        if ($validAppointments->isEmpty()) {
-            return null;
-        }
-
-        // Priority 1: Completed appointments
-        $completed = $validAppointments->where('status', Appointment::STATUS_COMPLETED);
-        if ($completed->isNotEmpty()) {
-            $refEndOfDay = $refTime->copy()->endOfDay();
-
-            $latestBeforeOrSameDay = $completed
-                ->filter(static fn (Appointment $appt): bool => $appt->scheduled_start !== null && $appt->scheduled_start->lte($refEndOfDay))
-                ->sortByDesc('scheduled_start')
-                ->first();
-
-            if ($latestBeforeOrSameDay !== null) {
-                return $latestBeforeOrSameDay->dentist_user_id;
-            }
-
-            $inPeriod = $completed
-                ->filter(static fn (Appointment $appt): bool => $appt->scheduled_start !== null
-                    && $appt->scheduled_start->gte($periodStart)
-                    && $appt->scheduled_start->lt($periodEndExclusive))
-                ->sortBy('scheduled_start')
-                ->first();
-
-            if ($inPeriod !== null) {
-                return $inPeriod->dentist_user_id;
-            }
-
-            return $completed->sortByDesc('scheduled_start')->first()?->dentist_user_id;
-        }
-
-        // Priority 2: Active scheduled / checked_in / in_chair appointment with an assigned practitioner
-        $activeInPeriod = $validAppointments
-            ->filter(static fn (Appointment $appt): bool => $appt->scheduled_start !== null
-                && $appt->scheduled_start->gte($periodStart)
-                && $appt->scheduled_start->lt($periodEndExclusive))
-            ->sortByDesc('scheduled_start')
-            ->first();
-
-        if ($activeInPeriod !== null) {
-            return $activeInPeriod->dentist_user_id;
-        }
-
-        return $validAppointments->sortByDesc('scheduled_start')->first()?->dentist_user_id;
     }
 
     /**

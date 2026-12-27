@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle2, Download, FileCheck2, ShieldCheck } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
+import { SkeletonBlock } from '../../../components/SkeletonBlock'
 import { ApiRequestError } from '../../../lib/api'
 import type { PatientRecord } from '../../../types/api'
 import {
@@ -118,9 +119,11 @@ export function DigitalConsentTab({
         </div>
 
         {consentsQuery.isLoading ? (
-          <p className="text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-            Loading your signed consent records…
-          </p>
+          <SkeletonBlock
+            variant="rows"
+            count={2}
+            label="Loading your signed consent records…"
+          />
         ) : consentsQuery.isError ? (
           <div
             role="alert"

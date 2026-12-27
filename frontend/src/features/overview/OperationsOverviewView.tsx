@@ -38,6 +38,12 @@ const STAGE_TARGET_STATUS: Record<FlowStage, OverviewUpcomingAppointment['status
   completed: 'completed',
 }
 
+const STAGE_LABELS: Record<FlowStage, string> = {
+  waiting: 'Waiting / Checked-In',
+  in_chair: 'In Chair',
+  completed: 'Completed',
+}
+
 function mapStatusToStage(status: OverviewUpcomingAppointment['status']): FlowStage | null {
   if (status === 'scheduled' || status === 'checked_in') return 'waiting'
   if (status === 'in_chair') return 'in_chair'
@@ -92,7 +98,6 @@ export function OperationsOverviewView({
   clinicName,
   role,
   currentUserName,
-  defaultToothNotation,
   onNavigateTab,
   onOpenPatientChart,
 }: WorkspaceModuleViewProps) {
@@ -103,6 +108,7 @@ export function OperationsOverviewView({
     Record<string, OverviewUpcomingAppointment['status']>
   >({})
   const [flowError, setFlowError] = useState<string | null>(null)
+  const [flowAnnouncement, setFlowAnnouncement] = useState('')
 
   const overviewQuery = useQuery({
     queryKey: ['clinic', clinicSlug, 'dashboard', 'overview'],
@@ -189,6 +195,9 @@ export function OperationsOverviewView({
 
     setFlowError(null)
     setStageOverrides((prev) => ({ ...prev, [appointmentId]: targetStatus }))
+    setFlowAnnouncement(
+      `Moved ${existing.patient_name ?? 'Unnamed Patient'} to ${STAGE_LABELS[targetStage]}.`,
+    )
     transitionMutation.mutate({ appointmentId, status: targetStatus })
   }
 
@@ -607,6 +616,10 @@ export function OperationsOverviewView({
               </button>
             </div>
 
+            <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+              {flowAnnouncement}
+            </div>
+
             {flowError && (
               <div
                 role="alert"
@@ -754,6 +767,25 @@ export function OperationsOverviewView({
                                   {appt.dentist_name ?? 'Provider'}
                                 </span>
                               </div>
+
+                              <select
+                                aria-label={`Move ${appt.patient_name ?? 'Unnamed Patient'} to stage`}
+                                value={col.stage}
+                                disabled={transitionMutation.isPending}
+                                onChange={(e) =>
+                                  moveAppointmentToStage(appt.id, e.target.value as FlowStage)
+                                }
+                                className="mt-0.5 w-full rounded-[8px] border px-2 py-1 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--hc-primary)] disabled:opacity-60"
+                                style={{
+                                  backgroundColor: 'var(--hc-surface-low)',
+                                  borderColor: 'var(--hc-outline)',
+                                  color: 'var(--hc-on-surface)',
+                                }}
+                              >
+                                <option value="waiting">Move to Waiting</option>
+                                <option value="in_chair">Move to In Chair</option>
+                                <option value="completed">Move to Completed</option>
+                              </select>
 
                               {nextStage && (
                                 <button
@@ -1112,15 +1144,6 @@ export function OperationsOverviewView({
                     : 'Interactive 5-surface tooth charting & offline outbox'}
                 </p>
               </div>
-              <span
-                className="hc-font-mono shrink-0 rounded-[8px] px-2 py-1 text-[11px]"
-                style={{
-                  backgroundColor: 'var(--hc-surface-low)',
-                  color: 'var(--hc-on-muted)',
-                }}
-              >
-                {defaultToothNotation.toUpperCase()} ISO 3950
-              </span>
             </div>
 
             <div

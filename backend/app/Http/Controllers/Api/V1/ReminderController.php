@@ -13,6 +13,7 @@ use App\Models\ClinicMembership;
 use App\Models\Patient;
 use App\Models\Reminder;
 use App\Models\User;
+use App\Support\PaginationHelper;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -114,11 +115,14 @@ class ReminderController extends Controller
             });
         }
 
-        $reminders = $query
+        [$perPage, $page] = PaginationHelper::resolveParams($request);
+
+        $paginator = $query
             ->orderByDesc('scheduled_for')
             ->orderByDesc('created_at')
-            ->limit(200)
-            ->get();
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $reminders = collect($paginator->items());
 
         $statusCounts = Reminder::query()
             ->selectRaw('status, COUNT(*) AS aggregate_count')
@@ -140,6 +144,7 @@ class ReminderController extends Controller
                 'failed_count' => (int) ($statusCounts[Reminder::STATUS_FAILED] ?? 0),
                 'cancelled_count' => (int) ($statusCounts[Reminder::STATUS_CANCELLED] ?? 0),
                 'due_pending_count' => $duePendingCount,
+                'pagination' => PaginationHelper::meta($paginator),
             ],
         ]);
     }
@@ -227,6 +232,8 @@ class ReminderController extends Controller
             'appointment' => static fn ($q) => $q->withTrashed(),
         ]);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'Reminder scheduled successfully.',
             'reminder' => $this->serializeReminder($reminder),
@@ -303,6 +310,8 @@ class ReminderController extends Controller
         // SendPatientReminderJob implements ShouldQueueAfterCommit so workers only pick it up after commit.
         SendPatientReminderJob::dispatch($clinic->id, $reminder->id, $user->id);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'Reminder queued for immediate delivery.',
             'reminder' => $this->serializeReminder($reminder),
@@ -367,6 +376,8 @@ class ReminderController extends Controller
             ],
             'ip_address' => $request->ip(),
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Reminder cancelled.',
@@ -434,6 +445,10 @@ class ReminderController extends Controller
                 ],
                 'ip_address' => $request->ip(),
             ]);
+        }
+
+        if ($dispatchedIds !== []) {
+            $clinic->forgetOverviewCache();
         }
 
         return response()->json([

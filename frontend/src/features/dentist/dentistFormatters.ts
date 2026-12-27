@@ -105,6 +105,12 @@ export interface StatusBadgeStyle {
 
 export function getAppointmentStatusStyle(status: AppointmentStatus): StatusBadgeStyle {
   switch (status) {
+    case 'pending_approval':
+      return {
+        label: 'Pending Approval',
+        bg: 'var(--hc-warning-bg)',
+        fg: 'var(--hc-on-warning-bg)',
+      }
     case 'scheduled':
       return {
         label: 'Scheduled',

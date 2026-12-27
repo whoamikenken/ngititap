@@ -72,9 +72,18 @@ class ClinicSettingsController extends Controller
             'name' => $clinic->name,
             'tax_status' => $clinic->tax_status,
             'default_tooth_notation' => $clinic->default_tooth_notation,
+            'timezone' => $clinic->resolvedTimezone(),
+            'workflow_settings_json' => $clinic->workflowSettings(),
         ];
 
-        $clinicFields = array_intersect_key($validated, array_flip(['name', 'tax_status', 'default_tooth_notation']));
+        $clinicFields = array_intersect_key($validated, array_flip(['name', 'tax_status', 'default_tooth_notation', 'timezone']));
+        if (array_key_exists('workflow_settings_json', $validated) && is_array($validated['workflow_settings_json'])) {
+            $clinicFields['workflow_settings_json'] = array_merge(
+                $clinic->workflowSettings(),
+                $validated['workflow_settings_json'],
+            );
+        }
+
         if ($clinicFields !== []) {
             $clinic->fill($clinicFields);
             $clinic->save();
@@ -104,6 +113,8 @@ class ClinicSettingsController extends Controller
             'name' => $clinic->name,
             'tax_status' => $clinic->tax_status,
             'default_tooth_notation' => $clinic->default_tooth_notation,
+            'timezone' => $clinic->resolvedTimezone(),
+            'workflow_settings_json' => $clinic->workflowSettings(),
         ];
 
         AuditLog::query()->create([
@@ -121,6 +132,7 @@ class ClinicSettingsController extends Controller
         ]);
 
         Cache::forget($clinic->landingCacheKey());
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Clinic profile settings updated.',
@@ -153,12 +165,14 @@ class ClinicSettingsController extends Controller
 
         $file = $request->file('logo');
         $ext = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'png');
-        $path = sprintf('clinic-logos/%s/logo-%s.%s', $clinic->id, Str::random(10), $ext);
+        $directory = sprintf('clinic-logos/%s', $clinic->id);
+        $filename = sprintf('logo-%s.%s', Str::random(10), $ext);
+        $path = sprintf('%s/%s', $directory, $filename);
 
         $disk = Storage::disk('public');
         $previousPath = $clinic->logo_path;
 
-        $disk->put($path, $file->getContent());
+        $disk->putFileAs($directory, $file, $filename);
 
         $clinic->logo_path = $path;
         $clinic->logo_updated_at = now();
@@ -249,6 +263,8 @@ class ClinicSettingsController extends Controller
             'name' => $clinic->name,
             'tax_status' => $clinic->tax_status,
             'default_tooth_notation' => $clinic->default_tooth_notation,
+            'timezone' => $clinic->resolvedTimezone(),
+            'workflow_settings_json' => $clinic->workflowSettings(),
             'plan_tier' => $clinic->plan_tier,
             'trial_ends_at' => $clinic->trial_ends_at?->toIso8601String(),
             'patient_cap' => $clinic->patient_cap,

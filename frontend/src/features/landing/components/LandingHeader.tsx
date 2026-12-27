@@ -92,6 +92,13 @@ export function LandingHeader({
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#BEC9C8]/80 bg-[#F7FAF9]/95 backdrop-blur-md">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2"
+        style={{ backgroundColor: 'var(--clinic-primary, #006A6A)' }}
+      >
+        Skip to main content
+      </a>
       {topAccentBar ? (
         <div
           className="h-0.5 w-full"

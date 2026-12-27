@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useState } from 'react'
+import { SkeletonBlock } from '../../../components/SkeletonBlock'
 import type { PatientRecord } from '../../../types/api'
 import {
   type PatientPortalAppointment,
@@ -35,6 +36,7 @@ interface HomeScheduleTabProps {
 
 function AppointmentStatusBadge({ status }: { status: PatientPortalAppointment['status'] }) {
   const styles: Record<PatientPortalAppointment['status'], { bg: string; color: string }> = {
+    pending_approval: { bg: 'var(--hc-warning-bg)', color: 'var(--hc-on-warning-bg)' },
     scheduled: { bg: 'var(--hc-primary-container)', color: 'var(--hc-on-primary-container)' },
     checked_in: { bg: 'var(--hc-warning-bg)', color: 'var(--hc-on-warning-bg)' },
     in_chair: { bg: 'var(--hc-secondary-container)', color: 'var(--hc-on-secondary-container)' },
@@ -227,9 +229,12 @@ export function HomeScheduleTab({
         </div>
 
         {appointmentsQuery.isLoading ? (
-          <p className="mt-3 text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-            Loading your schedule…
-          </p>
+          <SkeletonBlock
+            variant="block"
+            itemHeightClassName="h-24"
+            className="mt-3"
+            label="Loading your schedule…"
+          />
         ) : nextAppointment ? (
           <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="space-y-1.5 min-w-0">

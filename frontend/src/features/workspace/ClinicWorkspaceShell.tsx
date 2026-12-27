@@ -27,38 +27,113 @@ import {
   WifiOff,
   X,
 } from 'lucide-react'
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
   ApiRequestError,
   createAppointment,
+  createWalkInPatient,
   fetchClinicLanding,
   fetchPatients,
 } from '../../lib/api'
 import { useAuth } from '../../lib/auth-context'
 import { getClinicDb } from '../../lib/dexie'
-import { useOutboxSync } from '../../lib/sync'
+import { enqueueWalkInPatient, isOfflineNetworkError, useOutboxSync } from '../../lib/sync'
 import { resolveClinicLogoSrc, resolveClinicSlug, withTenantPath } from '../../lib/tenant'
 import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import { useWorkspaceTheme } from '../../lib/workspaceTheme'
-import type { AppointmentVisitType, ClinicRole } from '../../types/api'
-import { BillingLedgerView } from '../billing/BillingLedgerView'
-import { ClinicalWorkspaceView } from '../clinical/ClinicalWorkspaceView'
-import { DigitalConsentIntakeView } from '../consents/DigitalConsentIntakeView'
-import { DentistPortalView } from '../dentist/DentistPortalView'
-import { InventoryLabView } from '../inventory/InventoryLabView'
-import { OdontogramChartView } from '../odontogram/OdontogramChartView'
-import { OperationsOverviewView } from '../overview/OperationsOverviewView'
+import type { AppointmentVisitType, ClinicRole, CreateWalkInPatientPayload } from '../../types/api'
 import { fetchDashboardOverview } from '../overview/overviewApi'
-import { PatientDirectoryView } from '../patients/PatientDirectoryView'
-import { PatientPortalView } from '../patients/PatientPortalView'
-import { RemindersQueueView } from '../reminders/RemindersQueueView'
-import { ReportsCommissionsView } from '../reports/ReportsCommissionsView'
-import { DentistsRosterView } from '../roster/DentistsRosterView'
-import { ScheduleQueueView } from '../schedule/ScheduleQueueView'
-import { ClinicSettingsView } from '../settings/ClinicSettingsView'
+import { FooterLiveClock } from './FooterLiveClock'
 import { NotificationsBell } from './NotificationsBell'
+import { OfflineConflictDrawer } from './OfflineConflictDrawer'
 import type { PortalMode, WorkspaceModuleViewProps, WorkspaceTab } from './workspaceTypes'
+
+const BillingLedgerView = lazy(() =>
+  import('../billing/BillingLedgerView').then((m) => ({ default: m.BillingLedgerView })),
+)
+const ClinicalWorkspaceView = lazy(() =>
+  import('../clinical/ClinicalWorkspaceView').then((m) => ({ default: m.ClinicalWorkspaceView })),
+)
+const DigitalConsentIntakeView = lazy(() =>
+  import('../consents/DigitalConsentIntakeView').then((m) => ({
+    default: m.DigitalConsentIntakeView,
+  })),
+)
+const DentistPortalView = lazy(() =>
+  import('../dentist/DentistPortalView').then((m) => ({ default: m.DentistPortalView })),
+)
+const InventoryLabView = lazy(() =>
+  import('../inventory/InventoryLabView').then((m) => ({ default: m.InventoryLabView })),
+)
+const OdontogramChartView = lazy(() =>
+  import('../odontogram/OdontogramChartView').then((m) => ({ default: m.OdontogramChartView })),
+)
+const OperationsOverviewView = lazy(() =>
+  import('../overview/OperationsOverviewView').then((m) => ({
+    default: m.OperationsOverviewView,
+  })),
+)
+const PatientDirectoryView = lazy(() =>
+  import('../patients/PatientDirectoryView').then((m) => ({ default: m.PatientDirectoryView })),
+)
+const PatientPortalView = lazy(() =>
+  import('../patients/PatientPortalView').then((m) => ({ default: m.PatientPortalView })),
+)
+const RemindersQueueView = lazy(() =>
+  import('../reminders/RemindersQueueView').then((m) => ({ default: m.RemindersQueueView })),
+)
+const ReportsCommissionsView = lazy(() =>
+  import('../reports/ReportsCommissionsView').then((m) => ({
+    default: m.ReportsCommissionsView,
+  })),
+)
+const DentistsRosterView = lazy(() =>
+  import('../roster/DentistsRosterView').then((m) => ({ default: m.DentistsRosterView })),
+)
+const ScheduleQueueView = lazy(() =>
+  import('../schedule/ScheduleQueueView').then((m) => ({ default: m.ScheduleQueueView })),
+)
+const ClinicSettingsView = lazy(() =>
+  import('../settings/ClinicSettingsView').then((m) => ({ default: m.ClinicSettingsView })),
+)
+
+function ModuleSkeletonFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="hc-card space-y-4 p-6"
+      style={{ borderColor: 'var(--hc-outline)' }}
+    >
+      <div className="space-y-2">
+        <div
+          className="h-5 w-48 animate-pulse rounded-[8px]"
+          style={{ backgroundColor: 'var(--hc-surface-mid)' }}
+        />
+        <div
+          className="h-3.5 w-80 max-w-full animate-pulse rounded-[6px]"
+          style={{ backgroundColor: 'var(--hc-surface-low)' }}
+        />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div
+          className="h-24 animate-pulse rounded-[12px]"
+          style={{ backgroundColor: 'var(--hc-surface-low)' }}
+        />
+        <div
+          className="h-24 animate-pulse rounded-[12px]"
+          style={{ backgroundColor: 'var(--hc-surface-low)' }}
+        />
+        <div
+          className="h-24 animate-pulse rounded-[12px]"
+          style={{ backgroundColor: 'var(--hc-surface-low)' }}
+        />
+      </div>
+      <span className="sr-only">Loading workspace module…</span>
+    </div>
+  )
+}
 
 interface WorkspaceModuleDef {
   id: WorkspaceTab
@@ -218,13 +293,30 @@ export function ClinicWorkspaceShell() {
   const [quickNotes, setQuickNotes] = useState('')
   const [quickError, setQuickError] = useState<string | null>(null)
   const [quickNotice, setQuickNotice] = useState<string | null>(null)
+  const [quickWalkInOpen, setQuickWalkInOpen] = useState(false)
+  const [conflictDrawerOpen, setConflictDrawerOpen] = useState(false)
+  const [walkInFirstName, setWalkInFirstName] = useState('')
+  const [walkInLastName, setWalkInLastName] = useState('')
+  const [walkInBirthdate, setWalkInBirthdate] = useState('')
+  const [walkInSex, setWalkInSex] = useState<'female' | 'male' | 'other' | 'prefer_not_to_say'>(
+    'female',
+  )
+  const [walkInPhone, setWalkInPhone] = useState('')
+  const [walkInGuardian, setWalkInGuardian] = useState('')
+  const [walkInAllergies, setWalkInAllergies] = useState('')
+  const [walkInError, setWalkInError] = useState<string | null>(null)
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine)
-  const [now, setNow] = useState<Date>(() => new Date())
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 15_000)
-    return () => window.clearInterval(timer)
-  }, [])
+    if (!newApptModalOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setNewApptModalOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [newApptModalOpen])
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true)
@@ -293,6 +385,7 @@ export function ClinicWorkspaceShell() {
     queryKey: ['clinic', activeClinicSlug, 'dashboard', 'overview'],
     queryFn: () => fetchDashboardOverview(token as string, activeClinicSlug),
     enabled: Boolean(token && activeClinicSlug && isAdminSidebarMode),
+    staleTime: 60_000,
   })
 
   // Patients list for quick-booking modal
@@ -300,6 +393,80 @@ export function ClinicWorkspaceShell() {
     queryKey: ['clinic', activeClinicSlug, 'patients', 'quick-book'],
     queryFn: () => fetchPatients(token as string, activeClinicSlug, { archived: 'exclude' }),
     enabled: Boolean(token && activeClinicSlug && newApptModalOpen),
+    staleTime: 60_000,
+  })
+
+  const createQuickWalkInMutation = useMutation({
+    mutationFn: async () => {
+      if (!token || !activeClinicId) {
+        throw new Error('Clinic session is not ready.')
+      }
+      const first = walkInFirstName.trim()
+      const last = walkInLastName.trim()
+      if (!first || !last || !walkInBirthdate) {
+        throw new Error('First name, last name, and birthdate are required.')
+      }
+      const allergies = walkInAllergies
+        .split(',')
+        .map((a) => a.trim())
+        .filter(Boolean)
+      const payload: CreateWalkInPatientPayload = {
+        first_name: first,
+        last_name: last,
+        birthdate: walkInBirthdate,
+        sex: walkInSex,
+        phone: walkInPhone.trim() || null,
+        guardian_name: walkInGuardian.trim() || null,
+        life_threatening_allergies: allergies,
+      }
+
+      try {
+        const res = await createWalkInPatient(token, activeClinicSlug, payload)
+        return { queuedOffline: false as const, patient: res.patient }
+      } catch (err) {
+        if (isOfflineNetworkError(err)) {
+          await enqueueWalkInPatient(activeClinicId, payload)
+          return { queuedOffline: true as const, patient: null }
+        }
+        throw err
+      }
+    },
+    onSuccess: async (result) => {
+      setWalkInError(null)
+      setQuickError(null)
+      setQuickWalkInOpen(false)
+      setWalkInFirstName('')
+      setWalkInLastName('')
+      setWalkInBirthdate('')
+      setWalkInPhone('')
+      setWalkInGuardian('')
+      setWalkInAllergies('')
+      setQuickVisitType('walk_in')
+
+      if (result.queuedOffline) {
+        setQuickNotice(
+          'Offline: Walk-in patient queued in Dexie outbox. Click Sync Now when back online to book their slot.',
+        )
+        return
+      }
+
+      await queryClient.invalidateQueries({
+        queryKey: ['clinic', activeClinicSlug, 'patients'],
+      })
+      if (result.patient?.id) {
+        setQuickPatientId(result.patient.id)
+      }
+    },
+    onError: (err) => {
+      if (err instanceof ApiRequestError) {
+        const fieldMessages = Object.values(err.errors).flat().filter(Boolean)
+        setWalkInError(
+          fieldMessages.length > 0 ? `${err.message} ${fieldMessages.join(' ')}` : err.message,
+        )
+      } else {
+        setWalkInError(err instanceof Error ? err.message : 'Unable to register walk-in patient.')
+      }
+    },
   })
 
   const createQuickAppointmentMutation = useMutation({
@@ -415,15 +582,6 @@ export function ClinicWorkspaceShell() {
   const userInitials = getUserInitials(user.name)
   const formattedRole = activeMembership?.role.replace('_', ' ') ?? 'member'
   const headerDateLabel = formatHeaderDate()
-  const footerDateTimeLabel = `${now.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })} · ${now.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-  })}`
 
   const sharedViewProps: WorkspaceModuleViewProps | null =
     token && activeClinicId && activeMembership
@@ -492,6 +650,16 @@ export function ClinicWorkspaceShell() {
         className="hc-workspace-scope min-h-screen flex flex-col"
         data-workspace-theme={theme}
       >
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[10px] focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2"
+          style={{
+            backgroundColor: 'var(--hc-primary)',
+            color: 'var(--hc-on-primary)',
+          }}
+        >
+          Skip to main content
+        </a>
         <header
           className="sticky top-0 z-30 border-b"
           style={{
@@ -624,18 +792,30 @@ export function ClinicWorkspaceShell() {
         </header>
 
         {isPatientRole && token ? (
-          <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 focus:outline-none"
+          >
             <div className="hc-card p-6">
-              <PatientPortalView
-                token={token}
-                clinicSlug={activeClinicSlug}
-                clinicName={resolvedClinicName}
-              />
+              <Suspense fallback={<ModuleSkeletonFallback />}>
+                <PatientPortalView
+                  token={token}
+                  clinicSlug={activeClinicSlug}
+                  clinicName={resolvedClinicName}
+                />
+              </Suspense>
             </div>
           </main>
         ) : sharedViewProps ? (
-          <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6">
-            <DentistPortalView {...sharedViewProps} />
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6 focus:outline-none"
+          >
+            <Suspense fallback={<ModuleSkeletonFallback />}>
+              <DentistPortalView {...sharedViewProps} />
+            </Suspense>
           </main>
         ) : null}
 
@@ -647,9 +827,7 @@ export function ClinicWorkspaceShell() {
           }}
         >
           <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-end gap-x-6 gap-y-1.5 px-4 py-2.5 text-xs sm:px-6">
-            <p className="hc-font-mono tabular-nums text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
-              {footerDateTimeLabel}
-            </p>
+            <FooterLiveClock />
           </div>
         </footer>
       </div>
@@ -662,6 +840,17 @@ export function ClinicWorkspaceShell() {
       className="hc-workspace-scope min-h-screen flex bg-[var(--hc-surface)]"
       data-workspace-theme={theme}
     >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[10px] focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2"
+        style={{
+          backgroundColor: 'var(--hc-primary)',
+          color: 'var(--hc-on-primary)',
+        }}
+      >
+        Skip to main content
+      </a>
+
       {/* Mobile Drawer Backdrop (< 1024px) */}
       {mobileNavOpen && (
         <button
@@ -895,16 +1084,19 @@ export function ClinicWorkspaceShell() {
                 {isOnline ? 'Online' : 'Offline Mode'}
               </span>
 
-              <span
+              <button
+                type="button"
+                onClick={() => setConflictDrawerOpen(true)}
+                aria-label="Inspect offline sync queue and conflicts"
                 aria-live="polite"
                 title={
                   outboxSync.failedCount > 0 && outboxSync.lastError
-                    ? outboxSync.lastError
+                    ? `${outboxSync.lastError} (click to resolve)`
                     : outboxSync.lastSyncedAt
-                      ? `Last synced ${new Date(outboxSync.lastSyncedAt).toLocaleTimeString()}`
-                      : 'Local tenant Dexie outbox queue'
+                      ? `Last synced ${new Date(outboxSync.lastSyncedAt).toLocaleTimeString()} (click to inspect queue)`
+                      : 'Click to inspect local tenant Dexie outbox queue'
                 }
-                className="hc-font-mono inline-flex items-center gap-1 text-[11px] font-medium"
+                className="hc-font-mono inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium hover:underline cursor-pointer"
                 style={{
                   color:
                     outboxSync.failedCount > 0
@@ -922,7 +1114,7 @@ export function ClinicWorkspaceShell() {
                 {outboxSync.failedCount > 0
                   ? `${outboxSync.pendingCount > 0 ? `${outboxSync.pendingCount}p · ` : ''}${outboxSync.failedCount} failed`
                   : `${outboxSync.pendingCount} pending`}
-              </span>
+              </button>
             </div>
 
             <button
@@ -1005,7 +1197,7 @@ export function ClinicWorkspaceShell() {
       </aside>
 
       {/* Main Workspace Column */}
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col focus:outline-none">
         {/* Stitch Top Page Header */}
         <header
           className="sticky top-0 z-20 border-b px-4 py-3.5 sm:px-6"
@@ -1124,147 +1316,154 @@ export function ClinicWorkspaceShell() {
 
         {/* Active Module Canvas */}
         <div className="flex-1 p-4 sm:p-6">
-          {effectiveTab === 'overview' && sharedViewProps ? (
-            <OperationsOverviewView {...sharedViewProps} />
-          ) : effectiveTab === 'patients' && token && activeClinicId && activeMembership ? (
-            <div className="hc-card p-5 sm:p-6 space-y-4">
-              {activePatientSearch && (
-                <div
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-3.5 py-2 text-xs"
-                  style={{
-                    backgroundColor: 'var(--hc-primary-container)',
-                    borderColor: 'var(--hc-primary)',
-                    color: 'var(--hc-on-primary-container)',
-                  }}
-                >
-                  <span>
-                    Global search filter: <strong className="hc-font-mono">{activePatientSearch}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActivePatientSearch('')
-                      setGlobalSearchInput('')
+          <Suspense fallback={<ModuleSkeletonFallback />}>
+            {effectiveTab === 'overview' && sharedViewProps ? (
+              <OperationsOverviewView {...sharedViewProps} />
+            ) : effectiveTab === 'patients' && token && activeClinicId && activeMembership ? (
+              <div className="hc-card p-5 sm:p-6 space-y-4">
+                {activePatientSearch && (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-3.5 py-2 text-xs"
+                    style={{
+                      backgroundColor: 'var(--hc-primary-container)',
+                      borderColor: 'var(--hc-primary)',
+                      color: 'var(--hc-on-primary-container)',
                     }}
-                    className="font-bold underline"
                   >
-                    Clear
-                  </button>
-                </div>
-              )}
-              <PatientDirectoryView
-                token={token}
-                clinicId={activeClinicId}
-                clinicSlug={activeClinicSlug}
-                role={activeMembership.role}
-                onOpenOdontogram={(patientId) => handleOpenPatientChart(patientId, 'odontogram')}
-                onOpenClinical={(patientId) => handleOpenPatientChart(patientId, 'treatments')}
-              />
-            </div>
-          ) : effectiveTab === 'odontogram' && token && activeClinicId && activeMembership ? (
-            <div className="hc-card p-5 sm:p-6">
-              <OdontogramChartView
-                token={token}
-                clinicId={activeClinicId}
-                clinicSlug={activeClinicSlug}
-                role={activeMembership.role}
-                currentUserId={user.id}
-                currentUserName={user.name}
-                defaultToothNotation={defaultToothNotation}
-                initialPatientId={selectedChartPatientId}
-                onSelectPatient={setSelectedChartPatientId}
-              />
-            </div>
-          ) : effectiveTab === 'treatments' && token && activeClinicId && activeMembership ? (
-            <div className="hc-card p-5 sm:p-6">
-              <ClinicalWorkspaceView
-                token={token}
-                clinicSlug={activeClinicSlug}
-                role={activeMembership.role}
-                initialPatientId={selectedChartPatientId}
-                onSelectPatient={setSelectedChartPatientId}
-              />
-            </div>
-          ) : effectiveTab === 'schedule' && token && activeClinicId ? (
-            <div className="hc-card p-5 sm:p-6">
-              <ScheduleQueueView
-                token={token}
-                clinicId={activeClinicId}
-                clinicSlug={activeClinicSlug}
-              />
-            </div>
-          ) : effectiveTab === 'billing' && token && activeClinicId && activeMembership ? (
-            <div className="hc-card p-5 sm:p-6">
-              <BillingLedgerView
-                token={token}
-                clinicSlug={activeClinicSlug}
-                clinicName={resolvedClinicName}
-              />
-            </div>
-          ) : effectiveTab === 'inventory' && sharedViewProps ? (
-            <div className="hc-card p-5 sm:p-6">
-              <InventoryLabView {...sharedViewProps} />
-            </div>
-          ) : effectiveTab === 'reports' && sharedViewProps ? (
-            <div className="hc-card p-5 sm:p-6">
-              <ReportsCommissionsView {...sharedViewProps} />
-            </div>
-          ) : effectiveTab === 'consents' && sharedViewProps ? (
-            <div className="hc-card p-5 sm:p-6">
-              <DigitalConsentIntakeView {...sharedViewProps} />
-            </div>
-          ) : effectiveTab === 'reminders' && token && activeClinicId && activeMembership ? (
-            <div className="hc-card p-5 sm:p-6">
-              <RemindersQueueView
-                token={token}
-                clinicSlug={activeClinicSlug}
-                clinicName={resolvedClinicName}
-              />
-            </div>
-          ) : effectiveTab === 'roster' && sharedViewProps ? (
-            <div className="hc-card p-5 sm:p-6">
-              <DentistsRosterView {...sharedViewProps} />
-            </div>
-          ) : effectiveTab === 'settings' && token && activeMembership ? (
-            <div className="hc-card p-5 sm:p-6">
-              <ClinicSettingsView
-                token={token}
-                clinicSlug={activeClinicSlug}
-                role={activeMembership.role}
-                currentUserId={user.id}
-                onClinicUpdated={(updatedClinic) => {
-                  if (updatedClinic.name !== activeMembership.clinic_name) {
-                    setSession({
-                      token,
-                      user,
-                      memberships: memberships.map((m) =>
-                        m.clinic_id === updatedClinic.id
-                          ? { ...m, clinic_name: updatedClinic.name }
-                          : m,
-                      ),
-                    })
-                  }
+                    <span>
+                      Global search filter: <strong className="hc-font-mono">{activePatientSearch}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActivePatientSearch('')
+                        setGlobalSearchInput('')
+                      }}
+                      className="font-bold underline"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
+                <PatientDirectoryView
+                  token={token}
+                  clinicId={activeClinicId}
+                  clinicSlug={activeClinicSlug}
+                  role={activeMembership.role}
+                  initialSearch={activePatientSearch}
+                  onSearchChange={(val) => {
+                    setActivePatientSearch(val)
+                    setGlobalSearchInput(val)
+                  }}
+                  onOpenOdontogram={(patientId) => handleOpenPatientChart(patientId, 'odontogram')}
+                  onOpenClinical={(patientId) => handleOpenPatientChart(patientId, 'treatments')}
+                />
+              </div>
+            ) : effectiveTab === 'odontogram' && token && activeClinicId && activeMembership ? (
+              <div className="hc-card p-5 sm:p-6">
+                <OdontogramChartView
+                  token={token}
+                  clinicId={activeClinicId}
+                  clinicSlug={activeClinicSlug}
+                  role={activeMembership.role}
+                  currentUserId={user.id}
+                  currentUserName={user.name}
+                  defaultToothNotation={defaultToothNotation}
+                  initialPatientId={selectedChartPatientId}
+                  onSelectPatient={setSelectedChartPatientId}
+                />
+              </div>
+            ) : effectiveTab === 'treatments' && token && activeClinicId && activeMembership ? (
+              <div className="hc-card p-5 sm:p-6">
+                <ClinicalWorkspaceView
+                  token={token}
+                  clinicSlug={activeClinicSlug}
+                  role={activeMembership.role}
+                  initialPatientId={selectedChartPatientId}
+                  onSelectPatient={setSelectedChartPatientId}
+                />
+              </div>
+            ) : effectiveTab === 'schedule' && token && activeClinicId ? (
+              <div className="hc-card p-5 sm:p-6">
+                <ScheduleQueueView
+                  token={token}
+                  clinicId={activeClinicId}
+                  clinicSlug={activeClinicSlug}
+                />
+              </div>
+            ) : effectiveTab === 'billing' && token && activeClinicId && activeMembership ? (
+              <div className="hc-card p-5 sm:p-6">
+                <BillingLedgerView
+                  token={token}
+                  clinicSlug={activeClinicSlug}
+                  clinicName={resolvedClinicName}
+                />
+              </div>
+            ) : effectiveTab === 'inventory' && sharedViewProps ? (
+              <div className="hc-card p-5 sm:p-6">
+                <InventoryLabView {...sharedViewProps} />
+              </div>
+            ) : effectiveTab === 'reports' && sharedViewProps ? (
+              <div className="hc-card p-5 sm:p-6">
+                <ReportsCommissionsView {...sharedViewProps} />
+              </div>
+            ) : effectiveTab === 'consents' && sharedViewProps ? (
+              <div className="hc-card p-5 sm:p-6">
+                <DigitalConsentIntakeView {...sharedViewProps} />
+              </div>
+            ) : effectiveTab === 'reminders' && token && activeClinicId && activeMembership ? (
+              <div className="hc-card p-5 sm:p-6">
+                <RemindersQueueView
+                  token={token}
+                  clinicSlug={activeClinicSlug}
+                  clinicName={resolvedClinicName}
+                />
+              </div>
+            ) : effectiveTab === 'roster' && sharedViewProps ? (
+              <div className="hc-card p-5 sm:p-6">
+                <DentistsRosterView {...sharedViewProps} />
+              </div>
+            ) : effectiveTab === 'settings' && token && activeMembership ? (
+              <div className="hc-card p-5 sm:p-6">
+                <ClinicSettingsView
+                  token={token}
+                  clinicSlug={activeClinicSlug}
+                  role={activeMembership.role}
+                  currentUserId={user.id}
+                  onClinicUpdated={(updatedClinic) => {
+                    if (updatedClinic.name !== activeMembership.clinic_name) {
+                      setSession({
+                        token,
+                        user,
+                        memberships: memberships.map((m) =>
+                          m.clinic_id === updatedClinic.id
+                            ? { ...m, clinic_name: updatedClinic.name }
+                            : m,
+                        ),
+                      })
+                    }
+                  }}
+                />
+              </div>
+            ) : (
+              <div
+                className="rounded-[14px] border border-dashed p-8 text-center space-y-2"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
                 }}
-              />
-            </div>
-          ) : (
-            <div
-              className="rounded-[14px] border border-dashed p-8 text-center space-y-2"
-              style={{
-                backgroundColor: 'var(--hc-surface-low)',
-                borderColor: 'var(--hc-outline)',
-              }}
-            >
-              <p className="text-sm font-bold" style={{ color: 'var(--hc-on-surface)' }}>
-                Studio Workspace Initializing
-              </p>
-              <p className="mx-auto max-w-md text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-                The <strong>{currentModule.label}</strong> module is backed by PostgreSQL RLS (
-                <span className="hc-font-mono">clinic_id = {activeClinicId ?? 'resolved'}</span>)
-                and tenant-isolated Dexie storage.
-              </p>
-            </div>
-          )}
+              >
+                <p className="text-sm font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                  Studio Workspace Initializing
+                </p>
+                <p className="mx-auto max-w-md text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                  The <strong>{currentModule.label}</strong> module is backed by PostgreSQL RLS (
+                  <span className="hc-font-mono">clinic_id = {activeClinicId ?? 'resolved'}</span>)
+                  and tenant-isolated Dexie storage.
+                </p>
+              </div>
+            )}
+          </Suspense>
         </div>
 
         {/* Compact Tenant-Isolated Dexie Storage Footer Strip */}
@@ -1277,7 +1476,12 @@ export function ClinicWorkspaceShell() {
         >
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 py-2.5 text-xs sm:px-6">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
+              <button
+                type="button"
+                onClick={() => setConflictDrawerOpen(true)}
+                className="text-[11px] hover:underline cursor-pointer"
+                style={{ color: 'var(--hc-on-muted)' }}
+              >
                 Outbox: <strong className="hc-font-mono">{outboxSync.pendingCount}</strong>{' '}
                 pending
                 {outboxSync.failedCount > 0 ? (
@@ -1289,14 +1493,23 @@ export function ClinicWorkspaceShell() {
                 {outboxSync.lastSyncedAt
                   ? ` · Last synced ${new Date(outboxSync.lastSyncedAt).toLocaleTimeString()}`
                   : ''}
-              </span>
+              </button>
             </div>
-            <p className="hc-font-mono tabular-nums text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
-              {footerDateTimeLabel}
-            </p>
+            <FooterLiveClock />
           </div>
         </footer>
       </main>
+
+      {conflictDrawerOpen && activeClinicId && token && (
+        <OfflineConflictDrawer
+          isOpen={conflictDrawerOpen}
+          onClose={() => setConflictDrawerOpen(false)}
+          clinicId={activeClinicId}
+          clinicSlug={activeClinicSlug}
+          token={token}
+          isOnline={isOnline}
+        />
+      )}
 
       {/* Quick-Booking New Appointment Modal */}
       {newApptModalOpen && (
@@ -1325,10 +1538,10 @@ export function ClinicWorkspaceShell() {
                 type="button"
                 onClick={() => setNewApptModalOpen(false)}
                 aria-label="Close new appointment modal"
-                className="rounded-[8px] p-1"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--hc-surface-low)]"
                 style={{ color: 'var(--hc-on-muted)' }}
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
@@ -1347,29 +1560,283 @@ export function ClinicWorkspaceShell() {
             )}
 
             <form onSubmit={handleQuickBookingSubmit} className="space-y-3">
-              <label className="block space-y-1">
-                <span className="text-xs font-bold" style={{ color: 'var(--hc-on-muted)' }}>
+              <div className="space-y-1">
+                <label
+                  htmlFor="quick-appt-patient-select"
+                  className="block text-xs font-bold"
+                  style={{ color: 'var(--hc-on-muted)' }}
+                >
                   Patient
-                </span>
-                <select
-                  required
-                  value={quickPatientId}
-                  onChange={(e) => setQuickPatientId(e.target.value)}
-                  className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    id="quick-appt-patient-select"
+                    required
+                    value={quickPatientId}
+                    onChange={(e) => setQuickPatientId(e.target.value)}
+                    className="min-w-0 flex-1 rounded-[10px] border px-3 py-2 text-sm"
+                    style={{
+                      backgroundColor: 'var(--hc-surface)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
+                  >
+                    <option value="">Select patient…</option>
+                    {(quickPatientsData?.data ?? []).map((pt) => (
+                      <option key={pt.id} value={pt.id}>
+                        {pt.first_name} {pt.last_name}{' '}
+                        {pt.phone ? `(${pt.phone})` : '(Walk-in · No phone)'}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWalkInError(null)
+                      setQuickWalkInOpen((prev) => !prev)
+                    }}
+                    aria-label="Register new walk-in patient"
+                    aria-expanded={quickWalkInOpen}
+                    title="Register new walk-in patient (no phone or internet required)"
+                    className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] border font-bold transition-colors"
+                    style={{
+                      backgroundColor: quickWalkInOpen
+                        ? 'var(--hc-primary)'
+                        : 'var(--hc-surface-low)',
+                      borderColor: quickWalkInOpen ? 'var(--hc-primary)' : 'var(--hc-outline)',
+                      color: quickWalkInOpen ? 'var(--hc-on-primary)' : 'var(--hc-primary)',
+                    }}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              {quickWalkInOpen && (
+                <div
+                  className="rounded-[10px] border p-3 space-y-2.5"
                   style={{
-                    backgroundColor: 'var(--hc-surface)',
+                    backgroundColor: 'var(--hc-surface-low)',
                     borderColor: 'var(--hc-outline)',
-                    color: 'var(--hc-on-surface)',
                   }}
                 >
-                  <option value="">Select patient…</option>
-                  {(quickPatientsData?.data ?? []).map((pt) => (
-                    <option key={pt.id} value={pt.id}>
-                      {pt.first_name} {pt.last_name} ({pt.phone})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                      Quick Walk-In Patient Registration
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setQuickWalkInOpen(false)}
+                      className="text-[11px] font-semibold underline"
+                      style={{ color: 'var(--hc-on-muted)' }}
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  {walkInError && (
+                    <div
+                      role="alert"
+                      className="rounded-[8px] border px-2.5 py-1.5 text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: 'var(--hc-error-bg)',
+                        borderColor: 'var(--hc-error)',
+                        color: 'var(--hc-on-error-bg)',
+                      }}
+                    >
+                      {walkInError}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="walk-in-first-name"
+                        className="block text-[11px] font-bold"
+                        style={{ color: 'var(--hc-on-muted)' }}
+                      >
+                        First name *
+                      </label>
+                      <input
+                        id="walk-in-first-name"
+                        type="text"
+                        value={walkInFirstName}
+                        onChange={(e) => setWalkInFirstName(e.target.value)}
+                        placeholder="First name *"
+                        className="w-full rounded-[8px] border px-2.5 py-1.5 text-xs"
+                        style={{
+                          backgroundColor: 'var(--hc-card)',
+                          borderColor: 'var(--hc-outline)',
+                          color: 'var(--hc-on-surface)',
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="walk-in-last-name"
+                        className="block text-[11px] font-bold"
+                        style={{ color: 'var(--hc-on-muted)' }}
+                      >
+                        Last name *
+                      </label>
+                      <input
+                        id="walk-in-last-name"
+                        type="text"
+                        value={walkInLastName}
+                        onChange={(e) => setWalkInLastName(e.target.value)}
+                        placeholder="Last name *"
+                        className="w-full rounded-[8px] border px-2.5 py-1.5 text-xs"
+                        style={{
+                          backgroundColor: 'var(--hc-card)',
+                          borderColor: 'var(--hc-outline)',
+                          color: 'var(--hc-on-surface)',
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="walk-in-birthdate"
+                        className="block text-[11px] font-bold"
+                        style={{ color: 'var(--hc-on-muted)' }}
+                      >
+                        Birthdate *
+                      </label>
+                      <input
+                        id="walk-in-birthdate"
+                        type="date"
+                        value={walkInBirthdate}
+                        onChange={(e) => setWalkInBirthdate(e.target.value)}
+                        className="hc-font-mono w-full rounded-[8px] border px-2.5 py-1.5 text-xs"
+                        style={{
+                          backgroundColor: 'var(--hc-card)',
+                          borderColor: 'var(--hc-outline)',
+                          color: 'var(--hc-on-surface)',
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="walk-in-sex"
+                        className="block text-[11px] font-bold"
+                        style={{ color: 'var(--hc-on-muted)' }}
+                      >
+                        Sex
+                      </label>
+                      <select
+                        id="walk-in-sex"
+                        value={walkInSex}
+                        onChange={(e) =>
+                          setWalkInSex(
+                            e.target.value as 'female' | 'male' | 'other' | 'prefer_not_to_say',
+                          )
+                        }
+                        className="w-full rounded-[8px] border px-2.5 py-1.5 text-xs"
+                        style={{
+                          backgroundColor: 'var(--hc-card)',
+                          borderColor: 'var(--hc-outline)',
+                          color: 'var(--hc-on-surface)',
+                        }}
+                      >
+                        <option value="female">Female</option>
+                        <option value="male">Male</option>
+                        <option value="other">Other</option>
+                        <option value="prefer_not_to_say">Prefer not to say</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="walk-in-phone"
+                        className="block text-[11px] font-bold"
+                        style={{ color: 'var(--hc-on-muted)' }}
+                      >
+                        Mobile (optional)
+                      </label>
+                      <input
+                        id="walk-in-phone"
+                        type="tel"
+                        value={walkInPhone}
+                        onChange={(e) => setWalkInPhone(e.target.value)}
+                        placeholder="Mobile (optional)"
+                        className="hc-font-mono w-full rounded-[8px] border px-2.5 py-1.5 text-xs"
+                        style={{
+                          backgroundColor: 'var(--hc-card)',
+                          borderColor: 'var(--hc-outline)',
+                          color: 'var(--hc-on-surface)',
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="walk-in-guardian"
+                        className="block text-[11px] font-bold"
+                        style={{ color: 'var(--hc-on-muted)' }}
+                      >
+                        Guardian (optional)
+                      </label>
+                      <input
+                        id="walk-in-guardian"
+                        type="text"
+                        value={walkInGuardian}
+                        onChange={(e) => setWalkInGuardian(e.target.value)}
+                        placeholder="Guardian (optional)"
+                        className="w-full rounded-[8px] border px-2.5 py-1.5 text-xs"
+                        style={{
+                          backgroundColor: 'var(--hc-card)',
+                          borderColor: 'var(--hc-outline)',
+                          color: 'var(--hc-on-surface)',
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="walk-in-allergies"
+                      className="block text-[11px] font-bold"
+                      style={{ color: 'var(--hc-on-muted)' }}
+                    >
+                      Life-threatening allergies (optional)
+                    </label>
+                    <input
+                      id="walk-in-allergies"
+                      type="text"
+                      value={walkInAllergies}
+                      onChange={(e) => setWalkInAllergies(e.target.value)}
+                      placeholder="Life-threatening allergies (optional, comma-separated)"
+                      className="w-full rounded-[8px] border px-2.5 py-1.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--hc-card)',
+                        borderColor: 'var(--hc-outline)',
+                        color: 'var(--hc-on-surface)',
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={createQuickWalkInMutation.isPending}
+                      onClick={() => createQuickWalkInMutation.mutate()}
+                      className="inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-60"
+                      style={{
+                        backgroundColor: 'var(--hc-primary)',
+                        color: 'var(--hc-on-primary)',
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      {createQuickWalkInMutation.isPending
+                        ? 'Registering…'
+                        : 'Register & Select Patient'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">

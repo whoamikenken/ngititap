@@ -11,6 +11,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Repeat,
   Stethoscope,
   UserCheck,
   UserPlus,
@@ -19,6 +20,8 @@ import {
   XCircle,
 } from 'lucide-react'
 import { type DragEvent, type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { AccessibleModal } from '../../components/AccessibleModal'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
 import {
   ApiRequestError,
   apiRequest,
@@ -46,6 +49,11 @@ import type {
   UpdateAppointmentPayload,
 } from '../../types/api'
 import { AllergyAlertBanner } from '../patients/AllergyAlertBanner'
+import {
+  type RecurrenceFrequency,
+  cancelAppointmentSeries,
+  createAppointmentSeries,
+} from './availabilityApi'
 
 interface ScheduleQueueViewProps {
   token: string
@@ -95,6 +103,12 @@ function getStatusStyle(status: string): { label: string; badgeClass: string } {
 
 type CalendarViewMode = 'weekly' | 'monthly'
 type QueueBoardColumn = 'waiting' | 'in_chair' | 'completed'
+
+const QUEUE_STAGE_LABELS: Record<QueueBoardColumn, string> = {
+  waiting: 'Waiting',
+  in_chair: 'In Chair',
+  completed: 'Completed',
+}
 
 const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS_SHORT = [
@@ -203,6 +217,12 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
   const [startTime, setStartTime] = useState<string>('09:00')
   const [endTime, setEndTime] = useState<string>('09:45')
   const [notes, setNotes] = useState<string>('')
+  const [isRecurring, setIsRecurring] = useState<boolean>(false)
+  const [recurrencePreset, setRecurrencePreset] = useState<
+    'every_4_weeks' | 'monthly' | 'biweekly' | 'weekly'
+  >('every_4_weeks')
+  const [recurrenceCount, setRecurrenceCount] = useState<number>(6)
+  const [createBracesReminders, setCreateBracesReminders] = useState<boolean>(true)
 
   // Quick chair input map when seating a walk-in from the queue
   const [seatChairDraft, setSeatChairDraft] = useState<Record<string, string>>({})
@@ -214,6 +234,7 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
   // Drag-and-drop queue board state
   const [draggedApptId, setDraggedApptId] = useState<string | null>(null)
   const [dragOverColumn, setDragOverColumn] = useState<QueueBoardColumn | null>(null)
+  const [boardAnnouncement, setBoardAnnouncement] = useState('')
 
   // Decline reason draft for incoming online booking requests
   const [decliningId, setDecliningId] = useState<string | null>(null)
@@ -485,6 +506,31 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
         throw new Error('Please select a patient first.')
       }
 
+      if (activeForm === 'appointment' && isRecurring) {
+        const frequency: RecurrenceFrequency =
+          recurrencePreset === 'monthly' ? 'monthly' : 'weekly'
+        const interval =
+          recurrencePreset === 'every_4_weeks' ? 4 : recurrencePreset === 'biweekly' ? 2 : 1
+        const res = await createAppointmentSeries(
+          token,
+          clinicSlug,
+          {
+            patient_id: patientId,
+            dentist_user_id: dentistId || null,
+            chair_label: chairLabel.trim() || null,
+            scheduled_start: new Date(`${selectedDate}T${startTime}:00`).toISOString(),
+            scheduled_end: new Date(`${selectedDate}T${endTime}:00`).toISOString(),
+            frequency,
+            interval,
+            count: Math.min(24, Math.max(2, recurrenceCount)),
+            notes: notes.trim() || null,
+            create_braces_reminders: createBracesReminders,
+          },
+          crypto.randomUUID(),
+        )
+        return { queuedOffline: false as const, res }
+      }
+
       const payload: CreateAppointmentPayload =
         activeForm === 'walk_in'
           ? (() => {
@@ -565,6 +611,7 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
       setActionError(null)
       setActiveForm('none')
       setNotes('')
+      setIsRecurring(false)
       if (result.queuedOffline) {
         setActionNotice(
           'Offline mode: visit queued in local Dexie outbox. It will sync automatically when online.',
@@ -574,6 +621,7 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
       }
       setActionNotice(result.res.message)
       queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'appointments'] })
+      queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'reminders'] })
     },
     onError: (err) => {
       setActionNotice(null)
@@ -649,6 +697,20 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
     },
   })
 
+  const cancelSeriesMutation = useMutation({
+    mutationFn: (seriesId: string) => cancelAppointmentSeries(token, clinicSlug, seriesId, 'future'),
+    onSuccess: (res) => {
+      setActionError(null)
+      setActionNotice(res.message)
+      queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'appointments'] })
+      queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'reminders'] })
+    },
+    onError: (err) => {
+      setActionNotice(null)
+      setActionError(extractApiErrorMessage(err, 'Failed to cancel recurring series.'))
+    },
+  })
+
   const approveBookingMutation = useMutation({
     mutationFn: (id: string) =>
       apiRequest<{ message?: string; appointment?: AppointmentRecord }>(
@@ -713,15 +775,7 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
     }
   }
 
-  function handleBoardDrop(e: DragEvent<HTMLDivElement>, targetCol: QueueBoardColumn) {
-    e.preventDefault()
-    setDragOverColumn(null)
-    const id = e.dataTransfer.getData('text/plain') || draggedApptId
-    setDraggedApptId(null)
-    if (!id) return
-    const appt = appointments.find((a) => a.id === id)
-    if (!appt) return
-
+  function moveBoardCardToStage(appt: AppointmentRecord, targetCol: QueueBoardColumn) {
     const targetStatus: AppointmentStatus =
       targetCol === 'waiting'
         ? 'checked_in'
@@ -731,7 +785,22 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
 
     if (appt.status === targetStatus) return
     if (targetCol === 'waiting' && appt.status === 'checked_in') return
+    const patientName = appt.patient
+      ? `${appt.patient.first_name} ${appt.patient.last_name}`
+      : 'Unknown Patient'
+    setBoardAnnouncement(`Moved ${patientName} to ${QUEUE_STAGE_LABELS[targetCol]}.`)
     transitionMutation.mutate({ id: appt.id, status: targetStatus })
+  }
+
+  function handleBoardDrop(e: DragEvent<HTMLDivElement>, targetCol: QueueBoardColumn) {
+    e.preventDefault()
+    setDragOverColumn(null)
+    const id = e.dataTransfer.getData('text/plain') || draggedApptId
+    setDraggedApptId(null)
+    if (!id) return
+    const appt = appointments.find((a) => a.id === id)
+    if (!appt) return
+    moveBoardCardToStage(appt, targetCol)
   }
 
   function shiftCalendarPeriod(direction: -1 | 1) {
@@ -941,7 +1010,12 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
         </div>
 
         {pendingRequestsQuery.isLoading ? (
-          <p className="text-xs text-slate-500">Checking incoming online booking requests…</p>
+          <SkeletonBlock
+            variant="rows"
+            count={2}
+            itemHeightClassName="min-h-[52px]"
+            label="Checking incoming online booking requests…"
+          />
         ) : pendingRequests.length === 0 ? (
           <p className="text-xs text-slate-500">
             No pending online booking requests right now. New patient portal requests will appear
@@ -1168,32 +1242,109 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
           </div>
 
           {activeForm === 'appointment' && (
-            <div className="grid gap-3 sm:grid-cols-2 max-w-md">
-              <div>
-                <label htmlFor="sched_start" className="block text-xs font-medium text-slate-700">
-                  Start Time *
-                </label>
-                <input
-                  id="sched_start"
-                  type="time"
-                  required
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                />
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2 max-w-md">
+                <div>
+                  <label htmlFor="sched_start" className="block text-xs font-medium text-slate-700">
+                    Start Time *
+                  </label>
+                  <input
+                    id="sched_start"
+                    type="time"
+                    required
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="sched_end" className="block text-xs font-medium text-slate-700">
+                    End Time *
+                  </label>
+                  <input
+                    id="sched_end"
+                    type="time"
+                    required
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
               </div>
-              <div>
-                <label htmlFor="sched_end" className="block text-xs font-medium text-slate-700">
-                  End Time *
+
+              <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-3">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={isRecurring}
+                    onChange={(e) => setIsRecurring(e.target.checked)}
+                    className="h-4 w-4 rounded"
+                  />
+                  <Repeat className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
+                  Repeat as recurring orthodontic / multi-visit series
                 </label>
-                <input
-                  id="sched_end"
-                  type="time"
-                  required
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                />
+
+                {isRecurring && (
+                  <div className="grid gap-3 sm:grid-cols-3 pt-1">
+                    <div>
+                      <label
+                        htmlFor="sched_recurrence_preset"
+                        className="block text-[11px] font-medium text-slate-700"
+                      >
+                        Cadence
+                      </label>
+                      <select
+                        id="sched_recurrence_preset"
+                        value={recurrencePreset}
+                        onChange={(e) =>
+                          setRecurrencePreset(
+                            e.target.value as
+                              | 'every_4_weeks'
+                              | 'monthly'
+                              | 'biweekly'
+                              | 'weekly',
+                          )
+                        }
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="every_4_weeks">Every 4 weeks (Braces)</option>
+                        <option value="monthly">Monthly</option>
+                        <option value="biweekly">Every 2 weeks</option>
+                        <option value="weekly">Weekly</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="sched_recurrence_count"
+                        className="block text-[11px] font-medium text-slate-700"
+                      >
+                        Occurrences (2–24)
+                      </label>
+                      <input
+                        id="sched_recurrence_count"
+                        type="number"
+                        min={2}
+                        max={24}
+                        value={recurrenceCount}
+                        onChange={(e) =>
+                          setRecurrenceCount(Math.min(24, Math.max(2, Number(e.target.value) || 2)))
+                        }
+                        className="hc-font-mono mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+
+                    <label className="flex cursor-pointer items-center gap-2 self-end pb-1.5 text-[11px] font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={createBracesReminders}
+                        onChange={(e) => setCreateBracesReminders(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded"
+                      />
+                      Auto-queue adjustment reminders
+                    </label>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1221,7 +1372,9 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
               ? 'Saving…'
               : activeForm === 'walk_in'
                 ? 'Check In Walk-In Patient'
-                : 'Book Appointment'}
+                : isRecurring
+                  ? `Book ${recurrenceCount}-Visit Series`
+                  : 'Book Appointment'}
           </button>
         </form>
       )}
@@ -1229,16 +1382,26 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
       {/* Draggable Patient Queue Board */}
       <section
         aria-label="Draggable Patient Queue Board"
-        className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4"
+        className="rounded-2xl border p-4 sm:p-5 space-y-4"
+        style={{
+          backgroundColor: 'var(--hc-card)',
+          borderColor: 'var(--hc-outline)',
+        }}
       >
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {boardAnnouncement}
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="hc-font-display text-base font-bold text-slate-900">
+            <h2
+              className="hc-font-display text-base font-bold"
+              style={{ color: 'var(--hc-on-surface)' }}
+            >
               Draggable Patient Queue Board
             </h2>
-            <p className="text-xs text-slate-500">
-              Drag patient cards across Waiting, In Chair, and Completed stages to update live
-              status ({selectedDate})
+            <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+              Drag patient cards or use the stage selector across Waiting, In Chair, and Completed
+              stages to update live status ({selectedDate})
             </p>
           </div>
           <span className="rounded-full bg-[var(--hc-primary-container)] px-3 py-1 text-[11px] font-semibold text-[var(--hc-on-primary-container)]">
@@ -1281,13 +1444,20 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                 }}
                 onDrop={(e) => handleBoardDrop(e, col.key)}
                 className={`rounded-xl border p-3 flex flex-col gap-2.5 min-h-[180px] transition ${
-                  isOver
-                    ? 'border-2 border-dashed border-[var(--hc-primary)] bg-[var(--hc-secondary-container)]'
-                    : 'border-slate-200 bg-slate-50'
+                  isOver ? 'border-2 border-dashed' : ''
                 }`}
+                style={{
+                  backgroundColor: isOver
+                    ? 'var(--hc-secondary-container)'
+                    : 'var(--hc-surface-low)',
+                  borderColor: isOver ? 'var(--hc-primary)' : 'var(--hc-outline)',
+                }}
               >
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                  <span
+                    className="text-xs font-bold uppercase tracking-wide"
+                    style={{ color: 'var(--hc-on-surface)' }}
+                  >
                     {col.title}
                   </span>
                   <span
@@ -1298,7 +1468,13 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                 </div>
 
                 {col.items.length === 0 ? (
-                  <p className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-[11px] text-slate-400">
+                  <p
+                    className="flex-1 flex items-center justify-center rounded-lg border border-dashed px-3 py-6 text-center text-[11px]"
+                    style={{
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-muted)',
+                    }}
+                  >
                     Drop patient card here
                   </p>
                 ) : (
@@ -1314,34 +1490,80 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                           draggable
                           onDragStart={(e) => handleBoardDragStart(e, appt.id)}
                           onDragEnd={handleBoardDragEnd}
-                          className={`cursor-grab active:cursor-grabbing rounded-lg border border-slate-200 bg-white p-2.5 space-y-1.5 shadow-2xs hover:border-[var(--hc-primary)] transition ${
+                          className={`cursor-grab active:cursor-grabbing rounded-lg border p-2.5 space-y-1.5 shadow-2xs hover:border-[var(--hc-primary)] transition ${
                             isDragging ? 'opacity-50' : ''
                           }`}
+                          style={{
+                            backgroundColor: 'var(--hc-card)',
+                            borderColor: 'var(--hc-outline)',
+                          }}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="hc-font-mono tabular-nums text-[11px] font-bold text-[var(--hc-primary)]">
+                            <span
+                              className="hc-font-mono tabular-nums text-[11px] font-bold"
+                              style={{ color: 'var(--hc-primary)' }}
+                            >
                               {formatShortTime(appt.scheduled_start)}
                             </span>
                             <GripVertical
-                              className="h-3.5 w-3.5 text-slate-400 shrink-0"
+                              className="h-3.5 w-3.5 shrink-0"
+                              style={{ color: 'var(--hc-on-muted)' }}
                               aria-hidden="true"
                             />
                           </div>
-                          <p className="text-xs font-bold text-slate-900 truncate">
+                          <p
+                            className="text-xs font-bold truncate"
+                            style={{ color: 'var(--hc-on-surface)' }}
+                          >
                             {patientName}
                           </p>
                           {appt.notes && (
-                            <p className="text-[11px] text-slate-500 truncate">{appt.notes}</p>
+                            <p
+                              className="text-[11px] truncate"
+                              style={{ color: 'var(--hc-on-muted)' }}
+                            >
+                              {appt.notes}
+                            </p>
                           )}
-                          <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-100 text-[10px]">
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
+                          <div
+                            className="flex items-center justify-between gap-1 pt-1 border-t text-[10px]"
+                            style={{ borderColor: 'var(--hc-outline)' }}
+                          >
+                            <span
+                              className="rounded px-1.5 py-0.5 font-semibold"
+                              style={{
+                                backgroundColor: 'var(--hc-surface-mid)',
+                                color: 'var(--hc-on-muted)',
+                              }}
+                            >
                               {appt.chair_label ||
                                 (appt.visit_type === 'walk_in' ? 'Walk-In' : 'Unassigned')}
                             </span>
-                            <span className="hc-font-mono text-slate-500 truncate">
+                            <span
+                              className="hc-font-mono truncate"
+                              style={{ color: 'var(--hc-on-muted)' }}
+                            >
                               {appt.dentist?.name ?? 'Any Dentist'}
                             </span>
                           </div>
+                          <select
+                            aria-label={`Move ${patientName} to stage`}
+                            value={col.key}
+                            disabled={transitionMutation.isPending}
+                            onChange={(e) =>
+                              moveBoardCardToStage(appt, e.target.value as QueueBoardColumn)
+                            }
+                            className="mt-1 w-full rounded-md border px-2 py-1 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[var(--hc-primary)] disabled:opacity-60"
+                            style={{
+                              backgroundColor: 'var(--hc-surface-low)',
+                              borderColor: 'var(--hc-outline)',
+                              color: 'var(--hc-on-surface)',
+                            }}
+                          >
+                            <option value="waiting">Move to Waiting</option>
+                            <option value="in_chair">Move to In Chair</option>
+                            <option value="completed">Move to Completed</option>
+                          </select>
                         </article>
                       )
                     })}
@@ -1557,9 +1779,25 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
 
       {/* Main Split: Daily Schedule Timeline + Live Walk-In Queue */}
       {appointmentsQuery.isLoading ? (
-        <p className="text-sm text-slate-500">Loading clinic schedule…</p>
+        <div className="grid gap-5 lg:grid-cols-[1.35fr_1fr]">
+          <SkeletonBlock variant="rows" count={4} label="Loading clinic schedule…" />
+          <SkeletonBlock
+            variant="cards"
+            count={2}
+            gridClassName="grid-cols-1 gap-3"
+            label="Loading walk-in queue…"
+          />
+        </div>
       ) : appointmentsQuery.isError && !usingOfflineCache ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+        <div
+          role="alert"
+          className="rounded-xl border p-4 text-sm"
+          style={{
+            backgroundColor: 'var(--hc-error-bg)',
+            borderColor: 'var(--hc-error)',
+            color: 'var(--hc-on-error-bg)',
+          }}
+        >
           {appointmentsQuery.error instanceof Error
             ? appointmentsQuery.error.message
             : 'Unable to load clinic schedule.'}
@@ -1569,24 +1807,82 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
           {/* Daily Schedule Timeline */}
           <section
             aria-label="Daily Schedule"
-            className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+            className="rounded-xl border overflow-hidden"
+            style={{
+              backgroundColor: 'var(--hc-card)',
+              borderColor: 'var(--hc-outline)',
+            }}
           >
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3">
+            <div
+              className="flex items-center justify-between border-b px-4 py-3"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+              }}
+            >
               <div className="flex items-center gap-2">
-                <CalendarClock className="h-4 w-4 text-slate-700" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-slate-900">
+                <CalendarClock
+                  className="h-4 w-4"
+                  style={{ color: 'var(--hc-primary)' }}
+                  aria-hidden="true"
+                />
+                <h2 className="text-sm font-bold" style={{ color: 'var(--hc-on-surface)' }}>
                   Daily Schedule · <span className="hc-font-mono tabular-nums">{selectedDate}</span>
                 </h2>
               </div>
-              <span className="hc-font-mono tabular-nums text-xs text-slate-500">
+              <span
+                className="hc-font-mono tabular-nums text-xs"
+                style={{ color: 'var(--hc-on-muted)' }}
+              >
                 {appointments.length} visits
               </span>
             </div>
 
             {appointments.length === 0 ? (
-              <p className="p-8 text-center text-sm text-slate-500">
-                No appointments or walk-ins recorded for {selectedDate}.
-              </p>
+              <div className="p-8 text-center space-y-3">
+                <p className="text-sm font-medium" style={{ color: 'var(--hc-on-muted)' }}>
+                  No appointments or walk-ins recorded for {selectedDate}.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {(dentistFilter !== '' || statusFilter !== '' || visitTypeFilter !== '') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDentistFilter('')
+                        setStatusFilter('')
+                        setVisitTypeFilter('')
+                      }}
+                      className="hc-btn-secondary rounded-lg px-3 py-1.5 text-xs font-semibold"
+                    >
+                      Clear Filters
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionError(null)
+                      setChairLabel('Chair 1')
+                      setActiveForm('appointment')
+                    }}
+                    className="hc-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Schedule Appointment
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionError(null)
+                      setChairLabel('')
+                      setActiveForm('walk_in')
+                    }}
+                    className="hc-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Queue Walk-In
+                  </button>
+                </div>
+              </div>
             ) : (
               <div className="divide-y divide-slate-100">
                 {appointments.map((appt) => {
@@ -1618,6 +1914,19 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                             >
                               {appt.visit_type === 'walk_in' ? 'Walk-In' : 'Scheduled'}
                             </span>
+                            {appt.appointment_series_id && (
+                              <span
+                                data-testid="appointment-series-badge"
+                                className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-800 ring-1 ring-indigo-200"
+                              >
+                                <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                                {appt.recurrence_rule
+                                  ? appt.recurrence_rule.frequency === 'monthly'
+                                    ? `Series · Every ${appt.recurrence_rule.interval}mo`
+                                    : `Series · Every ${appt.recurrence_rule.interval}wk`
+                                  : 'Recurring Series'}
+                              </span>
+                            )}
                             {appt.pending_sync && (
                               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                                 Pending Sync
@@ -1725,6 +2034,19 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                               <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                               Cancel
                             </button>
+                            {appt.appointment_series_id && (
+                              <button
+                                type="button"
+                                disabled={cancelSeriesMutation.isPending}
+                                onClick={() =>
+                                  cancelSeriesMutation.mutate(appt.appointment_series_id!)
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-800 hover:bg-indigo-100 disabled:opacity-60"
+                              >
+                                <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
+                                Cancel Future Series
+                              </button>
+                            )}
                           </>
                         )}
 
@@ -1760,6 +2082,19 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                               <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                               Cancel
                             </button>
+                            {appt.appointment_series_id && (
+                              <button
+                                type="button"
+                                disabled={cancelSeriesMutation.isPending}
+                                onClick={() =>
+                                  cancelSeriesMutation.mutate(appt.appointment_series_id!)
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-800 hover:bg-indigo-100 disabled:opacity-60"
+                              >
+                                <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
+                                Cancel Future Series
+                              </button>
+                            )}
                           </>
                         )}
 
@@ -1911,20 +2246,30 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
         </div>
       )}
 
-      {editingAppointment && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reschedule-appt-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4">
+      <AccessibleModal
+        isOpen={Boolean(editingAppointment)}
+        onClose={() => setEditingAppointment(null)}
+        titleId="reschedule-appt-title"
+        overlayClassName="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+      >
+        {editingAppointment && (
+          <div
+            className="w-full max-w-lg rounded-2xl border p-5 shadow-xl space-y-4"
+            style={{
+              backgroundColor: 'var(--hc-card)',
+              borderColor: 'var(--hc-outline)',
+            }}
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 id="reschedule-appt-title" className="text-base font-bold text-slate-900">
+                <h3
+                  id="reschedule-appt-title"
+                  className="text-base font-bold"
+                  style={{ color: 'var(--hc-on-surface)' }}
+                >
                   Edit / Reschedule Appointment
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
                   {editingAppointment.patient
                     ? `${editingAppointment.patient.first_name} ${editingAppointment.patient.last_name}`
                     : 'Assigned Patient'}
@@ -1934,9 +2279,10 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                 type="button"
                 onClick={() => setEditingAppointment(null)}
                 aria-label="Close reschedule modal"
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition-colors hover:opacity-80"
+                style={{ color: 'var(--hc-on-muted)' }}
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
@@ -1949,7 +2295,11 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label htmlFor="reschedule_date" className="block text-xs font-medium text-slate-700">
+                  <label
+                    htmlFor="reschedule_date"
+                    className="block text-xs font-medium"
+                    style={{ color: 'var(--hc-on-muted)' }}
+                  >
                     Date
                   </label>
                   <input
@@ -1958,11 +2308,20 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                     required
                     value={editDate}
                     onChange={(e) => setEditDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
                   />
                 </div>
                 <div>
-                  <label htmlFor="reschedule_start" className="block text-xs font-medium text-slate-700">
+                  <label
+                    htmlFor="reschedule_start"
+                    className="block text-xs font-medium"
+                    style={{ color: 'var(--hc-on-muted)' }}
+                  >
                     Start
                   </label>
                   <input
@@ -1971,11 +2330,20 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                     required
                     value={editStartTime}
                     onChange={(e) => setEditStartTime(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
                   />
                 </div>
                 <div>
-                  <label htmlFor="reschedule_end" className="block text-xs font-medium text-slate-700">
+                  <label
+                    htmlFor="reschedule_end"
+                    className="block text-xs font-medium"
+                    style={{ color: 'var(--hc-on-muted)' }}
+                  >
                     End
                   </label>
                   <input
@@ -1984,21 +2352,35 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                     required
                     value={editEndTime}
                     onChange={(e) => setEditEndTime(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="reschedule_dentist" className="block text-xs font-medium text-slate-700">
+                  <label
+                    htmlFor="reschedule_dentist"
+                    className="block text-xs font-medium"
+                    style={{ color: 'var(--hc-on-muted)' }}
+                  >
                     Dentist / Hygienist
                   </label>
                   <select
                     id="reschedule_dentist"
                     value={editDentistId}
                     onChange={(e) => setEditDentistId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
                   >
                     <option value="">Unassigned</option>
                     {providers.map((p) => (
@@ -2009,7 +2391,11 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="reschedule_chair" className="block text-xs font-medium text-slate-700">
+                  <label
+                    htmlFor="reschedule_chair"
+                    className="block text-xs font-medium"
+                    style={{ color: 'var(--hc-on-muted)' }}
+                  >
                     Chair Label
                   </label>
                   <input
@@ -2018,13 +2404,22 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                     value={editChairLabel}
                     onChange={(e) => setEditChairLabel(e.target.value)}
                     placeholder="e.g., Chair 2"
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="reschedule_notes" className="block text-xs font-medium text-slate-700">
+                <label
+                  htmlFor="reschedule_notes"
+                  className="block text-xs font-medium"
+                  style={{ color: 'var(--hc-on-muted)' }}
+                >
                   Visit Notes
                 </label>
                 <textarea
@@ -2032,7 +2427,12 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                   rows={2}
                   value={editNotes}
                   onChange={(e) => setEditNotes(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                  style={{
+                    backgroundColor: 'var(--hc-surface-low)',
+                    borderColor: 'var(--hc-outline)',
+                    color: 'var(--hc-on-surface)',
+                  }}
                 />
               </div>
 
@@ -2040,22 +2440,22 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                 <button
                   type="button"
                   onClick={() => setEditingAppointment(null)}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="hc-btn-secondary rounded-lg px-3 py-1.5 text-xs font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={updateApptMutation.isPending}
-                  className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                  className="hc-btn-primary rounded-lg px-4 py-1.5 text-xs font-semibold disabled:opacity-60"
                 >
                   {updateApptMutation.isPending ? 'Saving…' : 'Save Changes'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </AccessibleModal>
     </div>
   )
 }

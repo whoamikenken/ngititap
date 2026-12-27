@@ -62,6 +62,7 @@ export function PatientSignupFlow() {
   const { setSession } = useAuth()
   const { isDark, toggleTheme } = useWorkspaceTheme()
   const clinicSlug = resolveClinicSlug(location.search)
+  const claimToken = new URLSearchParams(location.search).get('claim')?.trim() || null
 
   const { data: landingData } = useQuery({
     queryKey: ['clinic', clinicSlug, 'landing'],
@@ -179,6 +180,7 @@ export function PatientSignupFlow() {
         ra_10173_privacy_consent: privacyConsent,
         consent_version: 'ra10173-v1.0',
         otp_code: otpCode,
+        ...(claimToken ? { claim_token: claimToken } : {}),
       }
 
       return apiRequest<PatientRegistrationResponse>('/api/v1/auth/patient/register', {
@@ -516,6 +518,21 @@ export function PatientSignupFlow() {
               Register with <strong>{clinicName}</strong> using your mobile number.
             </p>
           </div>
+
+          {claimToken && (
+            <div
+              role="status"
+              data-testid="claim-token-notice"
+              className={`rounded-[10px] border px-3.5 py-2.5 text-[12px] leading-[18px] ${
+                isDark
+                  ? 'border-[#79DB8D]/30 bg-[#005323]/40 text-[#95F8A7]'
+                  : 'border-[#006D30]/25 bg-[#C5FFCA]/70 text-[#00210A]'
+              }`}
+            >
+              Clinic portal invite detected. Complete sign-up and RA 10173 privacy consent to link
+              your existing dental chart.
+            </div>
+          )}
 
           {noticeMessage && (
             <div

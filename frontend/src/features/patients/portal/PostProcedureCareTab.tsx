@@ -8,6 +8,7 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { useState } from 'react'
+import { SkeletonBlock } from '../../../components/SkeletonBlock'
 import {
   type PatientCarePacketRecord,
   acknowledgePatientCarePacket,
@@ -84,9 +85,12 @@ export function PostProcedureCareTab({
 
   if (isLoading) {
     return (
-      <div className="hc-card p-6 text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-        Loading your post-procedure care &amp; e-prescriptions…
-      </div>
+      <SkeletonBlock
+        variant="cards"
+        count={2}
+        gridClassName="grid-cols-1 gap-4 lg:grid-cols-2"
+        label="Loading your post-procedure care and e-prescriptions…"
+      />
     )
   }
 

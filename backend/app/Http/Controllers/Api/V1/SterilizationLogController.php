@@ -11,6 +11,7 @@ use App\Models\AuditLog;
 use App\Models\ClinicMembership;
 use App\Models\SterilizationLog;
 use App\Models\User;
+use App\Support\PaginationHelper;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -55,11 +56,14 @@ class SterilizationLogController extends Controller
             });
         }
 
-        $logs = $query
+        [$perPage, $page] = PaginationHelper::resolveParams($request);
+
+        $paginator = $query
             ->orderByDesc('completed_at')
             ->orderByDesc('created_at')
-            ->limit(200)
-            ->get();
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $logs = collect($paginator->items());
 
         $allCounts = SterilizationLog::query()
             ->selectRaw('spore_test_result, COUNT(*) AS cnt')
@@ -73,6 +77,7 @@ class SterilizationLogController extends Controller
                 'pass_count' => (int) ($allCounts[SterilizationLog::SPORE_PASS] ?? 0),
                 'fail_count' => (int) ($allCounts[SterilizationLog::SPORE_FAIL] ?? 0),
                 'pending_count' => (int) ($allCounts[SterilizationLog::SPORE_PENDING] ?? 0),
+                'pagination' => PaginationHelper::meta($paginator),
             ],
         ]);
     }

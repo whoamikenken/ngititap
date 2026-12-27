@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\InventoryLowStockDetected;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\AdjustInventoryItemRequest;
 use App\Http\Requests\Api\V1\StoreInventoryItemRequest;
@@ -12,6 +13,7 @@ use App\Models\AuditLog;
 use App\Models\ClinicMembership;
 use App\Models\InventoryItem;
 use App\Models\User;
+use App\Support\PaginationHelper;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -88,11 +90,14 @@ class InventoryController extends Controller
             });
         }
 
-        $items = $query
+        [$perPage, $page] = PaginationHelper::resolveParams($request);
+
+        $paginator = $query
             ->orderBy('name')
             ->orderByDesc('created_at')
-            ->limit(250)
-            ->get();
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $items = collect($paginator->items());
 
         $lowStockCount = InventoryItem::query()
             ->whereColumn('quantity_on_hand', '<=', 'reorder_level')
@@ -108,6 +113,7 @@ class InventoryController extends Controller
                 'total' => $items->count(),
                 'low_stock_count' => $lowStockCount,
                 'total_value_centavos' => $totalValueCentavos,
+                'pagination' => PaginationHelper::meta($paginator),
             ],
         ]);
     }
@@ -187,6 +193,8 @@ class InventoryController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'Inventory item created successfully.',
             'item' => $this->serializeItem($item),
@@ -229,6 +237,8 @@ class InventoryController extends Controller
             ],
             'ip_address' => $request->ip(),
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Inventory item updated.',
@@ -292,6 +302,17 @@ class InventoryController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        if ($delta < 0 && $item->isLowStock()) {
+            InventoryLowStockDetected::dispatch(
+                $clinic->id,
+                $item->id,
+                $item->quantity_on_hand,
+                $item->reorder_level,
+            );
+        }
+
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'Inventory stock adjusted.',
             'item' => $this->serializeItem($item),
@@ -334,6 +355,8 @@ class InventoryController extends Controller
             ],
             'ip_address' => $request->ip(),
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Inventory item archived.',

@@ -11,10 +11,14 @@ use App\Models\AuditLog;
 use App\Models\Clinic;
 use App\Models\ClinicMembership;
 use App\Models\Patient;
+use App\Models\PatientClaimToken;
 use App\Models\User;
+use App\Support\PaginationHelper;
+use App\Support\PhoneNormalizer;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 class PatientController extends Controller
@@ -62,20 +66,29 @@ class PatientController extends Controller
 
         $search = trim((string) $request->query('q', ''));
         if ($search !== '') {
-            $like = '%'.$search.'%';
-            $query->where(function ($q) use ($like): void {
-                $q->where('first_name', 'ilike', $like)
-                    ->orWhere('last_name', 'ilike', $like)
-                    ->orWhere('phone', 'ilike', $like)
-                    ->orWhere('email', 'ilike', $like);
-            });
+            $cleanChartToken = ltrim($search, '#');
+            if (Str::isUuid($cleanChartToken)) {
+                // Short-circuit exact UUID searches via primary key index instead of CAST(id AS TEXT) ILIKE
+                $query->where('id', $cleanChartToken);
+            } else {
+                $like = '%'.$search.'%';
+                $query->where(function ($q) use ($like): void {
+                    $q->where('first_name', 'ilike', $like)
+                        ->orWhere('last_name', 'ilike', $like)
+                        ->orWhereRaw("(first_name || ' ' || last_name) ILIKE ?", [$like])
+                        ->orWhere('phone', 'ilike', $like)
+                        ->orWhere('email', 'ilike', $like);
+                });
+            }
         }
 
-        $patients = $query
-            ->orderByDesc('created_at')
-            ->limit(100)
-            ->get();
+        [$perPage, $page] = PaginationHelper::resolveParams($request);
 
+        $paginator = $query
+            ->orderByDesc('created_at')
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $patients = collect($paginator->items());
         $activeCount = Patient::query()->count();
 
         return response()->json([
@@ -85,6 +98,7 @@ class PatientController extends Controller
                 'patient_cap' => $clinic->patient_cap,
                 'plan_tier' => $clinic->plan_tier,
                 'cap_enforced' => $this->isCapEnforced($clinic),
+                'pagination' => PaginationHelper::meta($paginator),
             ],
         ]);
     }
@@ -139,6 +153,8 @@ class PatientController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'Walk-in patient created successfully.',
             'patient' => $this->serializePatient($patient->load('consents')),
@@ -169,6 +185,162 @@ class PatientController extends Controller
         return response()->json([
             'patient' => $this->serializePatient($patient),
         ]);
+    }
+
+    /**
+     * GET /api/v1/patients/duplicates
+     * Staff-only soft duplicate pre-check by normalized PH phone or (first_name, last_name, birthdate).
+     */
+    public function duplicates(Request $request): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        if (! $this->hasRole($user, self::STAFF_ROLES)) {
+            return response()->json([
+                'message' => 'Only clinic staff may check for duplicate patient charts.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $rawPhone = trim((string) $request->query('phone', ''));
+        $normalizedPhone = $rawPhone !== '' ? (PhoneNormalizer::normalizePh($rawPhone) ?? $rawPhone) : null;
+        $firstName = trim((string) $request->query('first_name', ''));
+        $lastName = trim((string) $request->query('last_name', ''));
+        $birthdate = trim((string) $request->query('birthdate', ''));
+        $excludePatientId = trim((string) $request->query('exclude_patient_id', ''));
+
+        $hasNameAndBirthdate = $firstName !== ''
+            && $lastName !== ''
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', $birthdate) === 1;
+
+        if ($normalizedPhone === null && ! $hasNameAndBirthdate) {
+            return response()->json(['data' => []]);
+        }
+
+        $query = Patient::query();
+
+        if ($excludePatientId !== '' && Str::isUuid($excludePatientId)) {
+            $query->where('id', '!=', $excludePatientId);
+        }
+
+        $query->where(function ($q) use ($normalizedPhone, $hasNameAndBirthdate, $firstName, $lastName, $birthdate): void {
+            if ($normalizedPhone !== null) {
+                $q->where('phone', $normalizedPhone);
+            }
+
+            if ($hasNameAndBirthdate) {
+                $method = $normalizedPhone !== null ? 'orWhere' : 'where';
+                $q->{$method}(function ($sub) use ($firstName, $lastName, $birthdate): void {
+                    $sub->whereRaw('LOWER(first_name) = ?', [strtolower($firstName)])
+                        ->whereRaw('LOWER(last_name) = ?', [strtolower($lastName)])
+                        ->whereDate('birthdate', $birthdate);
+                });
+            }
+        });
+
+        $matches = $query->orderByDesc('created_at')->limit(10)->get();
+
+        $serialized = $matches->map(function (Patient $patient) use ($normalizedPhone, $hasNameAndBirthdate, $firstName, $lastName, $birthdate): array {
+            $reasons = [];
+            if ($normalizedPhone !== null && $patient->phone === $normalizedPhone) {
+                $reasons[] = 'phone';
+            }
+            if (
+                $hasNameAndBirthdate
+                && strtolower($patient->first_name) === strtolower($firstName)
+                && strtolower($patient->last_name) === strtolower($lastName)
+                && $patient->birthdate?->format('Y-m-d') === $birthdate
+            ) {
+                $reasons[] = 'name_and_birthdate';
+            }
+
+            return [
+                'id' => $patient->id,
+                'first_name' => $patient->first_name,
+                'last_name' => $patient->last_name,
+                'birthdate' => $patient->birthdate?->format('Y-m-d'),
+                'phone' => $patient->phone,
+                'email' => $patient->email,
+                'is_walk_in' => $patient->user_id === null,
+                'match_reasons' => $reasons,
+            ];
+        })->values();
+
+        return response()->json([
+            'data' => $serialized,
+        ]);
+    }
+
+    /**
+     * POST /api/v1/patients/{patientId}/portal-invite
+     * Staff-only generation of a 7-day single-use claim token & invite URL for a walk-in patient.
+     */
+    public function portalInvite(Request $request, string $patientId): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        if (! $this->hasRole($user, self::STAFF_ROLES)) {
+            return response()->json([
+                'message' => 'Only clinic staff may generate patient portal invites.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $patient = Patient::query()->find($patientId);
+        if ($patient === null) {
+            return response()->json(['message' => 'Patient not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        if ($patient->user_id !== null) {
+            return response()->json([
+                'message' => 'This patient chart is already linked to a patient portal account.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $plainToken = bin2hex(random_bytes(24));
+        $expiresAt = now()->addDays(PatientClaimToken::TTL_DAYS);
+
+        $claimToken = PatientClaimToken::query()->create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->id,
+            'token_hash' => PatientClaimToken::hashToken($plainToken),
+            'expires_at' => $expiresAt,
+            'created_by_user_id' => $user->id,
+        ]);
+
+        $frontendBaseUrl = rtrim((string) env('FRONTEND_URL', 'http://localhost:5173'), '/');
+        $inviteUrl = sprintf(
+            '%s/patient/signup?clinic=%s&claim=%s',
+            $frontendBaseUrl,
+            rawurlencode($clinic->slug),
+            rawurlencode($plainToken),
+        );
+
+        AuditLog::query()->create([
+            'clinic_id' => $clinic->id,
+            'actor_user_id' => $user->id,
+            'action' => 'patient.portal_invite_created',
+            'auditable_type' => Patient::class,
+            'auditable_id' => $patient->id,
+            'metadata_json' => [
+                'claim_token_id' => $claimToken->id,
+                'expires_at' => $expiresAt->toIso8601String(),
+            ],
+            'ip_address' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'message' => 'Portal invite generated. Share this single-use link with the patient.',
+            'invite' => [
+                'id' => $claimToken->id,
+                'patient_id' => $patient->id,
+                'claim_token' => $plainToken,
+                'invite_url' => $inviteUrl,
+                'expires_at' => $expiresAt->toIso8601String(),
+            ],
+        ], Response::HTTP_CREATED);
     }
 
     /**
@@ -212,6 +384,8 @@ class PatientController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'Patient record updated.',
             'patient' => $this->serializePatient($patient->load('consents')),
@@ -251,6 +425,8 @@ class PatientController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'Patient chart archived (retained under RA 9484 10-year retention policy).',
         ]);
@@ -288,6 +464,8 @@ class PatientController extends Controller
             'metadata_json' => [],
             'ip_address' => $request->ip(),
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Patient chart restored.',

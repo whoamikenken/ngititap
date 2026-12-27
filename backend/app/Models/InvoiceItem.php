@@ -21,6 +21,9 @@ class InvoiceItem extends Model
     protected $fillable = [
         'clinic_id',
         'invoice_id',
+        'treatment_item_id',
+        'procedure_id',
+        'dentist_user_id',
         'description',
         'quantity',
         'unit_price_centavos',
@@ -42,5 +45,20 @@ class InvoiceItem extends Model
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(Invoice::class);
+    }
+
+    public function treatmentItem(): BelongsTo
+    {
+        return $this->belongsTo(TreatmentItem::class)->withTrashed();
+    }
+
+    public function procedure(): BelongsTo
+    {
+        return $this->belongsTo(ClinicProcedure::class, 'procedure_id')->withTrashed();
+    }
+
+    public function dentist(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'dentist_user_id');
     }
 }

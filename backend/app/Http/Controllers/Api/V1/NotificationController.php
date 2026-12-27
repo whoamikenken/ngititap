@@ -45,6 +45,7 @@ class NotificationController extends Controller
 
         $notifications = $query
             ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->limit(50)
             ->get();
 
@@ -133,6 +134,7 @@ class NotificationController extends Controller
             'title' => $notification->title,
             'body' => $notification->body,
             'category' => $notification->category,
+            'action_url' => $notification->action_url,
             'read_at' => $notification->read_at?->toIso8601String(),
             'is_read' => $notification->read_at !== null,
             'created_at' => $notification->created_at?->toIso8601String(),

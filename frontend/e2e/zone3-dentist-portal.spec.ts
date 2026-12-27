@@ -23,6 +23,12 @@ test.describe('Zone 3 — Dentist Portal (Desktop & Mobile)', () => {
         const guards = attachErrorGuards(page)
         const { email, password } = getDemoCredentials('dentist', 'smilecare')
 
+        // Capture GET /api/v1/appointments (loaded on Dashboard and reused via 30s TanStack Query cache on My Schedule)
+        const appointmentsResponsePromise = page.waitForResponse(
+          (res) =>
+            res.url().includes('/api/v1/appointments') && res.request().method() === 'GET',
+        )
+
         await loginToClinic(page, 'smilecare', email, password)
 
         // 1. Lands directly in Dentist Portal (My Dashboard)
@@ -49,14 +55,10 @@ test.describe('Zone 3 — Dentist Portal (Desktop & Mobile)', () => {
         await expect(nav).toBeVisible()
 
         // 2. My Schedule — verify heading, scope toggle, and allergy alert badges on today's schedule cards
-        const scheduleResponsePromise = page.waitForResponse(
-          (res) =>
-            res.url().includes('/api/v1/appointments') && res.request().method() === 'GET',
-        )
         await nav
           .getByRole('button', { name: viewportConfig.isMobile ? 'Schedule' : 'My Schedule' })
           .click()
-        const scheduleResponse = await scheduleResponsePromise
+        const scheduleResponse = await appointmentsResponsePromise
         expect(scheduleResponse.status()).toBe(200)
 
         await expect(page.getByRole('heading', { name: 'My Chair Schedule' })).toBeVisible()

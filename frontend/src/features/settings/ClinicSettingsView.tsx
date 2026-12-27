@@ -1,11 +1,13 @@
-import { Building2, Palette, ShieldAlert, Users } from 'lucide-react'
+import { Building2, ClipboardList, Palette, ShieldAlert, ShieldCheck, Users } from 'lucide-react'
 import { useState } from 'react'
 import type { ClinicRole, ClinicSettingsRecord } from '../../types/api'
+import { AuditLogPanel } from './AuditLogPanel'
 import { ClinicProfilePanel } from './ClinicProfilePanel'
 import { LandingBuilderPanel } from './LandingBuilderPanel'
+import { ProcedureCatalogPanel } from './ProcedureCatalogPanel'
 import { StaffRosterPanel } from './StaffRosterPanel'
 
-type SettingsSubPanel = 'landing' | 'profile' | 'staff'
+type SettingsSubPanel = 'landing' | 'profile' | 'procedures' | 'staff' | 'audit'
 
 interface ClinicSettingsViewProps {
   token: string
@@ -18,7 +20,9 @@ interface ClinicSettingsViewProps {
 const SUB_PANELS: { id: SettingsSubPanel; label: string; icon: typeof Palette }[] = [
   { id: 'landing', label: 'Landing Page Builder', icon: Palette },
   { id: 'profile', label: 'Clinic Profile Settings', icon: Building2 },
+  { id: 'procedures', label: 'Procedures & Fees', icon: ClipboardList },
   { id: 'staff', label: 'Staff Roster & Invites', icon: Users },
+  { id: 'audit', label: 'Audit Trail & Compliance', icon: ShieldCheck },
 ]
 
 export function ClinicSettingsView({
@@ -88,12 +92,20 @@ export function ClinicSettingsView({
         />
       )}
 
+      {activeSubPanel === 'procedures' && (
+        <ProcedureCatalogPanel token={token} clinicSlug={clinicSlug} />
+      )}
+
       {activeSubPanel === 'staff' && (
         <StaffRosterPanel
           token={token}
           clinicSlug={clinicSlug}
           currentUserId={currentUserId}
         />
+      )}
+
+      {activeSubPanel === 'audit' && (
+        <AuditLogPanel token={token} clinicSlug={clinicSlug} />
       )}
     </div>
   )

@@ -9,6 +9,7 @@ import {
   Tablet,
   X,
 } from 'lucide-react'
+import { AccessibleModal } from '../../components/AccessibleModal'
 import { ApiRequestError } from '../../lib/api'
 import type { PatientRecord } from '../../types/api'
 import {
@@ -67,6 +68,7 @@ export function ChairsideConsentModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const isDrawingRef = useRef(false)
   const [hasSignature, setHasSignature] = useState(false)
+  const [typedSignature, setTypedSignature] = useState('')
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -155,6 +157,37 @@ export function ChairsideConsentModal({
     if (!canvas || !ctx) return
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     setHasSignature(false)
+    setTypedSignature('')
+  }
+
+  function applyTypedSignature() {
+    const trimmed = typedSignature.trim()
+    if (!trimmed) return
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.save()
+    ctx.fillStyle = '#00288E'
+    ctx.font = 'italic 36px Georgia, "Times New Roman", serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(trimmed, canvas.width / 2, canvas.height / 2, canvas.width - 48)
+    ctx.strokeStyle = 'rgba(0, 40, 142, 0.25)'
+    ctx.lineWidth = 1.25
+    ctx.beginPath()
+    ctx.moveTo(40, canvas.height - 24)
+    ctx.lineTo(canvas.width - 40, canvas.height - 24)
+    ctx.stroke()
+    ctx.restore()
+
+    // Restore pen stroke settings for subsequent pointer drawing
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 2.5
+    ctx.strokeStyle = '#00288E'
+    setHasSignature(true)
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -210,14 +243,14 @@ export function ChairsideConsentModal({
     : 'w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-5 shadow-xl'
 
   return (
-    <div
-      className={wrapperClass}
-      style={{
+    <AccessibleModal
+      isOpen={isOpen}
+      onClose={onClose}
+      titleId="chairside-consent-modal-title"
+      overlayClassName={wrapperClass}
+      overlayStyle={{
         backgroundColor: kioskMode ? 'var(--hc-surface)' : 'rgba(23, 19, 15, 0.56)',
       }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="chairside-consent-modal-title"
       data-kiosk-mode={kioskMode ? 'true' : 'false'}
     >
       <div
@@ -250,7 +283,11 @@ export function ChairsideConsentModal({
             type="button"
             onClick={onClose}
             aria-label={kioskMode ? 'Exit Tablet Kiosk Mode' : 'Close Chairside Consent dialog'}
-            className="hc-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold shrink-0"
+            className={
+              kioskMode
+                ? 'hc-btn-secondary inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold shrink-0'
+                : 'hc-btn-secondary inline-flex h-11 w-11 items-center justify-center rounded-full shrink-0'
+            }
           >
             <X className="h-4 w-4" aria-hidden="true" />
             {kioskMode && <span>Exit Kiosk</span>}
@@ -555,8 +592,55 @@ export function ChairsideConsentModal({
               <p className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
                 {hasSignature
                   ? 'E-signature captured and ready to embed in the sealed RA 10173 PDF.'
-                  : 'Optional: Draw patient signature above before recording consent.'}
+                  : 'Optional: Draw patient signature above or type full legal name below.'}
               </p>
+
+              {/* Keyboard-accessible typed signature alternative (WCAG 2.1 AA) */}
+              <div
+                className="rounded-[10px] border p-3 space-y-2"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                }}
+              >
+                <label
+                  htmlFor="consent-typed-signature"
+                  className="block text-xs font-bold"
+                  style={{ color: 'var(--hc-on-surface)' }}
+                >
+                  Type full legal name to sign (Keyboard-Accessible Alternative)
+                </label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    id="consent-typed-signature"
+                    type="text"
+                    maxLength={120}
+                    value={typedSignature}
+                    onChange={(e) => setTypedSignature(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && typedSignature.trim()) {
+                        e.preventDefault()
+                        applyTypedSignature()
+                      }
+                    }}
+                    placeholder="e.g. Maria Clara Santos"
+                    className="flex-1 rounded-[10px] border px-3 py-2 text-sm"
+                    style={{
+                      backgroundColor: 'var(--hc-card)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={applyTypedSignature}
+                    disabled={!typedSignature.trim()}
+                    className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold disabled:opacity-40 shrink-0"
+                  >
+                    Apply Signature
+                  </button>
+                </div>
+              </div>
             </div>
 
             <label
@@ -605,6 +689,6 @@ export function ChairsideConsentModal({
           </form>
         )}
       </div>
-    </div>
+    </AccessibleModal>
   )
 }

@@ -526,10 +526,25 @@ class RemindersAndJobsTest extends TestCase
         $this->assertNull($missingEmailRow->sent_at);
         $this->assertStringContainsString('email address', (string) $missingEmailRow->failure_reason);
 
-        // 4. Failure path: SMS transport throws exception -> failed + reminder.failed audit log
+        // 4. Failure path: transient SMS transport exception rethrows for queue retries,
+        //    and failed(Throwable) persists STATUS_FAILED + reminder.failed audit log once retries exhaust
         $smsRecorder->shouldFail = true;
         $failingSmsJob = new SendPatientReminderJob($smilecare->id, $failingSmsReminderId);
-        $this->app->call([$failingSmsJob, 'handle']);
+        $caughtTransportException = null;
+        try {
+            $this->app->call([$failingSmsJob, 'handle']);
+        } catch (RuntimeException $e) {
+            $caughtTransportException = $e;
+        }
+        $this->assertInstanceOf(RuntimeException::class, $caughtTransportException);
+        $this->assertStringContainsString('Simulated upstream SMS gateway timeout', $caughtTransportException->getMessage());
+
+        // Still queued while retries remain
+        $inFlightRow = DB::connection('pgsql_migrations')->table('reminders')->where('id', $failingSmsReminderId)->first();
+        $this->assertSame(Reminder::STATUS_QUEUED, $inFlightRow->status);
+
+        // Once retries exhaust, Laravel Queue invokes failed(Throwable)
+        $failingSmsJob->failed($caughtTransportException);
 
         $failingSmsRow = DB::connection('pgsql_migrations')->table('reminders')->where('id', $failingSmsReminderId)->first();
         $this->assertSame(Reminder::STATUS_FAILED, $failingSmsRow->status);

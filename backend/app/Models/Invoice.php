@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToClinic;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Invoice extends Model
 {
     use BelongsToClinic;
+    use HasFactory;
     use HasUuids;
 
     public const TAX_STATUS_NON_VAT = 'non_vat';
@@ -36,6 +38,9 @@ class Invoice extends Model
     protected $fillable = [
         'clinic_id',
         'patient_id',
+        'treatment_plan_id',
+        'dentist_user_id',
+        'appointment_id',
         'invoice_number',
         'tax_status_snapshot',
         'is_senior_or_pwd',
@@ -72,6 +77,21 @@ class Invoice extends Model
     public function patient(): BelongsTo
     {
         return $this->belongsTo(Patient::class)->withTrashed();
+    }
+
+    public function treatmentPlan(): BelongsTo
+    {
+        return $this->belongsTo(TreatmentPlan::class)->withTrashed();
+    }
+
+    public function dentist(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'dentist_user_id');
+    }
+
+    public function appointment(): BelongsTo
+    {
+        return $this->belongsTo(Appointment::class)->withTrashed();
     }
 
     public function items(): HasMany

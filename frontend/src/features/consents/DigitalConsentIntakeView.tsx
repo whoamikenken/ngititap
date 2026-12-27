@@ -12,7 +12,9 @@ import {
   Tablet,
   UserCheck,
 } from 'lucide-react'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
 import { ApiRequestError, fetchPatients } from '../../lib/api'
+import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import type { WorkspaceModuleViewProps } from '../workspace/workspaceTypes'
 import { ChairsideConsentModal } from './ChairsideConsentModal'
 import {
@@ -76,6 +78,7 @@ export function DigitalConsentIntakeView({
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState<ConsentViewTab>('signed')
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [consentTypeFilter, setConsentTypeFilter] = useState<ConsentType | 'all'>('all')
   const [showCaptureModal, setShowCaptureModal] = useState(false)
   const [isKioskMode, setIsKioskMode] = useState(false)
@@ -83,10 +86,10 @@ export function DigitalConsentIntakeView({
     useState<MissingConsentPatientRecord | null>(null)
 
   const consentsQuery = useQuery({
-    queryKey: ['consents', clinicSlug, { view: activeTab, q: search, consentTypeFilter }],
+    queryKey: ['consents', clinicSlug, { view: activeTab, q: debouncedSearch, consentTypeFilter }],
     queryFn: () =>
       fetchConsents(token, clinicSlug, {
-        q: search,
+        q: debouncedSearch,
         missing: activeTab === 'missing',
         consent_type: activeTab === 'signed' ? consentTypeFilter : 'all',
       }),
@@ -355,9 +358,11 @@ export function DigitalConsentIntakeView({
 
       {/* Content */}
       {consentsQuery.isLoading ? (
-        <div className="hc-card p-8 text-center text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-          Loading RA 10173 consent registry...
-        </div>
+        <SkeletonBlock
+          variant="table"
+          count={4}
+          label="Loading RA 10173 consent registry..."
+        />
       ) : consentsQuery.isError ? (
         <div
           role="alert"
@@ -372,12 +377,34 @@ export function DigitalConsentIntakeView({
         </div>
       ) : activeTab === 'signed' ? (
         signedConsents.length === 0 ? (
-          <div className="hc-card p-8 text-center space-y-2">
+          <div className="hc-card p-8 text-center space-y-3">
             <p className="hc-font-display text-xl font-bold">No signed consents found</p>
             <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
               Use Capture Chairside Consent to record an RA 10173 patient authorization and generate
               a sealed PDF.
             </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {(search || consentTypeFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('')
+                    setConsentTypeFilter('all')
+                  }}
+                  className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold"
+                >
+                  Clear Filters
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openCaptureForPatient(null, false)}
+                className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+              >
+                <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Capture Chairside Consent
+              </button>
+            </div>
           </div>
         ) : (
           <>

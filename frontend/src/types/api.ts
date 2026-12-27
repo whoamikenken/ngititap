@@ -105,10 +105,12 @@ export interface PatientRegistrationPayload {
   life_threatening_allergies?: string[]
   ra_10173_privacy_consent: boolean
   consent_version?: string
+  claim_token?: string
 }
 
 export interface PatientRegistrationResponse {
   message: string
+  chart_claimed?: boolean
   token: string
   user: AuthUser
   clinic: {
@@ -156,7 +158,7 @@ export interface PatientRecord {
   last_name: string
   birthdate: string | null
   sex: 'male' | 'female' | 'other' | 'prefer_not_to_say'
-  phone: string
+  phone: string | null
   email: string | null
   guardian_name: string | null
   life_threatening_allergies: string[]
@@ -180,12 +182,38 @@ export interface PatientListResponse {
   }
 }
 
+export interface PatientDuplicateMatch {
+  id: string
+  first_name: string
+  last_name: string
+  birthdate: string | null
+  phone: string | null
+  email: string | null
+  is_walk_in: boolean
+  match_reasons: Array<'phone' | 'name_and_birthdate'>
+}
+
+export interface PatientDuplicatesResponse {
+  data: PatientDuplicateMatch[]
+}
+
+export interface PatientPortalInviteResponse {
+  message: string
+  invite: {
+    id: string
+    patient_id: string
+    claim_token: string
+    invite_url: string
+    expires_at: string
+  }
+}
+
 export interface CreateWalkInPatientPayload {
   first_name: string
   last_name: string
   birthdate: string
   sex: 'male' | 'female' | 'other' | 'prefer_not_to_say'
-  phone: string
+  phone?: string | null
   email?: string | null
   guardian_name?: string | null
   life_threatening_allergies?: string[]
@@ -205,6 +233,7 @@ export interface UpdatePatientPayload {
 }
 
 export type AppointmentStatus =
+  | 'pending_approval'
   | 'scheduled'
   | 'checked_in'
   | 'in_chair'
@@ -218,7 +247,7 @@ export interface AppointmentPatientSummary {
   id: string
   first_name: string
   last_name: string
-  phone: string
+  phone: string | null
   life_threatening_allergies: string[]
 }
 
@@ -233,6 +262,12 @@ export interface ScheduleProviderSummary {
   role: ClinicRole
 }
 
+export interface AppointmentRecurrenceRule {
+  frequency: 'weekly' | 'monthly'
+  interval: number
+  count: number
+}
+
 export interface AppointmentRecord {
   id: string
   clinic_id: string
@@ -244,6 +279,9 @@ export interface AppointmentRecord {
   status: AppointmentStatus
   visit_type: AppointmentVisitType
   notes: string | null
+  decline_reason?: string | null
+  appointment_series_id?: string | null
+  recurrence_rule?: AppointmentRecurrenceRule | null
   created_at: string | null
   updated_at: string | null
   deleted_at: string | null
@@ -307,6 +345,10 @@ export interface InvoicePatientSummary {
 
 export interface InvoiceItemRecord {
   id: string
+  treatment_item_id?: string | null
+  procedure_id?: string | null
+  dentist_user_id?: string | null
+  dentist_name?: string | null
   description: string
   quantity: number
   unit_price_centavos: number
@@ -330,6 +372,10 @@ export interface InvoiceRecord {
   id: string
   clinic_id: string
   patient_id: string
+  treatment_plan_id?: string | null
+  dentist_user_id?: string | null
+  dentist_name?: string | null
+  appointment_id?: string | null
   patient: InvoicePatientSummary | null
   invoice_number: string
   tax_status_snapshot: TaxStatus
@@ -369,10 +415,16 @@ export interface CreateInvoiceLineItemPayload {
   description: string
   quantity: number
   unit_price_centavos: number
+  procedure_id?: string | null
+  treatment_item_id?: string | null
+  dentist_user_id?: string | null
 }
 
 export interface CreateInvoicePayload {
   patient_id: string
+  treatment_plan_id?: string | null
+  dentist_user_id?: string | null
+  appointment_id?: string | null
   is_senior_or_pwd: boolean
   senior_pwd_id_number?: string | null
   status?: 'draft' | 'issued'
@@ -578,12 +630,21 @@ export interface UpdateLandingConfigPayload {
   show_doctors_section?: boolean
 }
 
+export interface ClinicWorkflowSettings {
+  require_online_booking_approval: boolean
+  auto_schedule_24h_reminder: boolean
+  auto_schedule_6m_recall: boolean
+  default_reminder_channel: ReminderChannel
+}
+
 export interface ClinicSettingsRecord {
   id: string
   slug: string
   name: string
   tax_status: TaxStatus
   default_tooth_notation: ToothNotationSystem
+  timezone?: string
+  workflow_settings_json?: ClinicWorkflowSettings
   plan_tier: 'reverse_trial' | 'free_capped' | 'solo' | 'clinic' | 'pro'
   trial_ends_at: string | null
   patient_cap: number
@@ -599,6 +660,8 @@ export interface UpdateClinicSettingsPayload {
   name?: string
   tax_status?: TaxStatus
   default_tooth_notation?: ToothNotationSystem
+  timezone?: string
+  workflow_settings_json?: Partial<ClinicWorkflowSettings>
 }
 
 export interface StaffMemberUserSummary {
@@ -679,6 +742,7 @@ export interface TreatmentItemRecord {
   estimated_cost_centavos: number
   status: TreatmentItemStatus
   sort_order: number
+  billed_at?: string | null
   created_at: string | null
   updated_at: string | null
   deleted_at: string | null

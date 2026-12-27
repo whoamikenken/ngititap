@@ -1,6 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { Award, BadgeCheck, CalendarRange, CheckCircle2, Smile, Wallet } from 'lucide-react'
+import { Award, BadgeCheck, CalendarRange, CheckCircle2, Download, FileCheck2, Smile, Wallet } from 'lucide-react'
 import { useState } from 'react'
+import {
+  buildCommissionPayoutCsv,
+  fetchCommissionPayouts,
+  triggerCsvDownload,
+} from '../reports/reportsApi'
 import { fetchMyCommissions } from './dentistApi'
 import {
   formatBpsPercent,
@@ -33,8 +38,15 @@ export function DentistCommissionsSubView({
     enabled: Boolean(token && clinicSlug && !invalidRange),
   })
 
+  const payoutsQuery = useQuery({
+    queryKey: ['dentist', clinicSlug, 'my-commission-payouts'],
+    queryFn: () => fetchCommissionPayouts(token, clinicSlug, { mine: true }),
+    enabled: Boolean(token && clinicSlug),
+  })
+
   const practitioner = commissionsQuery.data?.practitioner ?? null
   const completedAppointments = commissionsQuery.data?.completed_appointments ?? []
+  const settledPayouts = payoutsQuery.data?.data ?? []
 
   return (
     <div className="space-y-5">
@@ -259,6 +271,105 @@ export function DentistCommissionsSubView({
             </p>
           </div>
         </div>
+      </section>
+
+      {/* Finalized & Paid Payout Statements */}
+      <section
+        aria-label="Finalized commission payout statements"
+        className="rounded-[16px] border p-5 space-y-4"
+        style={{
+          backgroundColor: 'var(--hc-card)',
+          borderColor: 'var(--hc-outline)',
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <FileCheck2 className="h-4 w-4" style={{ color: 'var(--hc-primary)' }} aria-hidden="true" />
+          <h3
+            className="hc-font-display text-xl font-bold"
+            style={{ color: 'var(--hc-on-surface)' }}
+          >
+            Finalized Payout Statements
+          </h3>
+        </div>
+
+        {payoutsQuery.isLoading ? (
+          <p className="text-xs py-2" style={{ color: 'var(--hc-on-muted)' }}>
+            Loading payout statements…
+          </p>
+        ) : settledPayouts.length === 0 ? (
+          <p className="text-xs py-2" style={{ color: 'var(--hc-on-muted)' }}>
+            No finalized commission payout statements have been published yet.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {settledPayouts.map((payout) => (
+              <div
+                key={payout.id}
+                className="rounded-[12px] border p-3.5 flex flex-wrap items-center justify-between gap-3"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                }}
+              >
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="hc-font-mono text-xs font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                      {payout.period_start} → {payout.period_end}
+                    </span>
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase"
+                      style={{
+                        backgroundColor:
+                          payout.status === 'paid'
+                            ? 'var(--hc-success-bg)'
+                            : 'var(--hc-primary-container)',
+                        color:
+                          payout.status === 'paid'
+                            ? 'var(--hc-on-success-bg)'
+                            : 'var(--hc-on-primary-container)',
+                      }}
+                    >
+                      {payout.status === 'paid' ? 'Paid' : 'Finalized'}
+                    </span>
+                  </div>
+                  <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                    Gross: <span className="hc-font-mono">{formatPhpFromCentavos(payout.gross_collections_centavos)}</span>
+                    {payout.lab_fee_deduction_centavos > 0 && (
+                      <>
+                        {' '}− Lab: <span className="hc-font-mono">{formatPhpFromCentavos(payout.lab_fee_deduction_centavos)}</span>
+                      </>
+                    )}
+                    {' '}· Locked Rate:{' '}
+                    <strong className="hc-font-mono">{formatBpsPercent(payout.commission_rate_bps_snapshot)}</strong>
+                    {payout.payment_reference ? ` · Ref: ${payout.payment_reference}` : ''}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span
+                    className="hc-font-mono text-base font-bold tabular-nums"
+                    style={{ color: 'var(--hc-success)' }}
+                  >
+                    {formatPhpFromCentavos(payout.commission_centavos)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerCsvDownload(
+                        `my-commission-${payout.period_start}-to-${payout.period_end}.csv`,
+                        buildCommissionPayoutCsv(payout),
+                      )
+                    }
+                    className="hc-btn-secondary inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    CSV
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Completed Visits Table (Desktop) & Cards (Mobile) */}

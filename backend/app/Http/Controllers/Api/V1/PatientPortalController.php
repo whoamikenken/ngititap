@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\AppointmentBookedOnline;
+use App\Events\AppointmentStatusChanged;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StorePatientAppointmentRequest;
 use App\Http\Requests\Api\V1\StorePatientSelfConsentRequest;
 use App\Http\Requests\Api\V1\UpdatePatientSelfProfileRequest;
 use App\Models\Appointment;
 use App\Models\AuditLog;
+use App\Models\ClinicBlockedTime;
 use App\Models\ClinicMembership;
 use App\Models\OdontogramEntry;
 use App\Models\Patient;
@@ -126,8 +129,13 @@ class PatientPortalController extends Controller
 
         $now = now();
 
+        $upcomingStatuses = array_merge(
+            Appointment::ACTIVE_CONFLICT_STATUSES,
+            [Appointment::STATUS_PENDING_APPROVAL],
+        );
+
         $upcoming = $appointments
-            ->filter(static fn (Appointment $appointment): bool => in_array($appointment->status, Appointment::ACTIVE_CONFLICT_STATUSES, true)
+            ->filter(static fn (Appointment $appointment): bool => in_array($appointment->status, $upcomingStatuses, true)
                 && $appointment->scheduled_end !== null
                 && $appointment->scheduled_end->gte($now))
             ->sortBy('scheduled_start')
@@ -138,7 +146,7 @@ class PatientPortalController extends Controller
             ->values();
 
         $past = $appointments
-            ->filter(static fn (Appointment $appointment): bool => ! in_array($appointment->status, Appointment::ACTIVE_CONFLICT_STATUSES, true)
+            ->filter(static fn (Appointment $appointment): bool => ! in_array($appointment->status, $upcomingStatuses, true)
                 || $appointment->scheduled_end === null
                 || $appointment->scheduled_end->lt($now))
             ->map(fn (Appointment $appointment): array => $this->serializeAppointment(
@@ -237,6 +245,31 @@ class PatientPortalController extends Controller
             }
         }
 
+        $blockedConflict = ClinicBlockedTime::query()
+            ->where('starts_at', '<', $end)
+            ->where('ends_at', '>', $start)
+            ->where(function ($q) use ($dentistUserId): void {
+                $q->whereNull('dentist_user_id');
+                if ($dentistUserId !== null) {
+                    $q->orWhere('dentist_user_id', $dentistUserId);
+                }
+            })
+            ->exists();
+
+        if ($blockedConflict) {
+            return response()->json([
+                'message' => 'The selected time slot falls within a clinic blocked time.',
+                'errors' => [
+                    'scheduled_start' => ['The clinic or selected dentist is unavailable during this blocked time.'],
+                ],
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $requiresApproval = $clinic->requiresOnlineBookingApproval();
+        $initialStatus = $requiresApproval
+            ? Appointment::STATUS_PENDING_APPROVAL
+            : Appointment::STATUS_SCHEDULED;
+
         $appointment = Appointment::query()->create([
             'clinic_id' => $clinic->id,
             'patient_id' => $patient->id,
@@ -244,7 +277,7 @@ class PatientPortalController extends Controller
             'chair_label' => null,
             'scheduled_start' => $start,
             'scheduled_end' => $end,
-            'status' => Appointment::STATUS_SCHEDULED,
+            'status' => $initialStatus,
             'visit_type' => Appointment::VISIT_TYPE_APPOINTMENT,
             'notes' => $data['notes'] ?? null,
         ]);
@@ -258,16 +291,28 @@ class PatientPortalController extends Controller
             'metadata_json' => [
                 'patient_id' => $patient->id,
                 'dentist_user_id' => $appointment->dentist_user_id,
+                'status' => $appointment->status,
+                'requires_approval' => $requiresApproval,
                 'scheduled_start' => $appointment->scheduled_start?->toIso8601String(),
                 'scheduled_end' => $appointment->scheduled_end?->toIso8601String(),
             ],
             'ip_address' => $request->ip(),
         ]);
 
+        AppointmentBookedOnline::dispatch(
+            $clinic->id,
+            $appointment->id,
+            $patient->id,
+            $requiresApproval,
+        );
+
         $appointment->load('dentist:id,name');
+        $clinic->forgetOverviewCache();
 
         return response()->json([
-            'message' => 'Appointment booked successfully.',
+            'message' => $requiresApproval
+                ? 'Appointment request submitted and pending clinic approval.'
+                : 'Appointment booked successfully.',
             'appointment' => $this->serializeAppointment($appointment, $providerMembership),
         ], Response::HTTP_CREATED);
     }
@@ -296,7 +341,7 @@ class PatientPortalController extends Controller
             return response()->json(['message' => 'Appointment not found.'], Response::HTTP_NOT_FOUND);
         }
 
-        if ($appointment->status !== Appointment::STATUS_SCHEDULED) {
+        if (! in_array($appointment->status, [Appointment::STATUS_SCHEDULED, Appointment::STATUS_PENDING_APPROVAL], true)) {
             return response()->json([
                 'message' => "Only scheduled appointments can be cancelled online. Current status: '{$appointment->status}'.",
                 'errors' => [
@@ -323,12 +368,23 @@ class PatientPortalController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        AppointmentStatusChanged::dispatch(
+            $clinic->id,
+            $appointment->id,
+            $patient->id,
+            $previousStatus,
+            Appointment::STATUS_CANCELLED,
+            $appointment->dentist_user_id,
+        );
+
         $providerMembership = $appointment->dentist_user_id !== null
             ? ClinicMembership::query()
                 ->where('user_id', $appointment->dentist_user_id)
                 ->whereIn('role', self::PROVIDER_ROLES)
                 ->first()
             : null;
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Appointment cancelled.',
@@ -592,6 +648,7 @@ class PatientPortalController extends Controller
         ]);
 
         $consent->setRelation('sealedPdfFile', $sealedPdfFile);
+        $clinic->forgetOverviewCache();
         $expiresAt = now()->addSeconds(PatientFile::SIGNED_URL_TTL_SECONDS);
 
         return response()->json([
@@ -783,7 +840,10 @@ class PatientPortalController extends Controller
             'status' => $appointment->status,
             'visit_type' => $appointment->visit_type,
             'notes' => $appointment->notes,
-            'can_cancel' => $appointment->status === Appointment::STATUS_SCHEDULED,
+            'decline_reason' => $appointment->decline_reason,
+            'appointment_series_id' => $appointment->appointment_series_id,
+            'recurrence_rule' => $appointment->recurrence_rule,
+            'can_cancel' => in_array($appointment->status, [Appointment::STATUS_SCHEDULED, Appointment::STATUS_PENDING_APPROVAL], true),
             'dentist' => $appointment->relationLoaded('dentist') && $appointment->dentist !== null
                 ? [
                     'id' => $appointment->dentist->id,

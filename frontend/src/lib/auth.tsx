@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { logoutUser } from './api'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { logoutUser, registerUnauthorizedHandler } from './api'
 import { AuthContext, type AuthContextValue, type AuthSessionState } from './auth-context'
 import { closeAllClinicDbs } from './dexie'
 
@@ -35,8 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const logout = useCallback(async () => {
-    const currentToken = session.token
+  const clearLocalSession = useCallback(() => {
     setSessionState({ token: null, user: null, memberships: [] })
     try {
       window.sessionStorage.removeItem(STORAGE_KEY)
@@ -45,6 +44,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     closeAllClinicDbs()
     queryClient.clear()
+  }, [queryClient])
+
+  useEffect(() => {
+    return registerUnauthorizedHandler(() => {
+      clearLocalSession()
+    })
+  }, [clearLocalSession])
+
+  const logout = useCallback(async () => {
+    const currentToken = session.token
+    clearLocalSession()
 
     if (currentToken) {
       try {
@@ -53,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Best-effort token revocation on logout
       }
     }
-  }, [queryClient, session.token])
+  }, [clearLocalSession, session.token])
 
   const value = useMemo<AuthContextValue>(
     () => ({

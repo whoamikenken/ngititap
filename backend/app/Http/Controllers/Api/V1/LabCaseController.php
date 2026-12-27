@@ -13,6 +13,7 @@ use App\Models\ClinicMembership;
 use App\Models\LabCase;
 use App\Models\Patient;
 use App\Models\User;
+use App\Support\PaginationHelper;
 use App\Support\ToothNotation;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -119,11 +120,14 @@ class LabCaseController extends Controller
             });
         }
 
-        $cases = $query
+        [$perPage, $page] = PaginationHelper::resolveParams($request);
+
+        $paginator = $query
             ->orderByRaw('due_at ASC NULLS LAST')
             ->orderByDesc('created_at')
-            ->limit(250)
-            ->get();
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $cases = collect($paginator->items());
 
         $activeCount = LabCase::query()
             ->whereIn('status', LabCase::ACTIVE_STATUSES)
@@ -141,6 +145,7 @@ class LabCaseController extends Controller
                 'total' => $cases->count(),
                 'active_count' => $activeCount,
                 'overdue_count' => $overdueCount,
+                'pagination' => PaginationHelper::meta($paginator),
             ],
         ]);
     }
@@ -251,6 +256,8 @@ class LabCaseController extends Controller
             'dentist',
         ]);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'Lab case created successfully.',
             'lab_case' => $this->serializeLabCase($labCase),
@@ -327,6 +334,8 @@ class LabCaseController extends Controller
             'patient' => static fn ($q) => $q->withTrashed(),
             'dentist',
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Lab case updated.',
@@ -407,6 +416,8 @@ class LabCaseController extends Controller
             'dentist',
         ]);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => "Lab case transitioned to {$targetStatus}.",
             'lab_case' => $this->serializeLabCase($labCase),
@@ -451,6 +462,8 @@ class LabCaseController extends Controller
             ],
             'ip_address' => $request->ip(),
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Lab case archived (soft-deleted under RA 9484 retention policy).',

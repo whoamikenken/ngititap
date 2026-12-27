@@ -13,6 +13,7 @@ import type {
 } from '../types/api'
 import { ApiRequestError, apiRequest } from './api'
 import { type OutboxHttpMethod, type OutboxMutation, getClinicDb } from './dexie'
+import { clinicQueryKeys } from './queryKeys'
 
 export const BASE_BACKOFF_MS = 2_000
 export const MAX_BACKOFF_MS = 60_000
@@ -208,7 +209,7 @@ export async function enqueueWalkInPatient(
     last_name: payload.last_name,
     birthdate: payload.birthdate,
     sex: payload.sex,
-    phone: payload.phone,
+    phone: payload.phone ?? null,
     email: payload.email ?? null,
     guardian_name: payload.guardian_name ?? null,
     life_threatening_allergies: payload.life_threatening_allergies ?? [],
@@ -224,7 +225,7 @@ export async function enqueueWalkInPatient(
   await db.patientsCache.put({
     id: localPatientId,
     lastName: payload.last_name,
-    phone: payload.phone,
+    phone: payload.phone ?? '',
     updatedAt: nowIso,
     pendingSync: true,
     outboxId,
@@ -361,6 +362,82 @@ export async function removeQueuedOutboxItem(
   notifyOutboxChanged(clinicId)
 }
 
+export async function getOutboxItems(clinicId: string): Promise<OutboxMutation[]> {
+  const db = getClinicDb(clinicId)
+  return db.outbox.orderBy('createdAt').toArray()
+}
+
+export async function discardOutboxItem(clinicId: string, id: number): Promise<void> {
+  const db = getClinicDb(clinicId)
+  const existing = await db.outbox.get(id)
+
+  if (existing) {
+    if (existing.type === 'patient.create_walkin') {
+      const p = existing.payload as { localPatientId?: string }
+      if (p.localPatientId) {
+        await db.patientsCache.delete(p.localPatientId)
+      }
+    } else if (existing.type === 'appointment.create') {
+      const p = existing.payload as { localAppointmentId?: string }
+      if (p.localAppointmentId) {
+        await db.appointmentsCache.delete(p.localAppointmentId)
+      }
+    } else if (existing.type === 'odontogram.create') {
+      const p = existing.payload as { localEntryId?: string }
+      if (p.localEntryId) {
+        await db.odontogramCache.delete(p.localEntryId)
+      }
+    } else if (existing.type === 'appointment.transition_status') {
+      const p = existing.payload as { appointmentId?: string }
+      if (p.appointmentId) {
+        const cached = await db.appointmentsCache.get(p.appointmentId)
+        if (cached) {
+          await db.appointmentsCache.put({
+            ...cached,
+            pendingSync: false,
+            outboxId: undefined,
+            record: { ...cached.record, pending_sync: false },
+          })
+        }
+      }
+    }
+  }
+
+  await db.outbox.delete(id)
+  notifyOutboxChanged(clinicId)
+}
+
+export async function retryOutboxItem(
+  clinicId: string,
+  id: number,
+  flushOptions?: Omit<FlushOutboxOptions, 'clinicId'>,
+): Promise<FlushOutboxResult | null> {
+  const db = getClinicDb(clinicId)
+  const existing = await db.outbox.get(id)
+  if (!existing) {
+    return null
+  }
+
+  await db.outbox.update(id, {
+    status: 'pending',
+    attempts: 0,
+    nextRetryAt: null,
+    lastError: null,
+  })
+  notifyOutboxChanged(clinicId)
+
+  if (flushOptions) {
+    return flushOutbox({
+      clinicId,
+      ...flushOptions,
+      ignoreBackoff: true,
+      retryFailed: false,
+    })
+  }
+
+  return null
+}
+
 export interface OutboxSummary {
   pendingCount: number
   failedCount: number
@@ -431,6 +508,81 @@ function resolveOutboxRequest(item: OutboxMutation): ResolvedOutboxRequest | nul
   }
 
   return null
+}
+
+const OFFLINE_PLACEHOLDER_PATTERN = /offline-(?:patient|appt)-[0-9a-fA-F-]+/g
+
+function replacePlaceholderIdsInString(value: string, idMap: Map<string, string>): string {
+  if (idMap.size === 0 || !value.includes('offline-')) {
+    return value
+  }
+  let next = value
+  for (const [localId, serverId] of idMap.entries()) {
+    if (next.includes(localId)) {
+      next = next.split(localId).join(serverId)
+    }
+    const encoded = encodeURIComponent(localId)
+    if (encoded !== localId && next.includes(encoded)) {
+      next = next.split(encoded).join(encodeURIComponent(serverId))
+    }
+  }
+  return next
+}
+
+function replacePlaceholderIdsDeep(value: unknown, idMap: Map<string, string>): unknown {
+  if (typeof value === 'string') {
+    return replacePlaceholderIdsInString(value, idMap)
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => replacePlaceholderIdsDeep(item, idMap))
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = replacePlaceholderIdsDeep(entry, idMap)
+    }
+    return out
+  }
+  return value
+}
+
+function extractUnresolvedOfflineIds(resolved: ResolvedOutboxRequest): string[] {
+  const found = new Set<string>()
+  const scan = (val: unknown): void => {
+    if (typeof val === 'string') {
+      const matches = val.match(OFFLINE_PLACEHOLDER_PATTERN)
+      if (matches) {
+        for (const m of matches) found.add(m)
+      }
+      return
+    }
+    if (Array.isArray(val)) {
+      for (const item of val) scan(item)
+      return
+    }
+    if (val !== null && typeof val === 'object') {
+      for (const entry of Object.values(val as Record<string, unknown>)) {
+        scan(entry)
+      }
+    }
+  }
+  scan(resolved.path)
+  scan(resolved.body)
+  return Array.from(found)
+}
+
+function rewriteRequestWithLocalIdMap(
+  resolved: ResolvedOutboxRequest,
+  idMap: Map<string, string>,
+): ResolvedOutboxRequest {
+  if (idMap.size === 0) {
+    return resolved
+  }
+  return {
+    method: resolved.method,
+    path: replacePlaceholderIdsInString(resolved.path, idMap),
+    body: replacePlaceholderIdsDeep(resolved.body, idMap) as Record<string, unknown>,
+  }
 }
 
 export interface FlushOutboxOptions {
@@ -513,11 +665,15 @@ async function runFlushOutbox(options: FlushOutboxOptions): Promise<FlushOutboxR
   let invalidatePatients = false
   let invalidateAppointments = false
 
+  // Load persisted offline localId -> serverId FK map for this tenant
+  const localIdRows = await db.localIdMap.toArray()
+  const idMap = new Map<string, string>(localIdRows.map((row) => [row.localId, row.serverId]))
+
   for (const item of eligible) {
     if (item.id === undefined) continue
 
-    const resolved = resolveOutboxRequest(item)
-    if (!resolved) {
+    const baseResolved = resolveOutboxRequest(item)
+    if (!baseResolved) {
       await db.outbox.update(item.id, {
         status: 'failed',
         nextRetryAt: null,
@@ -526,7 +682,23 @@ async function runFlushOutbox(options: FlushOutboxOptions): Promise<FlushOutboxR
       continue
     }
 
-    // Ensure a stable X-Idempotency-Key is persisted before transmitting so retries never duplicate
+    const resolved = rewriteRequestWithLocalIdMap(baseResolved, idMap)
+
+    // If a dependent mutation still references an unmapped offline-patient-* / offline-appt-* ID
+    // (for example because the parent creation failed), fail cleanly instead of sending a bogus UUID.
+    const unresolvedPlaceholders = extractUnresolvedOfflineIds(resolved)
+    if (unresolvedPlaceholders.length > 0) {
+      const msg = `Waiting on unresolved offline parent record (${unresolvedPlaceholders[0]}). Sync or resolve the parent item first.`
+      lastError = msg
+      await db.outbox.update(item.id, {
+        status: 'failed',
+        nextRetryAt: null,
+        lastError: msg,
+      })
+      continue
+    }
+
+    // Ensure a stable X-Idempotency-Key and rewritten server UUIDs are persisted before transmitting
     const idempotencyKey = item.idempotencyKey || crypto.randomUUID()
     const baseAttempts = item.status === 'failed' && retryFailed ? 0 : (item.attempts ?? 0)
 
@@ -539,7 +711,7 @@ async function runFlushOutbox(options: FlushOutboxOptions): Promise<FlushOutboxR
     })
 
     try {
-      await apiRequest<unknown>(resolved.path, {
+      const response = await apiRequest<unknown>(resolved.path, {
         method: resolved.method,
         body: resolved.body,
         token,
@@ -550,23 +722,49 @@ async function runFlushOutbox(options: FlushOutboxOptions): Promise<FlushOutboxR
       await db.outbox.delete(item.id)
       syncedCount += 1
 
-      // Clean up optimistic local caches and track affected tenant-keyed queries
+      // Clean up optimistic local caches, capture server UUIDs for FK chaining, and track affected queries
       if (item.type === 'odontogram.create') {
         const p = item.payload as { patientId?: string; localEntryId?: string }
         if (p.localEntryId) {
           await db.odontogramCache.delete(p.localEntryId)
         }
         if (p.patientId) {
-          touchedOdontogramPatients.add(p.patientId)
+          touchedOdontogramPatients.add(idMap.get(p.patientId) ?? p.patientId)
         }
       } else if (item.type === 'patient.create_walkin') {
         const p = item.payload as { localPatientId?: string }
+        const serverPatientId = (response as { patient?: { id?: string } } | null)?.patient?.id
+        if (p.localPatientId && typeof serverPatientId === 'string' && serverPatientId !== '') {
+          idMap.set(p.localPatientId, serverPatientId)
+          await db.localIdMap.put({
+            localId: p.localPatientId,
+            serverId: serverPatientId,
+            entityType: 'patient',
+            createdAt: new Date().toISOString(),
+          })
+        }
         if (p.localPatientId) {
           await db.patientsCache.delete(p.localPatientId)
         }
         invalidatePatients = true
       } else if (item.type === 'appointment.create') {
         const p = item.payload as { localAppointmentId?: string }
+        const serverAppointmentId = (
+          response as { appointment?: { id?: string } } | null
+        )?.appointment?.id
+        if (
+          p.localAppointmentId &&
+          typeof serverAppointmentId === 'string' &&
+          serverAppointmentId !== ''
+        ) {
+          idMap.set(p.localAppointmentId, serverAppointmentId)
+          await db.localIdMap.put({
+            localId: p.localAppointmentId,
+            serverId: serverAppointmentId,
+            entityType: 'appointment',
+            createdAt: new Date().toISOString(),
+          })
+        }
         if (p.localAppointmentId) {
           await db.appointmentsCache.delete(p.localAppointmentId)
         }
@@ -574,7 +772,10 @@ async function runFlushOutbox(options: FlushOutboxOptions): Promise<FlushOutboxR
       } else if (item.type === 'appointment.transition_status') {
         const p = item.payload as { appointmentId?: string }
         if (p.appointmentId) {
-          const cached = await db.appointmentsCache.get(p.appointmentId)
+          const mappedId = idMap.get(p.appointmentId) ?? p.appointmentId
+          const cached =
+            (await db.appointmentsCache.get(mappedId)) ??
+            (await db.appointmentsCache.get(p.appointmentId))
           if (cached) {
             await db.appointmentsCache.put({
               ...cached,
@@ -648,25 +849,30 @@ async function runFlushOutbox(options: FlushOutboxOptions): Promise<FlushOutboxR
     })
 
     if (queryClient) {
-      const invalidations: Promise<void>[] = []
+      const keys = clinicQueryKeys(clinicSlug)
+      const invalidations: Promise<void>[] = [
+        queryClient.invalidateQueries({
+          queryKey: keys.overview,
+        }),
+      ]
       for (const patientId of touchedOdontogramPatients) {
         invalidations.push(
           queryClient.invalidateQueries({
-            queryKey: ['clinic', clinicSlug, 'odontogram', patientId],
+            queryKey: keys.odontogram(patientId),
           }),
         )
       }
       if (invalidatePatients) {
         invalidations.push(
           queryClient.invalidateQueries({
-            queryKey: ['clinic', clinicSlug, 'patients'],
+            queryKey: keys.patients,
           }),
         )
       }
       if (invalidateAppointments) {
         invalidations.push(
           queryClient.invalidateQueries({
-            queryKey: ['clinic', clinicSlug, 'appointments'],
+            queryKey: keys.appointments,
           }),
         )
       }

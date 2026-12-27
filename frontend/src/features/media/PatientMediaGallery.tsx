@@ -10,6 +10,8 @@ import {
   X,
 } from 'lucide-react'
 import { type DragEvent, type FormEvent, useRef, useState } from 'react'
+import { AccessibleModal } from '../../components/AccessibleModal'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
 import {
   ApiRequestError,
   archivePatientFile,
@@ -373,7 +375,12 @@ export function PatientMediaGallery({
 
       {/* Gallery Grid */}
       {isLoading ? (
-        <p className="text-xs text-slate-500">Loading private clinical files…</p>
+        <SkeletonBlock
+          variant="cards"
+          count={2}
+          gridClassName="grid-cols-1 gap-3 sm:grid-cols-2"
+          label="Loading private clinical files..."
+        />
       ) : isError ? (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
           {error instanceof Error ? error.message : 'Unable to load clinical files.'}
@@ -493,17 +500,13 @@ export function PatientMediaGallery({
 
       {/* Image Preview Modal */}
       {previewFile && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Preview ${previewFile.original_filename}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
-          onClick={() => setPreviewFile(null)}
+        <AccessibleModal
+          isOpen={Boolean(previewFile)}
+          onClose={() => setPreviewFile(null)}
+          ariaLabel={`Preview ${previewFile.original_filename}`}
+          overlayClassName="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
         >
-          <div
-            className="max-w-3xl w-full rounded-2xl bg-white p-4 shadow-xl space-y-3"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="max-w-3xl w-full rounded-2xl bg-white p-4 shadow-xl space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h4 className="text-sm font-bold text-slate-900">
@@ -517,7 +520,7 @@ export function PatientMediaGallery({
                 type="button"
                 aria-label="Close preview"
                 onClick={() => setPreviewFile(null)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -546,7 +549,7 @@ export function PatientMediaGallery({
               </button>
             </div>
           </div>
-        </div>
+        </AccessibleModal>
       )}
     </section>
   )

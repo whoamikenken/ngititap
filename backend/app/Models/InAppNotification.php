@@ -45,6 +45,7 @@ class InAppNotification extends Model
         'title',
         'body',
         'category',
+        'action_url',
         'read_at',
     ];
 

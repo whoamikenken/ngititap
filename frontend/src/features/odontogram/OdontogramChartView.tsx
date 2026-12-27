@@ -10,6 +10,8 @@ import {
   X,
 } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { AccessibleModal } from '../../components/AccessibleModal'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
 import {
   ApiRequestError,
   apiRequest,
@@ -799,7 +801,11 @@ export function OdontogramChartView({
             </div>
 
             {isLoadingChart && allEntries.length === 0 ? (
-              <p className="py-8 text-center text-sm text-slate-500">Loading odontogram chart…</p>
+              <SkeletonBlock
+                variant="block"
+                itemHeightClassName="h-44"
+                label="Loading odontogram chart..."
+              />
             ) : (
               <div className="min-w-[740px] space-y-4">
                 {/* Permanent Upper Arch */}
@@ -1309,11 +1315,10 @@ export function OdontogramChartView({
 
       {/* Add Tooth to Treatment Plan Modal */}
       {showAddToPlanModal && activePatient && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="add-to-plan-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+        <AccessibleModal
+          isOpen={showAddToPlanModal && Boolean(activePatient)}
+          onClose={() => setShowAddToPlanModal(false)}
+          titleId="add-to-plan-modal-title"
         >
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4">
             <div className="flex items-start justify-between gap-2">
@@ -1333,7 +1338,7 @@ export function OdontogramChartView({
                 type="button"
                 onClick={() => setShowAddToPlanModal(false)}
                 aria-label="Close add to treatment plan modal"
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1452,16 +1457,15 @@ export function OdontogramChartView({
               </div>
             </form>
           </div>
-        </div>
+        </AccessibleModal>
       )}
 
       {/* Save Chart Snapshot Modal */}
       {showSnapshotModal && activePatient && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="save-snapshot-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+        <AccessibleModal
+          isOpen={showSnapshotModal && Boolean(activePatient)}
+          onClose={() => setShowSnapshotModal(false)}
+          titleId="save-snapshot-modal-title"
         >
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4">
             <div className="flex items-start justify-between gap-2">
@@ -1481,7 +1485,7 @@ export function OdontogramChartView({
                 type="button"
                 onClick={() => setShowSnapshotModal(false)}
                 aria-label="Close save chart snapshot modal"
-                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1546,7 +1550,7 @@ export function OdontogramChartView({
               </div>
             </form>
           </div>
-        </div>
+        </AccessibleModal>
       )}
     </div>
   )

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ClipboardList, Shield, Smile } from 'lucide-react'
+import { SkeletonBlock } from '../../../components/SkeletonBlock'
 import {
   type PatientTreatmentPlan,
   fetchPatientPortalTreatments,
@@ -42,9 +43,11 @@ export function TreatmentHistoryTab({ token, clinicSlug }: TreatmentHistoryTabPr
 
   if (isLoading) {
     return (
-      <div className="hc-card p-6 text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-        Loading your treatment plans and tooth history…
-      </div>
+      <SkeletonBlock
+        variant="cards"
+        count={3}
+        label="Loading your treatment plans and tooth history…"
+      />
     )
   }
 

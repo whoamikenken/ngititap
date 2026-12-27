@@ -93,6 +93,32 @@ export default defineConfig(({ mode }) => {
         },
       }),
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//,
+              },
+              {
+                name: 'vendor-query',
+                test: /node_modules\/@tanstack\//,
+              },
+              {
+                name: 'vendor-dexie',
+                test: /node_modules\/dexie\//,
+              },
+              {
+                name: 'vendor-icons',
+                test: /node_modules\/lucide-react\//,
+              },
+            ],
+          },
+        },
+      },
+    },
     server: {
       host: true,
       port: 5173,

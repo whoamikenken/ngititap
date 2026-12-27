@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\AppointmentApproved;
+use App\Events\AppointmentDeclined;
+use App\Events\AppointmentStatusChanged;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreAppointmentRequest;
 use App\Http\Requests\Api\V1\TransitionAppointmentStatusRequest;
@@ -14,6 +17,7 @@ use App\Models\ClinicMembership;
 use App\Models\Patient;
 use App\Models\User;
 use App\Tenancy\TenantContext;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -61,7 +65,7 @@ class AppointmentController extends Controller
                 'dentist',
             ]);
 
-        // Optional date filter (YYYY-MM-DD): matches appointments overlapping that UTC day
+        // Optional date filter (YYYY-MM-DD): matches appointments overlapping that clinic-local day
         $dateParam = trim((string) $request->query('date', ''));
         if ($dateParam !== '') {
             if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateParam)) {
@@ -71,17 +75,19 @@ class AppointmentController extends Controller
                 ], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
-            $dayStart = Carbon::createFromFormat('!Y-m-d', $dateParam, 'UTC');
-            if ($dayStart === false || $dayStart->format('Y-m-d') !== $dateParam) {
+            $tz = $clinic->resolvedTimezone();
+            $dayStartLocal = Carbon::createFromFormat('!Y-m-d', $dateParam, $tz);
+            if ($dayStartLocal === false || $dayStartLocal->format('Y-m-d') !== $dateParam) {
                 return response()->json([
                     'message' => 'Invalid calendar date for date filter.',
                     'errors' => ['date' => ['Date must be a valid calendar date formatted as YYYY-MM-DD.']],
                 ], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
-            $dayEnd = $dayStart->copy()->addDay();
+            $dayStartUtc = $dayStartLocal->copy()->utc();
+            $dayEndUtc = $dayStartLocal->copy()->addDay()->utc();
 
-            $query->where('scheduled_start', '<', $dayEnd)
-                ->where('scheduled_end', '>', $dayStart);
+            $query->where('scheduled_start', '<', $dayEndUtc)
+                ->where('scheduled_end', '>', $dayStartUtc);
         }
 
         $dentistId = trim((string) $request->query('dentist_user_id', ''));
@@ -212,17 +218,30 @@ class AppointmentController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $appointment = Appointment::query()->create([
-            'clinic_id' => $clinic->id,
-            'patient_id' => $patient->id,
-            'dentist_user_id' => $dentistUserId,
-            'chair_label' => $chairLabel,
-            'scheduled_start' => $start,
-            'scheduled_end' => $end,
-            'status' => $data['status'],
-            'visit_type' => $data['visit_type'],
-            'notes' => $data['notes'] ?? null,
-        ]);
+        try {
+            $appointment = Appointment::query()->create([
+                'clinic_id' => $clinic->id,
+                'patient_id' => $patient->id,
+                'dentist_user_id' => $dentistUserId,
+                'chair_label' => $chairLabel,
+                'scheduled_start' => $start,
+                'scheduled_end' => $end,
+                'status' => $data['status'],
+                'visit_type' => $data['visit_type'],
+                'notes' => $data['notes'] ?? null,
+            ]);
+        } catch (QueryException $e) {
+            if ($this->isExclusionConflict($e)) {
+                return response()->json([
+                    'message' => 'Scheduling conflict detected for the selected time slot.',
+                    'errors' => [
+                        'dentist_user_id' => ['The selected dentist already has an overlapping appointment during this time slot.'],
+                    ],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            throw $e;
+        }
 
         AuditLog::query()->create([
             'clinic_id' => $clinic->id,
@@ -246,6 +265,8 @@ class AppointmentController extends Controller
             'patient' => static fn ($q) => $q->withTrashed(),
             'dentist',
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => $appointment->visit_type === Appointment::VISIT_TYPE_WALK_IN
@@ -369,7 +390,21 @@ class AppointmentController extends Controller
         $appointment->fill($validated);
         $appointment->scheduled_start = $effectiveStart;
         $appointment->scheduled_end = $effectiveEnd;
-        $appointment->save();
+
+        try {
+            $appointment->save();
+        } catch (QueryException $e) {
+            if ($this->isExclusionConflict($e)) {
+                return response()->json([
+                    'message' => 'Scheduling conflict detected for the selected time slot.',
+                    'errors' => [
+                        'dentist_user_id' => ['The selected dentist already has an overlapping appointment during this time slot.'],
+                    ],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            throw $e;
+        }
 
         AuditLog::query()->create([
             'clinic_id' => $clinic->id,
@@ -387,6 +422,8 @@ class AppointmentController extends Controller
             'patient' => static fn ($q) => $q->withTrashed(),
             'dentist',
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Appointment updated.',
@@ -474,7 +511,20 @@ class AppointmentController extends Controller
         if (array_key_exists('notes', $validated)) {
             $appointment->notes = $validated['notes'];
         }
-        $appointment->save();
+        try {
+            $appointment->save();
+        } catch (QueryException $e) {
+            if ($this->isExclusionConflict($e)) {
+                return response()->json([
+                    'message' => 'Scheduling conflict detected for the selected dentist or chair.',
+                    'errors' => [
+                        'dentist_user_id' => ['The selected dentist already has an overlapping appointment during this time slot.'],
+                    ],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            throw $e;
+        }
 
         AuditLog::query()->create([
             'clinic_id' => $clinic->id,
@@ -491,10 +541,21 @@ class AppointmentController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        AppointmentStatusChanged::dispatch(
+            $clinic->id,
+            $appointment->id,
+            $appointment->patient_id,
+            $previousStatus,
+            $targetStatus,
+            $appointment->dentist_user_id,
+        );
+
         $appointment->load([
             'patient' => static fn ($q) => $q->withTrashed(),
             'dentist',
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => "Appointment transitioned to {$targetStatus}.",
@@ -538,6 +599,8 @@ class AppointmentController extends Controller
             ],
             'ip_address' => $request->ip(),
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Appointment archived (soft-deleted under RA 9484 retention policy).',
@@ -588,7 +651,21 @@ class AppointmentController extends Controller
 
         $appointment->status = Appointment::STATUS_SCHEDULED;
         $appointment->decline_reason = null;
-        $appointment->save();
+
+        try {
+            $appointment->save();
+        } catch (QueryException $e) {
+            if ($this->isExclusionConflict($e)) {
+                return response()->json([
+                    'message' => 'Scheduling conflict detected for the selected time slot.',
+                    'errors' => [
+                        'dentist_user_id' => ['The selected dentist already has an overlapping appointment during this time slot.'],
+                    ],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            throw $e;
+        }
 
         AuditLog::query()->create([
             'clinic_id' => $clinic->id,
@@ -604,10 +681,19 @@ class AppointmentController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        AppointmentApproved::dispatch(
+            $clinic->id,
+            $appointment->id,
+            $appointment->patient_id,
+            $user->id,
+        );
+
         $appointment->load([
             'patient' => static fn ($q) => $q->withTrashed(),
             'dentist',
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Online booking request approved.',
@@ -668,10 +754,19 @@ class AppointmentController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        AppointmentDeclined::dispatch(
+            $clinic->id,
+            $appointment->id,
+            $appointment->patient_id,
+            $reason,
+        );
+
         $appointment->load([
             'patient' => static fn ($q) => $q->withTrashed(),
             'dentist',
         ]);
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Online booking request declined.',
@@ -753,6 +848,14 @@ class AppointmentController extends Controller
             ->exists();
     }
 
+    private function isExclusionConflict(QueryException $e): bool
+    {
+        $sqlState = (string) ($e->errorInfo[0] ?? $e->getCode());
+
+        return $sqlState === '23P01'
+            || str_contains($e->getMessage(), 'appointments_no_overlapping_active_dentist_slot');
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -770,6 +873,8 @@ class AppointmentController extends Controller
             'visit_type' => $appointment->visit_type,
             'notes' => $appointment->notes,
             'decline_reason' => $appointment->decline_reason,
+            'appointment_series_id' => $appointment->appointment_series_id,
+            'recurrence_rule' => $appointment->recurrence_rule,
             'created_at' => $appointment->created_at?->toIso8601String(),
             'updated_at' => $appointment->updated_at?->toIso8601String(),
             'deleted_at' => $appointment->deleted_at?->toIso8601String(),

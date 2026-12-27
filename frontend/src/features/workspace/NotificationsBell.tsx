@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, CheckCheck, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ArrowUpRight, Bell, CheckCheck, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useInRouterContext, useNavigate } from 'react-router-dom'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
 import {
   type InAppNotificationRecord,
   fetchNotifications,
@@ -14,6 +16,21 @@ export interface NotificationsBellProps {
   clinicSlug: string
   className?: string
   align?: 'left' | 'right'
+  onNavigate?: (actionUrl: string) => void
+}
+
+function RouterNavigateBridge({ onReady }: { onReady: (fn: (to: string) => void) => void }) {
+  const navigate = useNavigate()
+  useEffect(() => {
+    onReady((to: string) => {
+      navigate(to)
+    })
+  }, [navigate, onReady])
+  return null
+}
+
+function isSafeRelativeActionUrl(url: string | null | undefined): url is string {
+  return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//')
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -39,10 +56,16 @@ export function NotificationsBell({
   clinicSlug,
   className = '',
   align = 'right',
+  onNavigate,
 }: NotificationsBellProps) {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const inRouter = useInRouterContext()
+  const routerNavigateRef = useRef<((to: string) => void) | null>(null)
+  const handleRouterReady = useCallback((fn: (to: string) => void) => {
+    routerNavigateRef.current = fn
+  }, [])
   const queryKey = notificationsQueryKey(clinicSlug)
 
   const { data, isLoading, isError } = useQuery({
@@ -50,6 +73,9 @@ export function NotificationsBell({
     queryFn: () => fetchNotifications(token, clinicSlug),
     enabled: Boolean(token && clinicSlug),
     staleTime: 30_000,
+    refetchInterval: () =>
+      typeof document !== 'undefined' && document.visibilityState === 'hidden' ? false : 30_000,
+    refetchIntervalInBackground: false,
     retry: false,
   })
 
@@ -100,10 +126,20 @@ export function NotificationsBell({
     if (item.read_at === null && !markReadMutation.isPending) {
       markReadMutation.mutate(item.id)
     }
+
+    if (isSafeRelativeActionUrl(item.action_url)) {
+      setOpen(false)
+      if (onNavigate) {
+        onNavigate(item.action_url)
+      } else if (routerNavigateRef.current) {
+        routerNavigateRef.current(item.action_url)
+      }
+    }
   }
 
   return (
     <div ref={containerRef} className={`relative shrink-0 ${className}`}>
+      {inRouter && <RouterNavigateBridge onReady={handleRouterReady} />}
       <button
         type="button"
         aria-label="Notifications"
@@ -193,9 +229,12 @@ export function NotificationsBell({
 
           <div className="max-h-80 space-y-2 overflow-y-auto p-3">
             {isLoading ? (
-              <p className="py-4 text-center text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-                Loading notifications…
-              </p>
+              <SkeletonBlock
+                variant="rows"
+                count={3}
+                itemHeightClassName="min-h-[56px]"
+                label="Loading notifications…"
+              />
             ) : isError ? (
               <p className="py-4 text-center text-xs" style={{ color: 'var(--hc-on-muted)' }}>
                 Unable to load notifications right now.
@@ -250,6 +289,15 @@ export function NotificationsBell({
                     >
                       {item.body}
                     </p>
+                    {isSafeRelativeActionUrl(item.action_url) && (
+                      <span
+                        className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold"
+                        style={{ color: 'var(--hc-primary)' }}
+                      >
+                        Open
+                        <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                      </span>
+                    )}
                   </button>
                 )
               })

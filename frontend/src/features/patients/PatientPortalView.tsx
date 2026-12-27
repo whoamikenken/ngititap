@@ -9,6 +9,7 @@ import {
   UserPen,
 } from 'lucide-react'
 import { useState } from 'react'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
 import { fetchMyPatientProfile } from '../../lib/api'
 import { NotificationsBell } from '../workspace/NotificationsBell'
 import { AllergyAlertBanner } from './AllergyAlertBanner'
@@ -80,9 +81,11 @@ export function PatientPortalView({ token, clinicSlug, clinicName }: PatientPort
 
   if (isLoading) {
     return (
-      <div className="hc-card p-6 text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-        Loading your patient chart…
-      </div>
+      <SkeletonBlock
+        variant="cards"
+        count={3}
+        label="Loading your patient chart…"
+      />
     )
   }
 

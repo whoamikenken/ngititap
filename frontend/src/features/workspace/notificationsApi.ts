@@ -14,6 +14,7 @@ export interface InAppNotificationRecord {
   title: string
   body: string
   category: InAppNotificationCategory | string
+  action_url?: string | null
   read_at: string | null
   created_at: string | null
   updated_at?: string | null

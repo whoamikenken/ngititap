@@ -52,6 +52,7 @@ class RegisterPatientRequest extends FormRequest
             'ra_10173_privacy_consent' => ['required', 'boolean'],
             'consent_version' => ['nullable', 'string', 'max:64'],
             'otp_code' => ['nullable', 'string', 'regex:/^\d{6}$/'],
+            'claim_token' => ['nullable', 'string', 'min:16', 'max:128'],
         ];
     }
 

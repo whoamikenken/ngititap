@@ -29,6 +29,13 @@ export interface OfflineMetaRecord {
   updatedAt: string
 }
 
+export interface LocalIdMapRecord {
+  localId: string
+  serverId: string
+  entityType: 'patient' | 'appointment'
+  createdAt: string
+}
+
 export interface CachedPatientRow {
   id: string
   lastName: string
@@ -71,6 +78,7 @@ export class NgitiTapClinicDb extends Dexie {
   patientsCache!: EntityTable<CachedPatientRow, 'id'>
   appointmentsCache!: EntityTable<CachedAppointmentRow, 'id'>
   odontogramCache!: EntityTable<CachedOdontogramRow, 'id'>
+  localIdMap!: EntityTable<LocalIdMapRecord, 'localId'>
 
   constructor(clinicId: string) {
     super(`ngititap_${clinicId}`)
@@ -102,6 +110,14 @@ export class NgitiTapClinicDb extends Dexie {
       patientsCache: '&id, lastName, phone, updatedAt',
       appointmentsCache: '&id, scheduledStart, status, visitType, updatedAt',
       odontogramCache: '&id, patientId, [patientId+toothFdi], recordedAt',
+    })
+    this.version(6).stores({
+      outbox: '++id, type, status, idempotencyKey, nextRetryAt, createdAt',
+      clinicMeta: '&key, updatedAt',
+      patientsCache: '&id, lastName, phone, updatedAt',
+      appointmentsCache: '&id, scheduledStart, status, visitType, updatedAt',
+      odontogramCache: '&id, patientId, [patientId+toothFdi], recordedAt',
+      localIdMap: '&localId, serverId, createdAt',
     })
   }
 }

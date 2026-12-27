@@ -8,18 +8,25 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreInvoiceRequest;
 use App\Http\Requests\Api\V1\StorePaymentRequest;
 use App\Http\Requests\Api\V1\VoidInvoiceRequest;
+use App\Models\Appointment;
 use App\Models\AuditLog;
 use App\Models\ClinicMembership;
+use App\Models\ClinicProcedure;
+use App\Models\ClinicSequence;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Patient;
 use App\Models\Payment;
+use App\Models\TreatmentItem;
+use App\Models\TreatmentPlan;
 use App\Models\User;
 use App\Services\PhilippineBillingCalculator;
+use App\Support\PaginationHelper;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -54,7 +61,7 @@ class BillingController extends Controller
         }
 
         $query = Invoice::query()
-            ->with(['patient', 'items', 'payments.recordedBy']);
+            ->with(['patient', 'dentist:id,name', 'items.dentist:id,name', 'payments.recordedBy']);
 
         $status = trim((string) $request->query('status', ''));
         if ($status !== '' && in_array($status, [
@@ -87,33 +94,44 @@ class BillingController extends Controller
             });
         }
 
-        $invoices = $query
+        [$perPage, $page] = PaginationHelper::resolveParams($request);
+
+        $paginator = $query
             ->orderByDesc('created_at')
-            ->limit(100)
-            ->get();
+            ->paginate($perPage, ['*'], 'page', $page);
 
-        // Compute clinic-wide ledger KPIs (excluding voided invoices)
-        $activeSummaryRows = Invoice::query()
-            ->where('status', '!=', Invoice::STATUS_VOIDED)
-            ->withSum('payments', 'amount_centavos')
-            ->get(['id', 'total_centavos']);
+        $invoices = collect($paginator->items());
 
-        $totalBilledCentavos = (int) $activeSummaryRows->sum('total_centavos');
-        $totalCollectedCentavos = (int) $activeSummaryRows->sum(
-            static fn (Invoice $inv): int => (int) ($inv->payments_sum_amount_centavos ?? 0)
-        );
-        $totalOutstandingCentavos = (int) $activeSummaryRows->sum(
-            static fn (Invoice $inv): int => max(0, $inv->total_centavos - (int) ($inv->payments_sum_amount_centavos ?? 0))
-        );
+        // Compute clinic-wide ledger KPIs in O(1) memory via PostgreSQL aggregate query (excluding voided invoices)
+        $ledgerTotals = DB::table('invoices')
+            ->leftJoinSub(
+                DB::table('payments')
+                    ->where('clinic_id', $clinic->id)
+                    ->selectRaw('invoice_id, SUM(amount_centavos) AS paid_centavos')
+                    ->groupBy('invoice_id'),
+                'p',
+                'p.invoice_id',
+                '=',
+                'invoices.id'
+            )
+            ->where('invoices.clinic_id', $clinic->id)
+            ->where('invoices.status', '!=', Invoice::STATUS_VOIDED)
+            ->selectRaw('
+                COALESCE(SUM(invoices.total_centavos), 0) AS total_billed_centavos,
+                COALESCE(SUM(COALESCE(p.paid_centavos, 0)), 0) AS total_collected_centavos,
+                COALESCE(SUM(GREATEST(0, invoices.total_centavos - COALESCE(p.paid_centavos, 0))), 0) AS total_outstanding_centavos
+            ')
+            ->first();
 
         return response()->json([
             'data' => $invoices->map(fn (Invoice $invoice): array => $this->serializeInvoice($invoice))->values(),
             'meta' => [
                 'clinic_tax_status' => $clinic->tax_status,
                 'invoice_count' => $invoices->count(),
-                'total_billed_centavos' => $totalBilledCentavos,
-                'total_collected_centavos' => $totalCollectedCentavos,
-                'total_outstanding_centavos' => $totalOutstandingCentavos,
+                'total_billed_centavos' => (int) ($ledgerTotals->total_billed_centavos ?? 0),
+                'total_collected_centavos' => (int) ($ledgerTotals->total_collected_centavos ?? 0),
+                'total_outstanding_centavos' => (int) ($ledgerTotals->total_outstanding_centavos ?? 0),
+                'pagination' => PaginationHelper::meta($paginator),
             ],
         ]);
     }
@@ -143,6 +161,92 @@ class BillingController extends Controller
             ], Response::HTTP_NOT_FOUND);
         }
 
+        $dentistUserId = $data['dentist_user_id'] ?? null;
+        if ($dentistUserId !== null) {
+            $validDentist = ClinicMembership::query()
+                ->where('user_id', $dentistUserId)
+                ->whereIn('role', ClinicMembership::PRACTITIONER_ROLES)
+                ->exists();
+            if (! $validDentist) {
+                return response()->json([
+                    'message' => 'Selected practitioner does not belong to this clinic.',
+                    'errors' => ['dentist_user_id' => ['Selected practitioner does not belong to this clinic.']],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+        }
+
+        $treatmentPlanId = $data['treatment_plan_id'] ?? null;
+        if ($treatmentPlanId !== null) {
+            $validPlan = TreatmentPlan::query()
+                ->where('id', $treatmentPlanId)
+                ->where('patient_id', $patient->id)
+                ->exists();
+            if (! $validPlan) {
+                return response()->json([
+                    'message' => 'Selected treatment plan was not found for this patient.',
+                    'errors' => ['treatment_plan_id' => ['Selected treatment plan was not found for this patient.']],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+        }
+
+        $appointmentId = $data['appointment_id'] ?? null;
+        if ($appointmentId !== null) {
+            $validAppt = Appointment::query()
+                ->where('id', $appointmentId)
+                ->where('patient_id', $patient->id)
+                ->exists();
+            if (! $validAppt) {
+                return response()->json([
+                    'message' => 'Selected appointment was not found for this patient.',
+                    'errors' => ['appointment_id' => ['Selected appointment was not found for this patient.']],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+        }
+
+        // Validate optional item-level foreign keys within this clinic
+        $itemDentistIds = collect($data['items'])->pluck('dentist_user_id')->filter()->unique()->values()->all();
+        if ($itemDentistIds !== []) {
+            $validCount = ClinicMembership::query()
+                ->whereIn('user_id', $itemDentistIds)
+                ->whereIn('role', ClinicMembership::PRACTITIONER_ROLES)
+                ->distinct('user_id')
+                ->count('user_id');
+            if ($validCount !== count($itemDentistIds)) {
+                return response()->json([
+                    'message' => 'One or more item practitioners do not belong to this clinic.',
+                    'errors' => ['items' => ['One or more item practitioners do not belong to this clinic.']],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+        }
+
+        $itemProcedureIds = collect($data['items'])->pluck('procedure_id')->filter()->unique()->values()->all();
+        if ($itemProcedureIds !== []) {
+            $validProcCount = ClinicProcedure::query()->whereIn('id', $itemProcedureIds)->count();
+            if ($validProcCount !== count($itemProcedureIds)) {
+                return response()->json([
+                    'message' => 'One or more selected procedures do not belong to this clinic.',
+                    'errors' => ['items' => ['One or more selected procedures do not belong to this clinic.']],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+        }
+
+        $itemTreatmentIds = collect($data['items'])->pluck('treatment_item_id')->filter()->unique()->values()->all();
+        if ($itemTreatmentIds !== []) {
+            $matchedItems = TreatmentItem::query()->whereIn('id', $itemTreatmentIds)->lockForUpdate()->get();
+            if ($matchedItems->count() !== count($itemTreatmentIds)) {
+                return response()->json([
+                    'message' => 'One or more selected treatment items do not belong to this clinic.',
+                    'errors' => ['items' => ['One or more selected treatment items do not belong to this clinic.']],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+            if ($matchedItems->contains(static fn (TreatmentItem $ti): bool => $ti->billed_at !== null)) {
+                return response()->json([
+                    'message' => 'One or more selected treatment items have already been billed.',
+                    'errors' => ['items' => ['One or more selected treatment items have already been billed.']],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+        }
+
         $isSeniorOrPwd = (bool) ($data['is_senior_or_pwd'] ?? false);
         $computed = $this->calculator->calculateFromLineItems(
             items: $data['items'],
@@ -152,11 +256,14 @@ class BillingController extends Controller
         $calc = $computed['calculation'];
 
         $status = (string) ($data['status'] ?? Invoice::STATUS_ISSUED);
-        $invoiceNumber = $this->generateInvoiceNumber();
+        $invoiceNumber = $this->generateInvoiceNumber($clinic->id);
 
         $invoice = Invoice::query()->create([
             'clinic_id' => $clinic->id,
             'patient_id' => $patient->id,
+            'treatment_plan_id' => $treatmentPlanId,
+            'dentist_user_id' => $dentistUserId,
+            'appointment_id' => $appointmentId,
             'invoice_number' => $invoiceNumber,
             'tax_status_snapshot' => $clinic->tax_status,
             'is_senior_or_pwd' => $isSeniorOrPwd,
@@ -169,15 +276,26 @@ class BillingController extends Controller
             'issued_at' => $status === Invoice::STATUS_ISSUED ? now() : null,
         ]);
 
-        foreach ($computed['items'] as $item) {
+        $billedNow = now();
+        foreach ($computed['items'] as $idx => $item) {
+            $rawItem = $data['items'][$idx] ?? [];
+            $itemTreatmentId = $rawItem['treatment_item_id'] ?? null;
+
             InvoiceItem::query()->create([
                 'clinic_id' => $clinic->id,
                 'invoice_id' => $invoice->id,
+                'treatment_item_id' => $itemTreatmentId,
+                'procedure_id' => $rawItem['procedure_id'] ?? null,
+                'dentist_user_id' => $rawItem['dentist_user_id'] ?? null,
                 'description' => $item['description'],
                 'quantity' => $item['quantity'],
                 'unit_price_centavos' => $item['unit_price_centavos'],
                 'line_total_centavos' => $item['line_total_centavos'],
             ]);
+
+            if ($itemTreatmentId !== null) {
+                TreatmentItem::query()->where('id', $itemTreatmentId)->update(['billed_at' => $billedNow]);
+            }
         }
 
         AuditLog::query()->create([
@@ -189,6 +307,9 @@ class BillingController extends Controller
             'metadata_json' => [
                 'invoice_number' => $invoice->invoice_number,
                 'patient_id' => $patient->id,
+                'treatment_plan_id' => $invoice->treatment_plan_id,
+                'dentist_user_id' => $invoice->dentist_user_id,
+                'appointment_id' => $invoice->appointment_id,
                 'tax_status_snapshot' => $invoice->tax_status_snapshot,
                 'is_senior_or_pwd' => $invoice->is_senior_or_pwd,
                 'subtotal_centavos' => $invoice->subtotal_centavos,
@@ -200,9 +321,11 @@ class BillingController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'Invoice created successfully.',
-            'invoice' => $this->serializeInvoice($invoice->load(['patient', 'items', 'payments.recordedBy'])),
+            'invoice' => $this->serializeInvoice($invoice->load(['patient', 'dentist:id,name', 'items.dentist:id,name', 'payments.recordedBy'])),
         ], Response::HTTP_CREATED);
     }
 
@@ -223,7 +346,7 @@ class BillingController extends Controller
         }
 
         $invoice = Invoice::query()
-            ->with(['patient', 'items', 'payments.recordedBy'])
+            ->with(['patient', 'dentist:id,name', 'items.dentist:id,name', 'payments.recordedBy'])
             ->find($invoiceId);
 
         if ($invoice === null) {
@@ -329,8 +452,10 @@ class BillingController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
-        $freshInvoice = $invoice->fresh(['patient', 'items', 'payments.recordedBy']);
+        $freshInvoice = $invoice->fresh(['patient', 'dentist:id,name', 'items.dentist:id,name', 'payments.recordedBy']);
         $payment->load('recordedBy');
+
+        $clinic->forgetOverviewCache();
 
         return response()->json([
             'message' => 'Payment recorded successfully.',
@@ -388,9 +513,11 @@ class BillingController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'Invoice voided successfully.',
-            'invoice' => $this->serializeInvoice($invoice->load(['patient', 'items', 'payments.recordedBy'])),
+            'invoice' => $this->serializeInvoice($invoice->load(['patient', 'dentist:id,name', 'items.dentist:id,name', 'payments.recordedBy'])),
         ]);
     }
 
@@ -411,7 +538,7 @@ class BillingController extends Controller
         }
 
         $invoice = Invoice::query()
-            ->with(['patient', 'items', 'payments.recordedBy'])
+            ->with(['patient', 'dentist:id,name', 'items.dentist:id,name', 'payments.recordedBy'])
             ->lockForUpdate()
             ->find($invoiceId);
 
@@ -434,7 +561,7 @@ class BillingController extends Controller
             ]);
         }
 
-        $orNumber = $this->generateOfficialReceiptNumber();
+        $orNumber = $this->generateOfficialReceiptNumber($clinic->id);
         $issuedAt = now();
 
         $invoice->official_receipt_number = $orNumber;
@@ -457,6 +584,8 @@ class BillingController extends Controller
             'ip_address' => $request->ip(),
         ]);
 
+        $clinic->forgetOverviewCache();
+
         return response()->json([
             'message' => 'BIR Official Receipt issued successfully.',
             'official_receipt_number' => $orNumber,
@@ -477,27 +606,25 @@ class BillingController extends Controller
             ->exists();
     }
 
-    private function generateInvoiceNumber(): string
+    private function generateInvoiceNumber(string $clinicId): string
     {
         $year = now()->format('Y');
-        $sequence = Invoice::query()->count() + 1;
 
         do {
+            $sequence = ClinicSequence::nextValue($clinicId, "invoice:{$year}");
             $candidate = sprintf('INV-%s-%04d', $year, $sequence);
-            $sequence++;
         } while (Invoice::query()->where('invoice_number', $candidate)->exists());
 
         return $candidate;
     }
 
-    private function generateOfficialReceiptNumber(): string
+    private function generateOfficialReceiptNumber(string $clinicId): string
     {
         $year = now()->format('Y');
-        $sequence = Invoice::query()->whereNotNull('official_receipt_number')->count() + 1;
 
         do {
+            $sequence = ClinicSequence::nextValue($clinicId, "or:{$year}");
             $candidate = sprintf('OR-%s-%04d', $year, $sequence);
-            $sequence++;
         } while (Invoice::query()->where('official_receipt_number', $candidate)->exists());
 
         return $candidate;
@@ -524,6 +651,10 @@ class BillingController extends Controller
             'id' => $invoice->id,
             'clinic_id' => $invoice->clinic_id,
             'patient_id' => $invoice->patient_id,
+            'treatment_plan_id' => $invoice->treatment_plan_id,
+            'dentist_user_id' => $invoice->dentist_user_id,
+            'dentist_name' => $invoice->relationLoaded('dentist') ? $invoice->dentist?->name : null,
+            'appointment_id' => $invoice->appointment_id,
             'patient' => $invoice->relationLoaded('patient') && $invoice->patient !== null
                 ? [
                     'id' => $invoice->patient->id,
@@ -556,6 +687,10 @@ class BillingController extends Controller
             'items' => $invoice->relationLoaded('items')
                 ? $invoice->items->map(static fn (InvoiceItem $item): array => [
                     'id' => $item->id,
+                    'treatment_item_id' => $item->treatment_item_id,
+                    'procedure_id' => $item->procedure_id,
+                    'dentist_user_id' => $item->dentist_user_id,
+                    'dentist_name' => $item->relationLoaded('dentist') ? $item->dentist?->name : null,
                     'description' => $item->description,
                     'quantity' => $item->quantity,
                     'unit_price_centavos' => $item->unit_price_centavos,

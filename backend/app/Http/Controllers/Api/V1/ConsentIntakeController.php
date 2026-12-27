@@ -13,10 +13,12 @@ use App\Models\PatientConsent;
 use App\Models\PatientFile;
 use App\Models\User;
 use App\Services\SealedConsentPdfService;
+use App\Support\PaginationHelper;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -48,7 +50,11 @@ class ConsentIntakeController extends Controller
 
         $search = trim((string) $request->query('q', ''));
         $missingOnly = $request->boolean('missing');
+        $includeSignedUrls = $request->has('include_signed_urls')
+            ? $request->boolean('include_signed_urls')
+            : true;
         $expiresAt = now()->addSeconds(PatientFile::SIGNED_URL_TTL_SECONDS);
+        [$perPage, $page] = PaginationHelper::resolveParams($request);
 
         $missingPatientsQuery = Patient::query()
             ->whereDoesntHave('consents');
@@ -70,6 +76,12 @@ class ConsentIntakeController extends Controller
             ->get();
 
         $serializedConsents = [];
+        $paginationMeta = [
+            'current_page' => $page,
+            'per_page' => $perPage,
+            'total' => 0,
+            'last_page' => 1,
+        ];
 
         if (! $missingOnly) {
             $consentsQuery = PatientConsent::query()
@@ -100,14 +112,15 @@ class ConsentIntakeController extends Controller
                 });
             }
 
-            $consents = $consentsQuery
+            $paginator = $consentsQuery
                 ->orderByDesc('consented_at')
                 ->orderByDesc('created_at')
-                ->limit(200)
-                ->get();
+                ->paginate($perPage, ['*'], 'page', $page);
 
-            $serializedConsents = $consents
-                ->map(fn (PatientConsent $consent): array => $this->serializeConsent($consent, $expiresAt))
+            $paginationMeta = PaginationHelper::meta($paginator);
+
+            $serializedConsents = collect($paginator->items())
+                ->map(fn (PatientConsent $consent): array => $this->serializeConsent($consent, $expiresAt, $includeSignedUrls))
                 ->values()
                 ->all();
         }
@@ -127,7 +140,63 @@ class ConsentIntakeController extends Controller
                 'patients_with_consent' => $patientsWithConsent,
                 'patients_missing_consent' => $patientsMissingConsentCount,
                 'signed_url_ttl_seconds' => PatientFile::SIGNED_URL_TTL_SECONDS,
+                'pagination' => $paginationMeta,
             ],
+        ]);
+    }
+
+    /**
+     * GET /api/v1/consents/{consentId}/signed-url
+     * Staff-only on-demand minting of 5-minute signed URLs for a consent's sealed PDF & e-signature.
+     */
+    public function signedUrl(Request $request, string $consentId): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        if (! $this->hasStaffRole($user)) {
+            return response()->json([
+                'message' => 'Only clinic staff may request consent signed URLs.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $consent = PatientConsent::query()
+            ->with(['sealedPdfFile', 'signatureFile'])
+            ->find($consentId);
+
+        if ($consent === null) {
+            return response()->json(['message' => 'Consent record not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        $expiresAt = now()->addSeconds(PatientFile::SIGNED_URL_TTL_SECONDS);
+        $sealedPdfUrl = $this->mintSignedUrl($consent->sealedPdfFile, $expiresAt);
+        $signatureUrl = $this->mintSignedUrl($consent->signatureFile, $expiresAt);
+
+        AuditLog::query()->create([
+            'clinic_id' => $clinic->id,
+            'actor_user_id' => $user->id,
+            'action' => 'patient_consent.signed_url_issued',
+            'auditable_type' => PatientConsent::class,
+            'auditable_id' => $consent->id,
+            'metadata_json' => [
+                'patient_id' => $consent->patient_id,
+                'sealed_pdf_file_id' => $consent->sealed_pdf_file_id,
+                'signature_file_id' => $consent->signature_file_id,
+                'ttl_seconds' => PatientFile::SIGNED_URL_TTL_SECONDS,
+                'expires_at' => $expiresAt->toIso8601String(),
+            ],
+            'ip_address' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'consent_id' => $consent->id,
+            'sealed_pdf_file_id' => $consent->sealed_pdf_file_id,
+            'sealed_pdf_url' => $sealedPdfUrl,
+            'sealed_pdf_expires_at' => $sealedPdfUrl !== null ? $expiresAt->toIso8601String() : null,
+            'signature_file_id' => $consent->signature_file_id,
+            'signature_url' => $signatureUrl,
+            'ttl_seconds' => PatientFile::SIGNED_URL_TTL_SECONDS,
         ]);
     }
 
@@ -231,10 +300,6 @@ class ConsentIntakeController extends Controller
                 $patient->id,
                 $consent->id,
             );
-            Storage::disk('s3')->put($sigStorageKey, $signatureBytes, [
-                'visibility' => 'private',
-                'ContentType' => 'image/png',
-            ]);
 
             $signatureFile = PatientFile::query()->create([
                 'clinic_id' => $clinic->id,
@@ -251,6 +316,14 @@ class ConsentIntakeController extends Controller
 
             $consent->signature_file_id = $signatureFile->id;
             $consent->save();
+
+            // Defer S3/MinIO signature upload until after the PostgreSQL transaction commits
+            DB::afterCommit(static function () use ($sigStorageKey, $signatureBytes): void {
+                Storage::disk('s3')->put($sigStorageKey, $signatureBytes, [
+                    'visibility' => 'private',
+                    'ContentType' => 'image/png',
+                ]);
+            });
         }
 
         $sealedPdfFile = $this->sealedConsentPdfService->generateAndStore(
@@ -282,6 +355,8 @@ class ConsentIntakeController extends Controller
         $consent->setRelation('patient', $patient);
         $consent->setRelation('sealedPdfFile', $sealedPdfFile);
         $consent->setRelation('signatureFile', $signatureFile);
+
+        $clinic->forgetOverviewCache();
 
         $expiresAt = now()->addSeconds(PatientFile::SIGNED_URL_TTL_SECONDS);
 
@@ -316,13 +391,13 @@ class ConsentIntakeController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function serializeConsent(PatientConsent $consent, Carbon $expiresAt): array
+    private function serializeConsent(PatientConsent $consent, Carbon $expiresAt, bool $includeSignedUrls = true): array
     {
         $file = $consent->relationLoaded('sealedPdfFile') ? $consent->sealedPdfFile : null;
-        $signedUrl = $this->mintSignedUrl($file, $expiresAt);
+        $signedUrl = $includeSignedUrls ? $this->mintSignedUrl($file, $expiresAt) : null;
 
         $sigFile = $consent->relationLoaded('signatureFile') ? $consent->signatureFile : null;
-        $sigSignedUrl = $this->mintSignedUrl($sigFile, $expiresAt);
+        $sigSignedUrl = $includeSignedUrls ? $this->mintSignedUrl($sigFile, $expiresAt) : null;
 
         return [
             'id' => $consent->id,

@@ -9,6 +9,7 @@ import {
   ScanLine,
 } from 'lucide-react'
 import { useState } from 'react'
+import { SkeletonBlock } from '../../../components/SkeletonBlock'
 import {
   type PatientSelfFileCategory,
   fetchPatientPortalFiles,
@@ -134,9 +135,12 @@ export function XraysFilesTab({ token, clinicSlug }: XraysFilesTabProps) {
       </div>
 
       {filesQuery.isLoading ? (
-        <div className="hc-card p-6 text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-          Loading your clinical attachments…
-        </div>
+        <SkeletonBlock
+          variant="cards"
+          count={2}
+          gridClassName="grid-cols-1 gap-4 md:grid-cols-2"
+          label="Loading your clinical attachments…"
+        />
       ) : filesQuery.isError ? (
         <div
           role="alert"

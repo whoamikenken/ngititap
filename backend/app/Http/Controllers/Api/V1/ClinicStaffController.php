@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -120,37 +121,46 @@ class ClinicStaffController extends Controller
             ], Response::HTTP_FORBIDDEN);
         }
 
-        $practitioners = ClinicMembership::query()
-            ->with('user:id,name')
-            ->whereIn('role', ClinicMembership::PRACTITIONER_ROLES)
-            ->where('is_active', true)
-            ->get()
-            ->filter(static fn (ClinicMembership $membership): bool => $membership->user !== null)
-            ->sortBy(static function (ClinicMembership $membership): array {
-                return [
-                    self::ROLE_SORT_ORDER[$membership->role] ?? 99,
-                    strtolower($membership->user?->name ?? ''),
-                ];
-            })
-            ->values();
+        $payload = Cache::remember(
+            $clinic->dentistsCacheKey(),
+            now()->addMinutes(5),
+            static function (): array {
+                $practitioners = ClinicMembership::query()
+                    ->with('user:id,name')
+                    ->whereIn('role', ClinicMembership::PRACTITIONER_ROLES)
+                    ->where('is_active', true)
+                    ->get()
+                    ->filter(static fn (ClinicMembership $membership): bool => $membership->user !== null)
+                    ->sortBy(static function (ClinicMembership $membership): array {
+                        return [
+                            self::ROLE_SORT_ORDER[$membership->role] ?? 99,
+                            strtolower($membership->user?->name ?? ''),
+                        ];
+                    })
+                    ->values();
 
-        return response()->json([
-            'data' => $practitioners
-                ->map(static fn (ClinicMembership $membership): array => [
-                    'user_id' => $membership->user_id,
-                    'name' => $membership->user?->name,
-                    'role' => $membership->role,
-                    'specialty' => $membership->specialty,
-                    'prc_license_number' => $membership->prc_license_number,
-                    'chair_assignment' => $membership->chair_assignment,
-                    'availability_json' => array_values($membership->availability_json ?? []),
-                    'avatar_url' => $membership->avatar_url,
-                ])
-                ->values(),
-            'meta' => [
-                'total' => $practitioners->count(),
-            ],
-        ]);
+                return [
+                    'data' => $practitioners
+                        ->map(static fn (ClinicMembership $membership): array => [
+                            'user_id' => $membership->user_id,
+                            'name' => $membership->user?->name,
+                            'role' => $membership->role,
+                            'specialty' => $membership->specialty,
+                            'prc_license_number' => $membership->prc_license_number,
+                            'chair_assignment' => $membership->chair_assignment,
+                            'availability_json' => array_values($membership->availability_json ?? []),
+                            'avatar_url' => $membership->avatar_url,
+                        ])
+                        ->values()
+                        ->all(),
+                    'meta' => [
+                        'total' => $practitioners->count(),
+                    ],
+                ];
+            }
+        );
+
+        return response()->json($payload);
     }
 
     /**
@@ -273,6 +283,8 @@ class ClinicStaffController extends Controller
             ],
             'ip_address' => $request->ip(),
         ]);
+
+        $clinic->forgetDentistsCache();
 
         return response()->json([
             'message' => $reactivated
@@ -426,6 +438,8 @@ class ClinicStaffController extends Controller
             ]);
         }
 
+        $clinic->forgetDentistsCache();
+
         $remainingActiveOwners = ClinicMembership::query()
             ->where('role', ClinicMembership::ROLE_OWNER)
             ->where('is_active', true)
@@ -475,13 +489,17 @@ class ClinicStaffController extends Controller
 
         $file = $request->file('avatar');
         $ext = strtolower((string) ($file->guessExtension() ?: $file->getClientOriginalExtension() ?: 'png'));
-        $path = sprintf('avatars/%s/%s-%s.%s', $clinic->id, $membership->id, Str::random(10), $ext);
+        $directory = sprintf('avatars/%s', $clinic->id);
+        $filename = sprintf('%s-%s.%s', $membership->id, Str::random(10), $ext);
+        $path = sprintf('%s/%s', $directory, $filename);
 
-        Storage::disk('public')->put($path, $file->getContent(), ['visibility' => 'public']);
+        Storage::disk('public')->putFileAs($directory, $file, $filename, ['visibility' => 'public']);
         $avatarUrl = Storage::disk('public')->url($path);
 
         $membership->avatar_url = $avatarUrl;
         $membership->save();
+
+        $clinic->forgetDentistsCache();
 
         AuditLog::query()->create([
             'clinic_id' => $clinic->id,

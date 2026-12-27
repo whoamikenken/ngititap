@@ -15,6 +15,8 @@ import {
   X,
 } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
+import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import {
   ApiRequestError,
   apiRequest,
@@ -144,6 +146,7 @@ export function RemindersQueueView({
 
   // Filter state
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 250)
   const [typeFilter, setTypeFilter] = useState<ReminderType | 'all'>('all')
   const [statusFilter, setStatusFilter] = useState<ReminderStatus | 'all'>('all')
   const [channelFilter, setChannelFilter] = useState<ReminderChannel | 'all'>('all')
@@ -171,10 +174,10 @@ export function RemindersQueueView({
     error,
     isFetching,
   } = useQuery({
-    queryKey: ['clinic', clinicSlug, 'reminders', search, typeFilter, statusFilter, channelFilter],
+    queryKey: ['clinic', clinicSlug, 'reminders', debouncedSearch, typeFilter, statusFilter, channelFilter],
     queryFn: () =>
       fetchReminders(token, clinicSlug, {
-        q: search,
+        q: debouncedSearch,
         type: typeFilter,
         status: statusFilter,
         channel: channelFilter,
@@ -725,20 +728,45 @@ export function RemindersQueueView({
 
       {/* Reminder Queue List */}
       {isLoading ? (
-        <div className="rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-          Loading clinic reminders…
-        </div>
+        <SkeletonBlock variant="rows" count={4} label="Loading clinic reminders..." />
       ) : isError ? (
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
           {error instanceof Error ? error.message : 'Unable to load reminders.'}
         </div>
       ) : reminders.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center space-y-2">
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center space-y-3">
           <CalendarClock className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" />
           <p className="text-sm font-semibold text-slate-800">No reminders match the current filters</p>
           <p className="text-xs text-slate-600 max-w-md mx-auto">
             Schedule a 24-hour appointment notice, 6-month preventive recall, or orthodontic braces adjustment reminder to start tracking deliveries.
           </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {(search || typeFilter !== 'all' || statusFilter !== 'all' || channelFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('')
+                  setTypeFilter('all')
+                  setStatusFilter('all')
+                  setChannelFilter('all')
+                }}
+                className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold"
+              >
+                Clear Filters
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowCreateForm(true)
+                setErrorMsg(null)
+              }}
+              className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Create First Reminder
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-3">

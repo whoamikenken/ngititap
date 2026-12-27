@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { AlertTriangle, Plus, Trash2, X } from 'lucide-react'
+import { AccessibleModal } from '../../components/AccessibleModal'
 import { ApiRequestError } from '../../lib/api'
 import {
   AVAILABILITY_DAYS,
@@ -215,11 +216,10 @@ export function InviteStaffModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="invite-staff-modal-title"
+    <AccessibleModal
+      isOpen={isOpen}
+      onClose={onClose}
+      titleId="invite-staff-modal-title"
     >
       <div
         className="w-full max-w-xl rounded-[18px] border p-5 sm:p-6 shadow-xl my-auto max-h-[90vh] overflow-y-auto space-y-5"
@@ -245,7 +245,7 @@ export function InviteStaffModal({
             type="button"
             onClick={onClose}
             aria-label="Close invite modal"
-            className="flex h-8 w-8 items-center justify-center rounded-full border"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border"
             style={{
               borderColor: 'var(--hc-outline)',
               color: 'var(--hc-on-muted)',
@@ -452,7 +452,7 @@ export function InviteStaffModal({
           </div>
         </form>
       </div>
-    </div>
+    </AccessibleModal>
   )
 }
 
@@ -523,11 +523,10 @@ export function EditStaffProfileModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-staff-modal-title"
+    <AccessibleModal
+      isOpen={Boolean(member)}
+      onClose={onClose}
+      titleId="edit-staff-modal-title"
     >
       <div
         className="w-full max-w-xl rounded-[18px] border p-5 sm:p-6 shadow-xl my-auto max-h-[90vh] overflow-y-auto space-y-5"
@@ -553,7 +552,7 @@ export function EditStaffProfileModal({
             type="button"
             onClick={onClose}
             aria-label="Close edit profile modal"
-            className="flex h-8 w-8 items-center justify-center rounded-full border"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border"
             style={{
               borderColor: 'var(--hc-outline)',
               color: 'var(--hc-on-muted)',
@@ -726,6 +725,6 @@ export function EditStaffProfileModal({
           </div>
         </form>
       </div>
-    </div>
+    </AccessibleModal>
   )
 }

@@ -2,15 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\AppointmentAvailabilityController;
 use App\Http\Controllers\Api\V1\AppointmentController;
+use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\AuthVerificationController;
 use App\Http\Controllers\Api\V1\BillingController;
 use App\Http\Controllers\Api\V1\CarePacketController;
 use App\Http\Controllers\Api\V1\ClinicalNoteController;
+use App\Http\Controllers\Api\V1\ClinicBlockedTimeController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
+use App\Http\Controllers\Api\V1\ClinicProcedureController;
 use App\Http\Controllers\Api\V1\ClinicSettingsController;
 use App\Http\Controllers\Api\V1\ClinicStaffController;
+use App\Http\Controllers\Api\V1\CommissionPayoutController;
 use App\Http\Controllers\Api\V1\ConsentIntakeController;
 use App\Http\Controllers\Api\V1\DashboardOverviewController;
 use App\Http\Controllers\Api\V1\HmoClaimController;
@@ -161,6 +166,9 @@ Route::prefix('v1')->group(function (): void {
             // Digital Consent & Intake Admin (RA 10173 compliance registry + chairside capture)
             Route::get('/consents', [ConsentIntakeController::class, 'index'])
                 ->name('api.v1.consents.index');
+            Route::get('/consents/{consentId}/signed-url', [ConsentIntakeController::class, 'signedUrl'])
+                ->whereUuid('consentId')
+                ->name('api.v1.consents.signed-url');
             Route::post('/patients/{patientId}/consents', [ConsentIntakeController::class, 'store'])
                 ->whereUuid('patientId')
                 ->name('api.v1.patients.consents.store');
@@ -292,18 +300,21 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/invoices', [BillingController::class, 'index'])
                 ->name('api.v1.invoices.index');
             Route::post('/invoices', [BillingController::class, 'store'])
+                ->middleware('idempotent')
                 ->name('api.v1.invoices.store');
             Route::get('/invoices/{invoiceId}', [BillingController::class, 'show'])
                 ->whereUuid('invoiceId')
                 ->name('api.v1.invoices.show');
             Route::post('/invoices/{invoiceId}/payments', [BillingController::class, 'storePayment'])
                 ->whereUuid('invoiceId')
+                ->middleware('idempotent')
                 ->name('api.v1.invoices.payments.store');
             Route::post('/invoices/{invoiceId}/void', [BillingController::class, 'void'])
                 ->whereUuid('invoiceId')
                 ->name('api.v1.invoices.void');
             Route::post('/invoices/{invoiceId}/official-receipt', [BillingController::class, 'issueOfficialReceipt'])
                 ->whereUuid('invoiceId')
+                ->middleware('idempotent')
                 ->name('api.v1.invoices.official-receipt');
 
             // Patient Reminders & Background Delivery Queue (Redis Queues + Mail/SMS adapters)
@@ -378,6 +389,68 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/hmo-claims/{claimId}', [HmoClaimController::class, 'destroy'])
                 ->whereUuid('claimId')
                 ->name('api.v1.hmo-claims.destroy');
+
+            // --- Feature 1 & 5: Clinic Procedure Catalog, Treatment Plan -> Invoice Bridge, & Commission Payout Settlements ---
+            Route::get('/clinic/procedures', [ClinicProcedureController::class, 'index'])
+                ->name('api.v1.clinic.procedures.index');
+            Route::post('/clinic/procedures', [ClinicProcedureController::class, 'store'])
+                ->name('api.v1.clinic.procedures.store');
+            Route::patch('/clinic/procedures/{procedureId}', [ClinicProcedureController::class, 'update'])
+                ->whereUuid('procedureId')
+                ->name('api.v1.clinic.procedures.update');
+            Route::delete('/clinic/procedures/{procedureId}', [ClinicProcedureController::class, 'destroy'])
+                ->whereUuid('procedureId')
+                ->name('api.v1.clinic.procedures.destroy');
+
+            Route::post('/patients/{patientId}/treatment-plans/{planId}/create-invoice', [TreatmentPlanController::class, 'createInvoice'])
+                ->whereUuid(['patientId', 'planId'])
+                ->middleware('idempotent')
+                ->name('api.v1.patients.treatment-plans.create-invoice');
+
+            Route::get('/reports/commission-payouts', [CommissionPayoutController::class, 'index'])
+                ->name('api.v1.reports.commission-payouts.index');
+            Route::post('/reports/commission-payouts', [CommissionPayoutController::class, 'store'])
+                ->name('api.v1.reports.commission-payouts.store');
+            Route::get('/reports/commission-payouts/{payoutId}', [CommissionPayoutController::class, 'show'])
+                ->whereUuid('payoutId')
+                ->name('api.v1.reports.commission-payouts.show');
+            Route::post('/reports/commission-payouts/{payoutId}/finalize', [CommissionPayoutController::class, 'finalize'])
+                ->whereUuid('payoutId')
+                ->name('api.v1.reports.commission-payouts.finalize');
+            Route::post('/reports/commission-payouts/{payoutId}/mark-paid', [CommissionPayoutController::class, 'markPaid'])
+                ->whereUuid('payoutId')
+                ->name('api.v1.reports.commission-payouts.mark-paid');
+            Route::delete('/reports/commission-payouts/{payoutId}', [CommissionPayoutController::class, 'destroy'])
+                ->whereUuid('payoutId')
+                ->name('api.v1.reports.commission-payouts.destroy');
+
+            // --- Feature 2 & 6 ---
+            Route::get('/appointments/available-slots', [AppointmentAvailabilityController::class, 'availableSlots'])
+                ->name('api.v1.appointments.available-slots');
+            Route::post('/appointments/series', [AppointmentAvailabilityController::class, 'storeSeries'])
+                ->middleware('idempotent')
+                ->name('api.v1.appointments.series.store');
+            Route::delete('/appointments/series/{seriesId}', [AppointmentAvailabilityController::class, 'cancelSeries'])
+                ->whereUuid('seriesId')
+                ->name('api.v1.appointments.series.cancel');
+            Route::get('/clinic/blocked-times', [ClinicBlockedTimeController::class, 'index'])
+                ->name('api.v1.clinic.blocked-times.index');
+            Route::post('/clinic/blocked-times', [ClinicBlockedTimeController::class, 'store'])
+                ->name('api.v1.clinic.blocked-times.store');
+            Route::delete('/clinic/blocked-times/{id}', [ClinicBlockedTimeController::class, 'destroy'])
+                ->whereUuid('id')
+                ->name('api.v1.clinic.blocked-times.destroy');
+
+            // --- Feature 3 & 7 ---
+            Route::get('/audit-logs', [AuditLogController::class, 'index'])
+                ->name('api.v1.audit-logs.index');
+            Route::get('/audit-logs/export', [AuditLogController::class, 'export'])
+                ->name('api.v1.audit-logs.export');
+            Route::get('/patients/duplicates', [PatientController::class, 'duplicates'])
+                ->name('api.v1.patients.duplicates');
+            Route::post('/patients/{patientId}/portal-invite', [PatientController::class, 'portalInvite'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.portal-invite');
         });
     });
 });

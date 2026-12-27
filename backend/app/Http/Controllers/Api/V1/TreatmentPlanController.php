@@ -5,14 +5,20 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\CreateInvoiceFromTreatmentPlanRequest;
 use App\Http\Requests\Api\V1\StoreTreatmentItemRequest;
 use App\Http\Requests\Api\V1\StoreTreatmentPlanRequest;
 use App\Http\Requests\Api\V1\UpdateTreatmentItemRequest;
 use App\Http\Requests\Api\V1\UpdateTreatmentPlanRequest;
 use App\Models\AuditLog;
+use App\Models\ClinicMembership;
+use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\Patient;
 use App\Models\TreatmentItem;
 use App\Models\TreatmentPlan;
+use App\Services\Billing\CreateInvoiceFromTreatmentPlanAction;
+use App\Services\PhilippineBillingCalculator;
 use App\Support\ToothNotation;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -25,6 +31,8 @@ class TreatmentPlanController extends Controller
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
+        private readonly CreateInvoiceFromTreatmentPlanAction $createInvoiceAction,
+        private readonly PhilippineBillingCalculator $billingCalculator,
     ) {}
 
     /**
@@ -709,6 +717,102 @@ class TreatmentPlanController extends Controller
     }
 
     /**
+     * POST /api/v1/patients/{patientId}/treatment-plans/{planId}/create-invoice
+     * Staff-only bridge converting unbilled completed (or explicitly selected) treatment items into an invoice.
+     */
+    public function createInvoice(
+        CreateInvoiceFromTreatmentPlanRequest $request,
+        string $patientId,
+        string $planId,
+    ): JsonResponse {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        $isStaff = ClinicMembership::query()
+            ->where('user_id', $user->id)
+            ->whereIn('role', ClinicMembership::STAFF_ROLES)
+            ->where('is_active', true)
+            ->exists();
+
+        if (! $isStaff) {
+            return response()->json([
+                'message' => 'Only clinic staff may create invoices from treatment plans.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $patient = Patient::withTrashed()->find($patientId);
+        if ($patient === null) {
+            return response()->json(['message' => 'Patient not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        $plan = TreatmentPlan::query()
+            ->where('patient_id', $patient->id)
+            ->find($planId);
+
+        if ($plan === null) {
+            return response()->json(['message' => 'Treatment plan not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        $result = $this->createInvoiceAction->execute(
+            clinic: $clinic,
+            actor: $user,
+            plan: $plan,
+            payload: $request->validated(),
+            ipAddress: $request->ip(),
+        );
+
+        /** @var Invoice $invoice */
+        $invoice = $result['invoice'];
+        $breakdown = $this->billingCalculator->calculate(
+            subtotalCentavos: $invoice->subtotal_centavos,
+            taxStatus: $invoice->tax_status_snapshot,
+            isSeniorOrPwd: $invoice->is_senior_or_pwd,
+        );
+
+        return response()->json([
+            'message' => 'Invoice created from treatment plan items.',
+            'billed_item_ids' => $result['billed_item_ids'],
+            'invoice' => [
+                'id' => $invoice->id,
+                'clinic_id' => $invoice->clinic_id,
+                'patient_id' => $invoice->patient_id,
+                'treatment_plan_id' => $invoice->treatment_plan_id,
+                'dentist_user_id' => $invoice->dentist_user_id,
+                'dentist_name' => $invoice->dentist?->name,
+                'appointment_id' => $invoice->appointment_id,
+                'invoice_number' => $invoice->invoice_number,
+                'tax_status_snapshot' => $invoice->tax_status_snapshot,
+                'is_senior_or_pwd' => $invoice->is_senior_or_pwd,
+                'senior_pwd_id_number' => $invoice->senior_pwd_id_number,
+                'subtotal_centavos' => $invoice->subtotal_centavos,
+                'vatable_sales_centavos' => $breakdown->vatableSalesCentavos,
+                'vat_exempt_sales_centavos' => $breakdown->vatExemptSalesCentavos,
+                'less_vat_centavos' => $breakdown->lessVatCentavos,
+                'vat_centavos' => $invoice->vat_centavos,
+                'discount_centavos' => $invoice->discount_centavos,
+                'total_centavos' => $invoice->total_centavos,
+                'amount_paid_centavos' => 0,
+                'balance_due_centavos' => $invoice->total_centavos,
+                'status' => $invoice->status,
+                'issued_at' => $invoice->issued_at?->toIso8601String(),
+                'items' => $invoice->items->map(static fn (InvoiceItem $item): array => [
+                    'id' => $item->id,
+                    'treatment_item_id' => $item->treatment_item_id,
+                    'procedure_id' => $item->procedure_id,
+                    'dentist_user_id' => $item->dentist_user_id,
+                    'dentist_name' => $item->dentist?->name,
+                    'description' => $item->description,
+                    'quantity' => $item->quantity,
+                    'unit_price_centavos' => $item->unit_price_centavos,
+                    'line_total_centavos' => $item->line_total_centavos,
+                ])->values()->all(),
+            ],
+            'treatment_plan' => $this->serializePlan($result['treatment_plan']),
+        ], Response::HTTP_CREATED);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function serializePlan(TreatmentPlan $plan): array
@@ -776,6 +880,7 @@ class TreatmentPlanController extends Controller
             'estimated_cost_centavos' => $item->estimated_cost_centavos,
             'status' => $item->status,
             'sort_order' => $item->sort_order,
+            'billed_at' => $item->billed_at?->toIso8601String(),
             'created_at' => $item->created_at?->toIso8601String(),
             'updated_at' => $item->updated_at?->toIso8601String(),
             'deleted_at' => $item->deleted_at?->toIso8601String(),

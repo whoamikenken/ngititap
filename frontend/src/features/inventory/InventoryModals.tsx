@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { AlertCircle, ArrowDownCircle, ArrowUpCircle, X } from 'lucide-react'
+import { AccessibleModal } from '../../components/AccessibleModal'
 import { ApiRequestError } from '../../lib/api'
 import type { PatientRecord } from '../../types/api'
 import {
@@ -102,12 +103,10 @@ export function AddInventoryItemModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(23, 19, 15, 0.56)' }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="add-inventory-modal-title"
+    <AccessibleModal
+      isOpen={isOpen}
+      onClose={onClose}
+      titleId="add-inventory-modal-title"
     >
       <div
         className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-5 shadow-xl"
@@ -130,7 +129,7 @@ export function AddInventoryItemModal({
             type="button"
             onClick={onClose}
             aria-label="Close Add Inventory Item dialog"
-            className="hc-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full"
+            className="hc-btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -374,7 +373,7 @@ export function AddInventoryItemModal({
           </div>
         </form>
       </div>
-    </div>
+    </AccessibleModal>
   )
 }
 
@@ -428,12 +427,10 @@ export function AdjustStockModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(23, 19, 15, 0.56)' }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="adjust-stock-modal-title"
+    <AccessibleModal
+      isOpen={Boolean(item)}
+      onClose={onClose}
+      titleId="adjust-stock-modal-title"
     >
       <div
         className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-5 shadow-xl"
@@ -456,7 +453,7 @@ export function AdjustStockModal({
             type="button"
             onClick={onClose}
             aria-label="Close Adjust Stock dialog"
-            className="hc-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full"
+            className="hc-btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -598,7 +595,7 @@ export function AdjustStockModal({
           </div>
         </form>
       </div>
-    </div>
+    </AccessibleModal>
   )
 }
 
@@ -675,12 +672,10 @@ export function CreateLabCaseModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(23, 19, 15, 0.56)' }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-lab-case-modal-title"
+    <AccessibleModal
+      isOpen={isOpen}
+      onClose={onClose}
+      titleId="create-lab-case-modal-title"
     >
       <div
         className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-5 shadow-xl"
@@ -703,7 +698,7 @@ export function CreateLabCaseModal({
             type="button"
             onClick={onClose}
             aria-label="Close New Dental Lab Case dialog"
-            className="hc-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full"
+            className="hc-btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -924,7 +919,7 @@ export function CreateLabCaseModal({
           </div>
         </form>
       </div>
-    </div>
+    </AccessibleModal>
   )
 }
 
@@ -977,11 +972,10 @@ export function EditInventoryItemModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-inv-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+    <AccessibleModal
+      isOpen={true}
+      onClose={onClose}
+      titleId="edit-inv-modal-title"
     >
       <div
         className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-4"
@@ -1004,7 +998,7 @@ export function EditInventoryItemModal({
             type="button"
             onClick={onClose}
             aria-label="Close edit inventory item modal"
-            className="hc-btn-secondary rounded-full p-1.5"
+            className="hc-btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -1216,7 +1210,7 @@ export function EditInventoryItemModal({
           </div>
         </form>
       </div>
-    </div>
+    </AccessibleModal>
   )
 }
 
@@ -1273,11 +1267,10 @@ export function EditLabCaseModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="edit-lab-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+    <AccessibleModal
+      isOpen={true}
+      onClose={onClose}
+      titleId="edit-lab-modal-title"
     >
       <div
         className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-4"
@@ -1300,7 +1293,7 @@ export function EditLabCaseModal({
             type="button"
             onClick={onClose}
             aria-label="Close edit lab case modal"
-            className="hc-btn-secondary rounded-full p-1.5"
+            className="hc-btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -1473,7 +1466,7 @@ export function EditLabCaseModal({
             </div>
           </form>
         </div>
-      </div>
+      </AccessibleModal>
     )
   }
 
@@ -1549,12 +1542,10 @@ export function LogAutoclaveCycleModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(23, 19, 15, 0.56)' }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="log-autoclave-modal-title"
+    <AccessibleModal
+      isOpen={isOpen}
+      onClose={onClose}
+      titleId="log-autoclave-modal-title"
     >
       <div
         className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-5 shadow-xl"
@@ -1577,7 +1568,7 @@ export function LogAutoclaveCycleModal({
             type="button"
             onClick={onClose}
             aria-label="Close Log Autoclave Cycle dialog"
-            className="hc-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full"
+            className="hc-btn-secondary inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -1782,6 +1773,6 @@ export function LogAutoclaveCycleModal({
           </div>
         </form>
       </div>
-    </div>
+    </AccessibleModal>
   )
 }

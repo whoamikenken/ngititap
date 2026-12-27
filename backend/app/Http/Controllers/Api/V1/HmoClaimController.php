@@ -13,10 +13,12 @@ use App\Models\HmoClaim;
 use App\Models\Invoice;
 use App\Models\Patient;
 use App\Models\User;
+use App\Support\PaginationHelper;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 class HmoClaimController extends Controller
@@ -62,23 +64,45 @@ class HmoClaimController extends Controller
             });
         }
 
-        $claims = $query
-            ->orderByDesc('created_at')
-            ->limit(200)
-            ->get();
+        [$perPage, $page] = PaginationHelper::resolveParams($request);
 
-        $allClaims = HmoClaim::query()->get(['status', 'claim_amount_centavos', 'approved_amount_centavos']);
+        $paginator = $query
+            ->orderByDesc('created_at')
+            ->paginate($perPage, ['*'], 'page', $page);
+
+        $claims = collect($paginator->items());
+
+        $claimAgg = DB::table('hmo_claims')
+            ->where('clinic_id', $clinic->id)
+            ->whereNull('deleted_at')
+            ->selectRaw('
+                COUNT(*) AS total,
+                COALESCE(SUM(claim_amount_centavos), 0) AS total_claimed_centavos,
+                COALESCE(SUM(approved_amount_centavos), 0) AS total_approved_centavos,
+                COUNT(*) FILTER (WHERE status IN (?, ?)) AS pending_count,
+                COUNT(*) FILTER (WHERE status = ?) AS approved_count,
+                COUNT(*) FILTER (WHERE status = ?) AS paid_count,
+                COUNT(*) FILTER (WHERE status = ?) AS denied_count
+            ', [
+                HmoClaim::STATUS_DRAFT,
+                HmoClaim::STATUS_SUBMITTED,
+                HmoClaim::STATUS_APPROVED,
+                HmoClaim::STATUS_PAID,
+                HmoClaim::STATUS_DENIED,
+            ])
+            ->first();
 
         return response()->json([
             'data' => $claims->map(fn (HmoClaim $claim): array => $this->serializeClaim($claim))->values(),
             'meta' => [
-                'total' => $allClaims->count(),
-                'total_claimed_centavos' => (int) $allClaims->sum('claim_amount_centavos'),
-                'total_approved_centavos' => (int) $allClaims->sum('approved_amount_centavos'),
-                'pending_count' => $allClaims->whereIn('status', [HmoClaim::STATUS_DRAFT, HmoClaim::STATUS_SUBMITTED])->count(),
-                'approved_count' => $allClaims->where('status', HmoClaim::STATUS_APPROVED)->count(),
-                'paid_count' => $allClaims->where('status', HmoClaim::STATUS_PAID)->count(),
-                'denied_count' => $allClaims->where('status', HmoClaim::STATUS_DENIED)->count(),
+                'total' => (int) ($claimAgg->total ?? 0),
+                'total_claimed_centavos' => (int) ($claimAgg->total_claimed_centavos ?? 0),
+                'total_approved_centavos' => (int) ($claimAgg->total_approved_centavos ?? 0),
+                'pending_count' => (int) ($claimAgg->pending_count ?? 0),
+                'approved_count' => (int) ($claimAgg->approved_count ?? 0),
+                'paid_count' => (int) ($claimAgg->paid_count ?? 0),
+                'denied_count' => (int) ($claimAgg->denied_count ?? 0),
+                'pagination' => PaginationHelper::meta($paginator),
             ],
         ]);
     }

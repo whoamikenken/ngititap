@@ -6,16 +6,18 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StorePatientFileRequest;
-use App\Models\AuditLog;
 use App\Models\Patient;
 use App\Models\PatientFile;
+use App\Services\AuditLogger;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 
 class PatientFileController extends Controller
@@ -111,34 +113,24 @@ class PatientFileController extends Controller
         }
 
         $realPath = $uploadedFile->getRealPath();
-        $contents = $realPath !== false ? file_get_contents($realPath) : $uploadedFile->get();
-        if ($contents === false) {
+        if ($realPath === false || ! is_readable($realPath)) {
             return response()->json([
                 'message' => 'Unable to read uploaded file contents.',
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $sha256Hash = hash('sha256', $contents);
-        $sizeBytes = strlen($contents);
-        $fileId = (string) Str::uuid();
-        $storageKey = sprintf(
-            'clinics/%s/patients/%s/%s.%s',
-            $clinic->id,
-            $patient->id,
-            $fileId,
-            $extension,
-        );
-
-        $written = Storage::disk('s3')->put($storageKey, $contents, [
-            'visibility' => 'private',
-            'ContentType' => $detectedMime,
-        ]);
-
-        if (! $written) {
+        $sha256Hash = hash_file('sha256', $realPath);
+        if ($sha256Hash === false) {
             return response()->json([
-                'message' => 'Unable to store clinical file in private object storage.',
-            ], Response::HTTP_INTERNAL_SERVER_ERROR);
+                'message' => 'Unable to compute uploaded file checksum.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
+
+        $sizeBytes = (int) ($uploadedFile->getSize() ?: filesize($realPath));
+        $fileId = (string) Str::uuid();
+        $directory = sprintf('clinics/%s/patients/%s', $clinic->id, $patient->id);
+        $filename = sprintf('%s.%s', $fileId, $extension);
+        $storageKey = sprintf('%s/%s', $directory, $filename);
 
         $originalName = Str::limit(
             basename((string) $uploadedFile->getClientOriginalName()) ?: "upload.{$extension}",
@@ -164,13 +156,10 @@ class PatientFileController extends Controller
             'notes' => $notes,
         ]);
 
-        AuditLog::query()->create([
-            'clinic_id' => $clinic->id,
-            'actor_user_id' => $user->id,
-            'action' => 'patient_file.uploaded',
-            'auditable_type' => PatientFile::class,
-            'auditable_id' => $file->id,
-            'metadata_json' => [
+        AuditLogger::record(
+            action: 'patient_file.uploaded',
+            auditable: $file,
+            metadata: [
                 'patient_id' => $patient->id,
                 'category' => $file->category,
                 'mime_type' => $file->mime_type,
@@ -178,8 +167,22 @@ class PatientFileController extends Controller
                 'sha256_hash' => $file->sha256_hash,
                 'storage_key' => $file->storage_key,
             ],
-            'ip_address' => $request->ip(),
-        ]);
+            actorUserId: $user->id,
+            ipAddress: $request->ip(),
+        );
+
+        // Defer S3/MinIO upload strictly after the PostgreSQL transaction commits
+        // so slow external object-storage I/O never holds an open database transaction or lock.
+        DB::afterCommit(static function () use ($directory, $uploadedFile, $filename, $detectedMime): void {
+            $storedPath = Storage::disk('s3')->putFileAs($directory, $uploadedFile, $filename, [
+                'visibility' => 'private',
+                'ContentType' => $detectedMime,
+            ]);
+
+            if ($storedPath === false) {
+                throw new RuntimeException('Unable to store clinical file in private object storage.');
+            }
+        });
 
         $expiresAt = now()->addSeconds(PatientFile::SIGNED_URL_TTL_SECONDS);
 
@@ -227,20 +230,18 @@ class PatientFileController extends Controller
         $expiresAt = now()->addSeconds(PatientFile::SIGNED_URL_TTL_SECONDS);
         $signedUrl = Storage::disk('s3')->temporaryUrl($file->storage_key, $expiresAt);
 
-        AuditLog::query()->create([
-            'clinic_id' => $clinic->id,
-            'actor_user_id' => $user->id,
-            'action' => 'patient_file.signed_url_issued',
-            'auditable_type' => PatientFile::class,
-            'auditable_id' => $file->id,
-            'metadata_json' => [
+        AuditLogger::record(
+            action: 'patient_file.signed_url_issued',
+            auditable: $file,
+            metadata: [
                 'patient_id' => $patient->id,
                 'category' => $file->category,
                 'ttl_seconds' => PatientFile::SIGNED_URL_TTL_SECONDS,
                 'expires_at' => $expiresAt->toIso8601String(),
             ],
-            'ip_address' => $request->ip(),
-        ]);
+            actorUserId: $user->id,
+            ipAddress: $request->ip(),
+        );
 
         return response()->json([
             'file_id' => $file->id,
@@ -288,13 +289,10 @@ class PatientFileController extends Controller
 
         $file->delete(); // SoftDeletes tombstone ONLY — NEVER delete underlying S3 object (RA 9484)
 
-        AuditLog::query()->create([
-            'clinic_id' => $clinic->id,
-            'actor_user_id' => $user->id,
-            'action' => 'patient_file.archived',
-            'auditable_type' => PatientFile::class,
-            'auditable_id' => $file->id,
-            'metadata_json' => [
+        AuditLogger::record(
+            action: 'patient_file.archived',
+            auditable: $file,
+            metadata: [
                 'patient_id' => $patient->id,
                 'category' => $file->category,
                 'storage_key' => $file->storage_key,
@@ -302,8 +300,9 @@ class PatientFileController extends Controller
                 's3_object_preserved' => true,
                 'retention_policy' => 'RA_9484_10_YEAR_SOFT_DELETE',
             ],
-            'ip_address' => $request->ip(),
-        ]);
+            actorUserId: $user->id,
+            ipAddress: $request->ip(),
+        );
 
         return response()->json([
             'message' => 'Clinical file archived (retained under RA 9484 10-year retention policy; private storage object preserved).',

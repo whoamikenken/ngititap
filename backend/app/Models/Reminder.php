@@ -6,12 +6,14 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToClinic;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Reminder extends Model
 {
     use BelongsToClinic;
+    use HasFactory;
     use HasUuids;
 
     public const TYPE_APPOINTMENT_24H = 'appointment_24h';
@@ -114,7 +116,7 @@ class Reminder extends Model
                     'Hi %s, this is a friendly reminder from %s about your dental appointment on %s. Please contact our clinic if you need to reschedule.',
                     $firstName,
                     $clinic->name,
-                    $appointment->scheduled_start->copy()->timezone('Asia/Manila')->format('M j, Y \a\t g:i A')
+                    $appointment->scheduled_start->copy()->timezone($clinic->resolvedTimezone())->format('M j, Y \a\t g:i A')
                 )
                 : sprintf(
                     'Hi %s, this is a friendly reminder from %s about your upcoming dental appointment. Please contact our clinic if you need to reschedule.',

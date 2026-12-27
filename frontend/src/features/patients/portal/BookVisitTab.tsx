@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, CalendarPlus, Clock, Stethoscope } from 'lucide-react'
+import { AlertCircle, CalendarPlus, Clock, Globe, Stethoscope } from 'lucide-react'
 import { type FormEvent, useMemo, useState } from 'react'
 import { ApiRequestError } from '../../../lib/api'
+import {
+  type AvailableSlotItem,
+  availableSlotsQueryKey,
+  fetchAvailableSlots,
+} from '../../schedule/availabilityApi'
 import { bookPatientPortalAppointment, fetchClinicDentists } from './types'
 
 interface BookVisitTabProps {
@@ -47,6 +52,7 @@ export function BookVisitTab({ token, clinicSlug, clinicName, onBooked }: BookVi
   const queryClient = useQueryClient()
   const [date, setDate] = useState<string>(() => defaultTomorrowDate())
   const [timeSlot, setTimeSlot] = useState<string>('10:00')
+  const [selectedLiveSlotStart, setSelectedLiveSlotStart] = useState<string | null>(null)
   const [dentistUserId, setDentistUserId] = useState<string>('')
   const [notes, setNotes] = useState<string>('')
   const [formError, setFormError] = useState<string | null>(null)
@@ -57,10 +63,66 @@ export function BookVisitTab({ token, clinicSlug, clinicName, onBooked }: BookVi
     queryFn: () => fetchClinicDentists(token, clinicSlug),
   })
 
-  const slotPreview = useMemo(() => buildIsoSlot(date, timeSlot), [date, timeSlot])
+  const slotsQuery = useQuery({
+    queryKey: availableSlotsQueryKey(clinicSlug, date, dentistUserId || null, SLOT_DURATION_MINUTES),
+    queryFn: () =>
+      fetchAvailableSlots(token, clinicSlug, {
+        date,
+        dentist_user_id: dentistUserId || undefined,
+        duration_minutes: SLOT_DURATION_MINUTES,
+      }),
+    enabled: Boolean(token && clinicSlug && date),
+    retry: false,
+  })
+
+  const hasLiveSchedule = slotsQuery.data?.has_configured_schedule === true
+  const liveSlots: AvailableSlotItem[] = useMemo(
+    () => (hasLiveSchedule ? (slotsQuery.data?.slots ?? []) : []),
+    [hasLiveSchedule, slotsQuery.data],
+  )
+  const clinicTimezone = slotsQuery.data?.timezone ?? 'Asia/Manila'
+
+  const activeLiveSlot: AvailableSlotItem | null = useMemo(() => {
+    if (!hasLiveSchedule || liveSlots.length === 0) return null
+    if (selectedLiveSlotStart) {
+      const matched = liveSlots.find((s) => s.start === selectedLiveSlotStart)
+      if (matched) return matched
+    }
+    const byLocal = liveSlots.find((s) => s.local_start === timeSlot)
+    return byLocal ?? liveSlots[0] ?? null
+  }, [hasLiveSchedule, liveSlots, selectedLiveSlotStart, timeSlot])
+
+  const slotPreview = useMemo(() => {
+    if (hasLiveSchedule) {
+      if (!activeLiveSlot) return null
+      return {
+        startIso: activeLiveSlot.start,
+        endIso: activeLiveSlot.end,
+        displayLabel: `${date} · ${activeLiveSlot.label} (${clinicTimezone})`,
+      }
+    }
+    const fallback = buildIsoSlot(date, timeSlot)
+    if (!fallback) return null
+    return {
+      ...fallback,
+      displayLabel: `${date} · ${timeSlot} (${SLOT_DURATION_MINUTES} mins)`,
+    }
+  }, [hasLiveSchedule, activeLiveSlot, date, timeSlot, clinicTimezone])
 
   const bookMutation = useMutation({
     mutationFn: () => {
+      if (hasLiveSchedule) {
+        if (!activeLiveSlot) {
+          throw new Error('No open time slots are available for the selected date and dentist.')
+        }
+        return bookPatientPortalAppointment(token, clinicSlug, {
+          scheduled_start: activeLiveSlot.start,
+          scheduled_end: activeLiveSlot.end,
+          dentist_user_id: dentistUserId || null,
+          notes: notes.trim() || null,
+        })
+      }
+
       const slot = buildIsoSlot(date, timeSlot)
       if (!slot) {
         throw new Error('Please choose a valid appointment date and time slot.')
@@ -80,6 +142,9 @@ export function BookVisitTab({ token, clinicSlug, clinicName, onBooked }: BookVi
       void queryClient.invalidateQueries({
         queryKey: ['clinic', clinicSlug, 'patient', 'me', 'appointments'],
       })
+      void queryClient.invalidateQueries({
+        queryKey: ['clinic', clinicSlug, 'appointments', 'available-slots'],
+      })
       onBooked(res.message || 'Appointment booked successfully.')
     },
     onError: (err) => {
@@ -98,6 +163,7 @@ export function BookVisitTab({ token, clinicSlug, clinicName, onBooked }: BookVi
   }
 
   const dentists = dentistsQuery.data?.data ?? []
+  const liveSlotsUnavailable = hasLiveSchedule && liveSlots.length === 0
 
   return (
     <form onSubmit={handleSubmit} className="hc-card p-5 sm:p-6 space-y-6">
@@ -152,7 +218,10 @@ export function BookVisitTab({ token, clinicSlug, clinicName, onBooked }: BookVi
             type="date"
             required
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => {
+              setDate(e.target.value)
+              setSelectedLiveSlotStart(null)
+            }}
             className="hc-font-mono w-full rounded-xl border px-3.5 py-2.5 text-sm"
             style={{
               backgroundColor: 'var(--hc-surface-low)',
@@ -174,7 +243,10 @@ export function BookVisitTab({ token, clinicSlug, clinicName, onBooked }: BookVi
           <select
             id="book-visit-dentist"
             value={dentistUserId}
-            onChange={(e) => setDentistUserId(e.target.value)}
+            onChange={(e) => {
+              setDentistUserId(e.target.value)
+              setSelectedLiveSlotStart(null)
+            }}
             className="w-full rounded-xl border px-3.5 py-2.5 text-sm"
             style={{
               backgroundColor: 'var(--hc-surface-low)',
@@ -193,7 +265,7 @@ export function BookVisitTab({ token, clinicSlug, clinicName, onBooked }: BookVi
         </div>
       </div>
 
-      {/* Time Slot Selector */}
+      {/* Time Slot Selector (Live Availability Engine with graceful fallback) */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label
@@ -202,36 +274,90 @@ export function BookVisitTab({ token, clinicSlug, clinicName, onBooked }: BookVi
             style={{ color: 'var(--hc-on-muted)' }}
           >
             <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-            Time Slot ({SLOT_DURATION_MINUTES} mins)
+            {hasLiveSchedule
+              ? `Live Available Slots (${SLOT_DURATION_MINUTES} mins)`
+              : `Time Slot (${SLOT_DURATION_MINUTES} mins)`}
           </label>
-          <input
-            id="book-visit-time"
-            type="time"
-            required
-            value={timeSlot}
-            onChange={(e) => setTimeSlot(e.target.value)}
-            className="hc-font-mono rounded-lg border px-2.5 py-1 text-xs"
-            style={{
-              backgroundColor: 'var(--hc-surface-low)',
-              borderColor: 'var(--hc-outline)',
-              color: 'var(--hc-on-surface)',
-            }}
-          />
+
+          {hasLiveSchedule ? (
+            <span
+              className="hc-font-mono inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+                color: 'var(--hc-on-muted)',
+              }}
+            >
+              <Globe className="h-3 w-3" aria-hidden="true" />
+              {clinicTimezone}
+            </span>
+          ) : (
+            <input
+              id="book-visit-time"
+              type="time"
+              required
+              value={timeSlot}
+              onChange={(e) => setTimeSlot(e.target.value)}
+              className="hc-font-mono rounded-lg border px-2.5 py-1 text-xs"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+                color: 'var(--hc-on-surface)',
+              }}
+            />
+          )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {PRESET_TIME_SLOTS.map((slot) => (
-            <button
-              key={slot.value}
-              type="button"
-              data-active={timeSlot === slot.value ? 'true' : 'false'}
-              onClick={() => setTimeSlot(slot.value)}
-              className="hc-pill-tab hc-font-mono rounded-xl border px-3 py-2 text-xs font-semibold"
+        {hasLiveSchedule ? (
+          liveSlots.length === 0 ? (
+            <div
+              role="status"
+              className="rounded-xl border px-4 py-3 text-xs"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+                color: 'var(--hc-on-muted)',
+              }}
             >
-              {slot.label}
-            </button>
-          ))}
-        </div>
+              No open slots available on <strong className="hc-font-mono">{date}</strong> for the
+              selected practitioner. Please pick another date or dentist.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="live-slots-grid">
+              {liveSlots.map((slot) => {
+                const isSelected = activeLiveSlot?.start === slot.start
+                return (
+                  <button
+                    key={slot.start}
+                    type="button"
+                    data-active={isSelected ? 'true' : 'false'}
+                    onClick={() => {
+                      setSelectedLiveSlotStart(slot.start)
+                      setTimeSlot(slot.local_start)
+                    }}
+                    className="hc-pill-tab hc-font-mono rounded-xl border px-3 py-2 text-xs font-semibold"
+                  >
+                    {slot.label}
+                  </button>
+                )
+              })}
+            </div>
+          )
+        ) : (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {PRESET_TIME_SLOTS.map((slot) => (
+              <button
+                key={slot.value}
+                type="button"
+                data-active={timeSlot === slot.value ? 'true' : 'false'}
+                onClick={() => setTimeSlot(slot.value)}
+                className="hc-pill-tab hc-font-mono rounded-xl border px-3 py-2 text-xs font-semibold"
+              >
+                {slot.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Visit Notes */}
@@ -270,7 +396,7 @@ export function BookVisitTab({ token, clinicSlug, clinicName, onBooked }: BookVi
         >
           Selected slot:{' '}
           <strong className="hc-font-mono" style={{ color: 'var(--hc-on-surface)' }}>
-            {date} · {timeSlot} ({SLOT_DURATION_MINUTES} mins)
+            {slotPreview.displayLabel}
           </strong>
         </div>
       )}
@@ -278,7 +404,7 @@ export function BookVisitTab({ token, clinicSlug, clinicName, onBooked }: BookVi
       <div className="flex justify-end">
         <button
           type="submit"
-          disabled={bookMutation.isPending}
+          disabled={bookMutation.isPending || liveSlotsUnavailable}
           className="hc-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold sm:w-auto disabled:opacity-60"
         >
           <CalendarPlus className="h-4 w-4" aria-hidden="true" />

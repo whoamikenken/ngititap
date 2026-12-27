@@ -316,7 +316,7 @@ class OverviewAndReportsTest extends TestCase
             ->assertJsonPath('patients.archived_count', 0)
             ->assertJsonPath('patients.patient_cap', 50)
             ->assertJsonPath('patients.plan_tier', 'reverse_trial')
-            ->assertJsonPath('today.date', now()->toDateString())
+            ->assertJsonPath('today.date', now($smilecare->resolvedTimezone())->toDateString())
             ->assertJsonPath('today.appointments_total', 2)
             ->assertJsonPath('today.checked_in_count', 1)
             ->assertJsonPath('today.in_chair_count', 0)

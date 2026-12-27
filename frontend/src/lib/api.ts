@@ -25,11 +25,13 @@ import type {
   LoginResponse,
   OdontogramEntryRecord,
   OdontogramListResponse,
+  PatientDuplicatesResponse,
   PatientFileCategory,
   PatientFileListResponse,
   PatientFileRecord,
   PatientFileSignedUrlResponse,
   PatientListResponse,
+  PatientPortalInviteResponse,
   PatientRecord,
   PatientRegistrationPayload,
   PatientRegistrationResponse,
@@ -60,6 +62,45 @@ import type {
 } from '../types/api'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+
+type UnauthorizedHandler = () => void
+
+let unauthorizedHandler: UnauthorizedHandler | null = null
+let unauthorizedInFlight = false
+
+/**
+ * Register a global callback invoked when an authenticated API request receives HTTP 401
+ * (e.g. Sanctum token revoked server-side). Returns an unsubscribe function.
+ */
+export function registerUnauthorizedHandler(handler: UnauthorizedHandler | null): () => void {
+  unauthorizedHandler = handler
+  return () => {
+    if (unauthorizedHandler === handler) {
+      unauthorizedHandler = null
+    }
+  }
+}
+
+export function notifyUnauthorizedIfNeeded(
+  status: number,
+  hadBearerToken: boolean,
+  path: string,
+): void {
+  if (status !== 401 || !hadBearerToken || !unauthorizedHandler || unauthorizedInFlight) {
+    return
+  }
+  if (path.includes('/api/v1/auth/logout')) {
+    return
+  }
+  unauthorizedInFlight = true
+  try {
+    unauthorizedHandler()
+  } finally {
+    queueMicrotask(() => {
+      unauthorizedInFlight = false
+    })
+  }
+}
 
 export class ApiRequestError extends Error {
   status: number
@@ -110,6 +151,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const data = (await response.json().catch(() => ({}))) as T & ApiErrorPayload
 
   if (!response.ok) {
+    notifyUnauthorizedIfNeeded(response.status, Boolean(options.token), path)
     throw new ApiRequestError(
       data.message ?? `Request failed with status ${response.status}`,
       response.status,
@@ -148,6 +190,7 @@ async function apiFetchFormData<T>(
   const data = (await response.json().catch(() => ({}))) as T & ApiErrorPayload
 
   if (!response.ok) {
+    notifyUnauthorizedIfNeeded(response.status, Boolean(options.token), path)
     throw new ApiRequestError(
       data.message ?? `Request failed with status ${response.status}`,
       response.status,
@@ -247,6 +290,7 @@ export async function uploadClinicLogo(
       'X-Clinic-Slug': clinicSlug,
     },
     body: formData,
+    cache: 'no-store',
   })
 
   const data = (await res.json().catch(() => ({}))) as {
@@ -257,6 +301,7 @@ export async function uploadClinicLogo(
   }
 
   if (!res.ok || !data.clinic) {
+    notifyUnauthorizedIfNeeded(res.status, Boolean(token), '/api/v1/clinic/logo')
     throw new ApiRequestError(
       data.message ?? `Failed to upload clinic logo (${res.status})`,
       res.status,
@@ -391,6 +436,45 @@ export function restorePatient(
 ): Promise<{ message: string; patient: PatientRecord }> {
   return apiFetch<{ message: string; patient: PatientRecord }>(
     `/api/v1/patients/${encodeURIComponent(patientId)}/restore`,
+    {
+      method: 'POST',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function fetchPatientDuplicates(
+  token: string,
+  clinicSlug: string,
+  params: {
+    phone?: string
+    first_name?: string
+    last_name?: string
+    birthdate?: string
+    exclude_patient_id?: string
+  },
+): Promise<PatientDuplicatesResponse> {
+  const qs = new URLSearchParams()
+  if (params.phone && params.phone.trim()) qs.set('phone', params.phone.trim())
+  if (params.first_name && params.first_name.trim()) qs.set('first_name', params.first_name.trim())
+  if (params.last_name && params.last_name.trim()) qs.set('last_name', params.last_name.trim())
+  if (params.birthdate && params.birthdate.trim()) qs.set('birthdate', params.birthdate.trim())
+  if (params.exclude_patient_id) qs.set('exclude_patient_id', params.exclude_patient_id)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return apiFetch<PatientDuplicatesResponse>(`/api/v1/patients/duplicates${suffix}`, {
+    token,
+    clinicSlug,
+  })
+}
+
+export function createPatientPortalInvite(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+): Promise<PatientPortalInviteResponse> {
+  return apiFetch<PatientPortalInviteResponse>(
+    `/api/v1/patients/${encodeURIComponent(patientId)}/portal-invite`,
     {
       method: 'POST',
       token,

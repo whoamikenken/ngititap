@@ -35,6 +35,9 @@ class StoreInvoiceRequest extends FormRequest
     {
         return [
             'patient_id' => ['required', 'uuid'],
+            'treatment_plan_id' => ['nullable', 'uuid'],
+            'dentist_user_id' => ['nullable', 'uuid'],
+            'appointment_id' => ['nullable', 'uuid'],
             'is_senior_or_pwd' => ['sometimes', 'boolean'],
             'senior_pwd_id_number' => ['nullable', 'string', 'max:80', 'required_if:is_senior_or_pwd,true'],
             'status' => ['sometimes', 'string', Rule::in([Invoice::STATUS_DRAFT, Invoice::STATUS_ISSUED])],
@@ -42,6 +45,9 @@ class StoreInvoiceRequest extends FormRequest
             'items.*.description' => ['required', 'string', 'min:1', 'max:255'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:1000'],
             'items.*.unit_price_centavos' => ['required', 'integer', 'min:0', 'max:1000000000'],
+            'items.*.procedure_id' => ['nullable', 'uuid'],
+            'items.*.treatment_item_id' => ['nullable', 'uuid'],
+            'items.*.dentist_user_id' => ['nullable', 'uuid'],
         ];
     }
 

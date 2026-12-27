@@ -14,6 +14,8 @@ import {
   Trash2,
 } from 'lucide-react'
 import { ApiRequestError, fetchPatients } from '../../lib/api'
+import { SkeletonBlock } from '../../components/SkeletonBlock'
+import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import type { WorkspaceModuleViewProps } from '../workspace/workspaceTypes'
 import {
   INVENTORY_CATEGORIES,
@@ -153,6 +155,7 @@ export function InventoryLabView({
 
   // Inventory filters & modals
   const [invSearch, setInvSearch] = useState('')
+  const debouncedInvSearch = useDebouncedValue(invSearch, 250)
   const [invCategory, setInvCategory] = useState<InventoryCategory | 'all'>('all')
   const [lowStockOnly, setLowStockOnly] = useState(false)
   const [showAddItemModal, setShowAddItemModal] = useState(false)
@@ -161,12 +164,14 @@ export function InventoryLabView({
 
   // Lab case filters & modal
   const [labSearch, setLabSearch] = useState('')
+  const debouncedLabSearch = useDebouncedValue(labSearch, 250)
   const [labStatusFilter, setLabStatusFilter] = useState<LabCaseStatus | 'all'>('all')
   const [showCreateLabModal, setShowCreateLabModal] = useState(false)
   const [editLabTarget, setEditLabTarget] = useState<LabCaseRecord | null>(null)
 
   // Autoclave sterilization log filters & modal
   const [sterileSearch, setSterileSearch] = useState('')
+  const debouncedSterileSearch = useDebouncedValue(sterileSearch, 250)
   const [sporeFilter, setSporeFilter] = useState<SporeTestResult | 'all'>('all')
   const [showLogCycleModal, setShowLogCycleModal] = useState(false)
 
@@ -174,10 +179,10 @@ export function InventoryLabView({
   const [banner, setBanner] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
 
   const inventoryQuery = useQuery({
-    queryKey: ['inventory', clinicSlug, { q: invSearch, category: invCategory, lowStockOnly }],
+    queryKey: ['inventory', clinicSlug, { q: debouncedInvSearch, category: invCategory, lowStockOnly }],
     queryFn: () =>
       fetchInventoryItems(token, clinicSlug, {
-        q: invSearch,
+        q: debouncedInvSearch,
         category: invCategory,
         low_stock: lowStockOnly,
       }),
@@ -185,10 +190,10 @@ export function InventoryLabView({
   })
 
   const labCasesQuery = useQuery({
-    queryKey: ['lab-cases', clinicSlug, { q: labSearch, status: labStatusFilter }],
+    queryKey: ['lab-cases', clinicSlug, { q: debouncedLabSearch, status: labStatusFilter }],
     queryFn: () =>
       fetchLabCases(token, clinicSlug, {
-        q: labSearch,
+        q: debouncedLabSearch,
         status: labStatusFilter,
       }),
     enabled: Boolean(token && clinicSlug),
@@ -201,10 +206,10 @@ export function InventoryLabView({
   })
 
   const sterilizationQuery = useQuery({
-    queryKey: ['sterilization-logs', clinicSlug, { q: sterileSearch, sporeFilter }],
+    queryKey: ['sterilization-logs', clinicSlug, { q: debouncedSterileSearch, sporeFilter }],
     queryFn: () =>
       fetchSterilizationLogs(token, clinicSlug, {
-        q: sterileSearch,
+        q: debouncedSterileSearch,
         spore_test_result: sporeFilter,
       }),
     enabled: Boolean(token && clinicSlug),
@@ -666,9 +671,7 @@ export function InventoryLabView({
 
           {/* Inventory List */}
           {inventoryQuery.isLoading ? (
-            <div className="hc-card p-8 text-center text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-              Loading clinic inventory...
-            </div>
+            <SkeletonBlock variant="table" count={5} label="Loading clinic inventory..." />
           ) : inventoryQuery.isError ? (
             <div
               role="alert"
@@ -682,11 +685,34 @@ export function InventoryLabView({
               {formatApiError(inventoryQuery.error)}
             </div>
           ) : inventoryItems.length === 0 ? (
-            <div className="hc-card p-8 text-center space-y-2">
+            <div className="hc-card p-8 text-center space-y-3">
               <p className="hc-font-display text-xl font-bold">No inventory items found</p>
               <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
                 Adjust your filters or add a new dental consumable, instrument, or medication SKU.
               </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {(invSearch || invCategory !== 'all' || lowStockOnly) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInvSearch('')
+                      setInvCategory('all')
+                      setLowStockOnly(false)
+                    }}
+                    className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold"
+                  >
+                    Clear Filters
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAddItemModal(true)}
+                  className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add Item
+                </button>
+              </div>
             </div>
           ) : (
             <>
@@ -1031,9 +1057,7 @@ export function InventoryLabView({
 
           {/* Lab Cases List */}
           {labCasesQuery.isLoading ? (
-            <div className="hc-card p-8 text-center text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-              Loading dental lab cases...
-            </div>
+            <SkeletonBlock variant="rows" count={4} label="Loading dental lab cases..." />
           ) : labCasesQuery.isError ? (
             <div
               role="alert"
@@ -1047,11 +1071,33 @@ export function InventoryLabView({
               {formatApiError(labCasesQuery.error)}
             </div>
           ) : labCases.length === 0 ? (
-            <div className="hc-card p-8 text-center space-y-2">
+            <div className="hc-card p-8 text-center space-y-3">
               <p className="hc-font-display text-xl font-bold">No dental lab cases found</p>
               <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
                 Create a lab case to track crowns, aligners, dentures, and implant prosthetics.
               </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {(labSearch || labStatusFilter !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLabSearch('')
+                      setLabStatusFilter('all')
+                    }}
+                    className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold"
+                  >
+                    Clear Filters
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowCreateLabModal(true)}
+                  className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  New Lab Case
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-3">
@@ -1309,9 +1355,7 @@ export function InventoryLabView({
 
           {/* Sterilization Logs List */}
           {sterilizationQuery.isLoading ? (
-            <div className="hc-card p-8 text-center text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-              Loading autoclave sterilization log...
-            </div>
+            <SkeletonBlock variant="rows" count={4} label="Loading autoclave sterilization log..." />
           ) : sterilizationQuery.isError ? (
             <div
               role="alert"
@@ -1325,12 +1369,34 @@ export function InventoryLabView({
               {formatApiError(sterilizationQuery.error)}
             </div>
           ) : sterilizationLogs.length === 0 ? (
-            <div className="hc-card p-8 text-center space-y-2">
+            <div className="hc-card p-8 text-center space-y-3">
               <p className="hc-font-display text-xl font-bold">No autoclave cycles logged yet</p>
               <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
                 Click &ldquo;Log Autoclave Cycle&rdquo; to record temperature, PSI, duration, and
                 biological spore test results.
               </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {(sterileSearch || sporeFilter !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSterileSearch('')
+                      setSporeFilter('all')
+                    }}
+                    className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold"
+                  >
+                    Clear Filters
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowLogCycleModal(true)}
+                  className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Log Autoclave Cycle
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-3">

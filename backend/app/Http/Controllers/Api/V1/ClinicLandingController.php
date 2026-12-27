@@ -9,8 +9,10 @@ use App\Http\Requests\Api\V1\UpdateLandingConfigRequest;
 use App\Models\AuditLog;
 use App\Models\ClinicLandingConfig;
 use App\Models\ClinicMembership;
+use App\Models\ClinicProcedure;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
@@ -35,6 +37,24 @@ class ClinicLandingController extends Controller
             now()->addMinutes(15),
             function () use ($clinic): array {
                 $config = ClinicLandingConfig::query()->first();
+                $publicProcedures = ClinicProcedure::query()
+                    ->where('is_active', true)
+                    ->where('is_public_on_landing', true)
+                    ->orderBy('category')
+                    ->orderBy('name')
+                    ->get();
+
+                $services = $publicProcedures->isNotEmpty()
+                    ? $publicProcedures->map(static fn (ClinicProcedure $proc): array => [
+                        'id' => $proc->id,
+                        'code' => $proc->code,
+                        'name' => $proc->name,
+                        'category' => $proc->category,
+                        'description' => $proc->description ?? $proc->category,
+                        'duration_minutes' => $proc->default_duration_minutes,
+                        'default_price_centavos' => $proc->default_price_centavos,
+                    ])->values()->all()
+                    : ($config?->services_json ?? []);
 
                 return [
                     'clinic' => [
@@ -50,7 +70,7 @@ class ClinicLandingController extends Controller
                         'hero_title' => $config?->hero_title ?? $clinic->name,
                         'hero_subtitle' => $config?->hero_subtitle ?? 'Modern dental care tailored to your family.',
                         'about_text' => $config?->about_text,
-                        'services' => $config?->services_json ?? [],
+                        'services' => $services,
                         'clinic_hours' => $config?->clinic_hours_json ?? [],
                         'contact_info' => $config?->contact_info_json ?? [],
                         'show_doctors_section' => (bool) ($config?->show_doctors_section ?? true),
@@ -67,8 +87,9 @@ class ClinicLandingController extends Controller
     /**
      * GET /api/v1/clinics/{slug}/logo
      * Public tenant-scoped logo endpoint used for clinic brand headers and browser tab favicons.
+     * Streams the file directly from disk with ETag / 304 Not Modified support.
      */
-    public function logo(): Response
+    public function logo(Request $request): Response
     {
         $clinic = $this->tenantContext->clinic();
         abort_if($clinic === null, Response::HTTP_NOT_FOUND, 'Clinic not found.');
@@ -80,13 +101,23 @@ class ClinicLandingController extends Controller
             abort(Response::HTTP_NOT_FOUND, 'Clinic logo not found.');
         }
 
-        $mimeType = $disk->mimeType($logoPath) ?: 'image/png';
-        $contents = $disk->get($logoPath);
+        $versionStamp = $clinic->logo_updated_at?->timestamp ?? $disk->lastModified($logoPath);
+        $etag = '"'.sha1($logoPath.'|'.$versionStamp).'"';
 
-        return response($contents, Response::HTTP_OK, [
+        if (trim((string) $request->headers->get('If-None-Match', '')) === $etag) {
+            return response('', Response::HTTP_NOT_MODIFIED, [
+                'ETag' => $etag,
+                'Cache-Control' => 'public, max-age=86400',
+            ]);
+        }
+
+        $mimeType = $disk->mimeType($logoPath) ?: 'image/png';
+
+        return $disk->response($logoPath, null, [
             'Content-Type' => $mimeType,
             'Cache-Control' => 'public, max-age=86400',
             'X-Content-Type-Options' => 'nosniff',
+            'ETag' => $etag,
         ]);
     }
 
