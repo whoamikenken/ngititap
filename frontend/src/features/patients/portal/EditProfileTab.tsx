@@ -272,7 +272,8 @@ export function EditProfileTab({ token, clinicSlug, patient }: EditProfileTabPro
                     [flag.key]: e.target.checked,
                   }))
                 }
-                className="h-4 w-4 rounded accent-[#00288E]"
+                className="h-4 w-4 rounded"
+                style={{ accentColor: 'var(--hc-primary)' }}
               />
               <span>{flag.label}</span>
             </label>

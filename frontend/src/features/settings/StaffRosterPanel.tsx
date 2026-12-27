@@ -109,6 +109,7 @@ export function StaffRosterPanel({
       setInvitePassword('')
       setInviteRole('associate_dentist')
       void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'staff'] })
+      void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'roster'] })
       void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'appointments'] })
     },
     onError: (err) => {
@@ -137,6 +138,7 @@ export function StaffRosterPanel({
         }).`,
       )
       void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'staff'] })
+      void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'roster'] })
       void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'appointments'] })
     },
     onError: (err) => {

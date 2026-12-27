@@ -163,7 +163,21 @@ export function DentistPatientsSubView({
           />
         </div>
 
-        {patientsQuery.isLoading ? (
+        {patientsQuery.isError ? (
+          <div
+            role="alert"
+            className="rounded-[10px] border px-3 py-2 text-xs font-bold"
+            style={{
+              backgroundColor: 'var(--hc-error-bg)',
+              color: 'var(--hc-on-error-bg)',
+              borderColor: 'var(--hc-outline)',
+            }}
+          >
+            {patientsQuery.error instanceof Error
+              ? patientsQuery.error.message
+              : 'Unable to load clinic patients.'}
+          </div>
+        ) : patientsQuery.isLoading ? (
           <p className="text-xs py-3" style={{ color: 'var(--hc-on-muted)' }}>
             Loading patients…
           </p>

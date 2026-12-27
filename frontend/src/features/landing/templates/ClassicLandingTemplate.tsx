@@ -20,7 +20,6 @@ export interface ClassicLandingTemplateProps extends LandingTemplateProps {
 export function ClassicLandingTemplate({
   clinic,
   landing,
-  monogram,
   signupPath,
   loginPath,
   templateKey = 'classic',
@@ -31,13 +30,15 @@ export function ClassicLandingTemplate({
       <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <div
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-white shadow-sm"
-              style={{ backgroundColor: 'var(--clinic-primary)' }}
-              aria-hidden="true"
-            >
-              {monogram}
-            </div>
+            <img
+              src={clinic.logo_url || '/landing-assets/family/logo.webp'}
+              alt={`${clinic.name} logo`}
+              width={40}
+              height={40}
+              loading="eager"
+              decoding="async"
+              className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 object-cover shadow-sm"
+            />
             <div>
               <p className="text-base font-bold leading-tight text-slate-900">{clinic.name}</p>
               <p className="text-xs text-slate-500">Powered by NgitiTap</p>

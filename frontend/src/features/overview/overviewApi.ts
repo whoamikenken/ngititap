@@ -4,6 +4,7 @@ export interface OverviewUpcomingAppointment {
   id: string
   patient_id: string
   patient_name: string | null
+  life_threatening_allergies?: string[]
   dentist_user_id: string | null
   dentist_name: string | null
   chair_label: string | null
@@ -67,6 +68,14 @@ export interface DashboardOverviewResponse {
     next_appointment: OverviewUpcomingAppointment | null
     month_completed_count: number
   }
+  sidebar_counts?: {
+    patients_count: number
+    active_queue_count: number
+    pending_reminders_count: number
+    low_stock_count: number
+    pending_consents_count: number
+    pending_approval_count: number
+  }
 }
 
 export function fetchDashboardOverview(
@@ -77,6 +86,23 @@ export function fetchDashboardOverview(
     token,
     clinicSlug,
   })
+}
+
+export function transitionOverviewAppointmentStatus(
+  token: string,
+  clinicSlug: string,
+  appointmentId: string,
+  status: OverviewUpcomingAppointment['status'],
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>(
+    `/api/v1/appointments/${encodeURIComponent(appointmentId)}/status`,
+    {
+      method: 'PATCH',
+      body: { status },
+      token,
+      clinicSlug,
+    },
+  )
 }
 
 export function formatPhpCentavos(centavos: number): string {

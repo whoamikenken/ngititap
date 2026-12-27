@@ -395,6 +395,77 @@ class BillingController extends Controller
     }
 
     /**
+     * POST /api/v1/invoices/{invoiceId}/official-receipt
+     * Issues a sequential tenant-scoped BIR Official Receipt (OR) number for a non-voided invoice.
+     */
+    public function issueOfficialReceipt(Request $request, string $invoiceId): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        if (! $this->hasRole($user, self::STAFF_ROLES)) {
+            return response()->json([
+                'message' => 'Only clinic staff may issue BIR Official Receipts.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $invoice = Invoice::query()
+            ->with(['patient', 'items', 'payments.recordedBy'])
+            ->lockForUpdate()
+            ->find($invoiceId);
+
+        if ($invoice === null) {
+            return response()->json(['message' => 'Invoice not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        if ($invoice->status === Invoice::STATUS_VOIDED) {
+            return response()->json([
+                'message' => 'Cannot issue an Official Receipt for a voided invoice.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if ($invoice->official_receipt_number !== null) {
+            return response()->json([
+                'message' => 'Official Receipt already issued for this invoice.',
+                'official_receipt_number' => $invoice->official_receipt_number,
+                'official_receipt_issued_at' => $invoice->official_receipt_issued_at?->toIso8601String(),
+                'invoice' => $this->serializeInvoice($invoice),
+            ]);
+        }
+
+        $orNumber = $this->generateOfficialReceiptNumber();
+        $issuedAt = now();
+
+        $invoice->official_receipt_number = $orNumber;
+        $invoice->official_receipt_issued_at = $issuedAt;
+        $invoice->save();
+
+        AuditLog::query()->create([
+            'clinic_id' => $clinic->id,
+            'actor_user_id' => $user->id,
+            'action' => 'invoice.official_receipt_issued',
+            'auditable_type' => Invoice::class,
+            'auditable_id' => $invoice->id,
+            'metadata_json' => [
+                'invoice_number' => $invoice->invoice_number,
+                'official_receipt_number' => $orNumber,
+                'total_centavos' => $invoice->total_centavos,
+                'tax_status_snapshot' => $invoice->tax_status_snapshot,
+                'is_senior_or_pwd' => $invoice->is_senior_or_pwd,
+            ],
+            'ip_address' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'message' => 'BIR Official Receipt issued successfully.',
+            'official_receipt_number' => $orNumber,
+            'official_receipt_issued_at' => $issuedAt->toIso8601String(),
+            'invoice' => $this->serializeInvoice($invoice),
+        ]);
+    }
+
+    /**
      * @param  list<string>  $roles
      */
     private function hasRole(User $user, array $roles): bool
@@ -415,6 +486,19 @@ class BillingController extends Controller
             $candidate = sprintf('INV-%s-%04d', $year, $sequence);
             $sequence++;
         } while (Invoice::query()->where('invoice_number', $candidate)->exists());
+
+        return $candidate;
+    }
+
+    private function generateOfficialReceiptNumber(): string
+    {
+        $year = now()->format('Y');
+        $sequence = Invoice::query()->whereNotNull('official_receipt_number')->count() + 1;
+
+        do {
+            $candidate = sprintf('OR-%s-%04d', $year, $sequence);
+            $sequence++;
+        } while (Invoice::query()->where('official_receipt_number', $candidate)->exists());
 
         return $candidate;
     }
@@ -449,6 +533,8 @@ class BillingController extends Controller
                 ]
                 : null,
             'invoice_number' => $invoice->invoice_number,
+            'official_receipt_number' => $invoice->official_receipt_number,
+            'official_receipt_issued_at' => $invoice->official_receipt_issued_at?->toIso8601String(),
             'tax_status_snapshot' => $invoice->tax_status_snapshot,
             'is_senior_or_pwd' => $invoice->is_senior_or_pwd,
             'senior_pwd_id_number' => $invoice->senior_pwd_id_number,

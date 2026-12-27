@@ -73,6 +73,7 @@ const MOCK_OVERVIEW = {
         id: 'appt-1',
         patient_id: 'pat-1',
         patient_name: 'Clarissa Mendoza',
+        life_threatening_allergies: ['Penicillin'],
         dentist_user_id: 'user-owner-1',
         dentist_name: 'Dr. Maria Santos, DMD',
         chair_label: 'Chair 1',
@@ -291,18 +292,24 @@ describe('Zone 3 Admin Modules — Operations Overview, Dentists & Roster, Repor
     vi.restoreAllMocks()
   })
 
-  it('OperationsOverviewView renders 4 KPI bento cards, upcoming schedule, operational alerts, and audit activity', async () => {
+  it('OperationsOverviewView renders 4 KPI bento cards, interactive Patient Flow Board with allergy badge, cross-module summaries, operational alerts, and audit activity', async () => {
     const user = userEvent.setup()
     const props = makeBaseProps()
     mockedApiRequest.mockResolvedValueOnce(MOCK_OVERVIEW)
 
     renderWithQuery(<OperationsOverviewView {...props} />)
 
-    expect(await screen.findByText('₱185,400.50')).toBeVisible()
-    expect(screen.getByText('₱42,500.00')).toBeVisible()
+    expect(await screen.findAllByText('₱185,400.50')).toHaveLength(2)
+    expect(screen.getAllByText('₱42,500.00').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('34')).toBeVisible()
     expect(screen.getByText('/ 50 cap')).toBeVisible()
     expect(screen.getByText('Clarissa Mendoza')).toBeVisible()
+    expect(screen.getByText(/Allergy: Penicillin/i)).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Patient Flow Board' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Billing Ledger & SC/PWD Math' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '5-Surface FDI Odontogram' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Treatment Plans' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Reminders & Recall' })).toBeVisible()
     expect(screen.getByText('Invoice · Payment Recorded')).toBeVisible()
 
     // Click upcoming patient -> opens patient chart

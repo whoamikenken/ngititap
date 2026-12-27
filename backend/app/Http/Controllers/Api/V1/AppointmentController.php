@@ -160,6 +160,7 @@ class AppointmentController extends Controller
                     ->count(),
                 'in_chair_count' => $appointments->where('status', Appointment::STATUS_IN_CHAIR)->count(),
                 'completed_count' => $appointments->where('status', Appointment::STATUS_COMPLETED)->count(),
+                'pending_approval_count' => $appointments->where('status', Appointment::STATUS_PENDING_APPROVAL)->count(),
                 'providers' => $providers,
             ],
         ]);
@@ -544,6 +545,141 @@ class AppointmentController extends Controller
     }
 
     /**
+     * POST /api/v1/appointments/{appointmentId}/approve
+     * Staff-only approval of a pending_approval online booking request -> scheduled.
+     */
+    public function approve(Request $request, string $appointmentId): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        if (! $this->hasRole($user, self::STAFF_ROLES)) {
+            return response()->json([
+                'message' => 'Only clinic staff may approve online booking requests.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $appointment = Appointment::query()->find($appointmentId);
+        if ($appointment === null) {
+            return response()->json(['message' => 'Appointment not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        if ($appointment->status !== Appointment::STATUS_PENDING_APPROVAL) {
+            return response()->json([
+                'message' => 'Only pending approval appointments can be approved.',
+                'errors' => ['status' => ["Appointment status is '{$appointment->status}', expected 'pending_approval'."]],
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $conflictErrors = $this->findConflictErrors(
+            $appointment->dentist_user_id,
+            $appointment->chair_label,
+            $appointment->scheduled_start,
+            $appointment->scheduled_end,
+            $appointment->id,
+        );
+        if ($conflictErrors !== []) {
+            return response()->json([
+                'message' => 'Scheduling conflict detected for the selected time slot.',
+                'errors' => $conflictErrors,
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $appointment->status = Appointment::STATUS_SCHEDULED;
+        $appointment->decline_reason = null;
+        $appointment->save();
+
+        AuditLog::query()->create([
+            'clinic_id' => $clinic->id,
+            'actor_user_id' => $user->id,
+            'action' => 'appointment.approved',
+            'auditable_type' => Appointment::class,
+            'auditable_id' => $appointment->id,
+            'metadata_json' => [
+                'patient_id' => $appointment->patient_id,
+                'dentist_user_id' => $appointment->dentist_user_id,
+                'scheduled_start' => $appointment->scheduled_start?->toIso8601String(),
+            ],
+            'ip_address' => $request->ip(),
+        ]);
+
+        $appointment->load([
+            'patient' => static fn ($q) => $q->withTrashed(),
+            'dentist',
+        ]);
+
+        return response()->json([
+            'message' => 'Online booking request approved.',
+            'appointment' => $this->serializeAppointment($appointment),
+        ]);
+    }
+
+    /**
+     * POST /api/v1/appointments/{appointmentId}/decline
+     * Staff-only decline of a pending_approval online booking request -> cancelled with optional decline_reason.
+     */
+    public function decline(Request $request, string $appointmentId): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        if (! $this->hasRole($user, self::STAFF_ROLES)) {
+            return response()->json([
+                'message' => 'Only clinic staff may decline online booking requests.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $validated = $request->validate([
+            'decline_reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $appointment = Appointment::query()->find($appointmentId);
+        if ($appointment === null) {
+            return response()->json(['message' => 'Appointment not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        if ($appointment->status !== Appointment::STATUS_PENDING_APPROVAL) {
+            return response()->json([
+                'message' => 'Only pending approval appointments can be declined.',
+                'errors' => ['status' => ["Appointment status is '{$appointment->status}', expected 'pending_approval'."]],
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        $reason = isset($validated['decline_reason']) && trim((string) $validated['decline_reason']) !== ''
+            ? trim((string) $validated['decline_reason'])
+            : null;
+
+        $appointment->status = Appointment::STATUS_CANCELLED;
+        $appointment->decline_reason = $reason;
+        $appointment->save();
+
+        AuditLog::query()->create([
+            'clinic_id' => $clinic->id,
+            'actor_user_id' => $user->id,
+            'action' => 'appointment.declined',
+            'auditable_type' => Appointment::class,
+            'auditable_id' => $appointment->id,
+            'metadata_json' => [
+                'patient_id' => $appointment->patient_id,
+                'decline_reason' => $reason,
+            ],
+            'ip_address' => $request->ip(),
+        ]);
+
+        $appointment->load([
+            'patient' => static fn ($q) => $q->withTrashed(),
+            'dentist',
+        ]);
+
+        return response()->json([
+            'message' => 'Online booking request declined.',
+            'appointment' => $this->serializeAppointment($appointment),
+        ]);
+    }
+
+    /**
      * Validate dentist and chair time overlap conflicts against active appointments in the clinic.
      * Half-open interval overlap: existing.start < new.end AND existing.end > new.start.
      *
@@ -633,6 +769,7 @@ class AppointmentController extends Controller
             'status' => $appointment->status,
             'visit_type' => $appointment->visit_type,
             'notes' => $appointment->notes,
+            'decline_reason' => $appointment->decline_reason,
             'created_at' => $appointment->created_at?->toIso8601String(),
             'updated_at' => $appointment->updated_at?->toIso8601String(),
             'deleted_at' => $appointment->deleted_at?->toIso8601String(),

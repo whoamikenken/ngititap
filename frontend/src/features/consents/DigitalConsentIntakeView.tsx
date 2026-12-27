@@ -5,19 +5,24 @@ import {
   ExternalLink,
   FileCheck2,
   FilePlus2,
+  PenTool,
   Search,
   ShieldAlert,
   ShieldCheck,
+  Tablet,
   UserCheck,
 } from 'lucide-react'
 import { ApiRequestError, fetchPatients } from '../../lib/api'
 import type { WorkspaceModuleViewProps } from '../workspace/workspaceTypes'
 import { ChairsideConsentModal } from './ChairsideConsentModal'
 import {
+  CONSENT_TYPE_OPTIONS,
   captureChairsideConsent,
   fetchConsents,
   formatConsentTimestamp,
+  getConsentTypeLabel,
   type CaptureConsentPayload,
+  type ConsentType,
   type MissingConsentPatientRecord,
 } from './consentsApi'
 
@@ -71,16 +76,19 @@ export function DigitalConsentIntakeView({
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState<ConsentViewTab>('signed')
   const [search, setSearch] = useState('')
+  const [consentTypeFilter, setConsentTypeFilter] = useState<ConsentType | 'all'>('all')
   const [showCaptureModal, setShowCaptureModal] = useState(false)
+  const [isKioskMode, setIsKioskMode] = useState(false)
   const [preselectedPatient, setPreselectedPatient] =
     useState<MissingConsentPatientRecord | null>(null)
 
   const consentsQuery = useQuery({
-    queryKey: ['consents', clinicSlug, { view: activeTab, q: search }],
+    queryKey: ['consents', clinicSlug, { view: activeTab, q: search, consentTypeFilter }],
     queryFn: () =>
       fetchConsents(token, clinicSlug, {
         q: search,
         missing: activeTab === 'missing',
+        consent_type: activeTab === 'signed' ? consentTypeFilter : 'all',
       }),
     enabled: Boolean(token && clinicSlug),
   })
@@ -113,8 +121,9 @@ export function DigitalConsentIntakeView({
     signed_url_ttl_seconds: 300,
   }
 
-  function openCaptureForPatient(patient: MissingConsentPatientRecord | null) {
+  function openCaptureForPatient(patient: MissingConsentPatientRecord | null, kiosk = false) {
     setPreselectedPatient(patient)
+    setIsKioskMode(kiosk)
     setShowCaptureModal(true)
   }
 
@@ -153,14 +162,24 @@ export function DigitalConsentIntakeView({
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={() => openCaptureForPatient(null)}
-            className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold shrink-0"
-          >
-            <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-            Capture Chairside Consent
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openCaptureForPatient(null, true)}
+              className="hc-btn-secondary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+            >
+              <Tablet className="h-4 w-4" aria-hidden="true" />
+              Send Form to Tablet Kiosk
+            </button>
+            <button
+              type="button"
+              onClick={() => openCaptureForPatient(null, false)}
+              className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+            >
+              <FilePlus2 className="h-4 w-4" aria-hidden="true" />
+              Capture Chairside Consent
+            </button>
+          </div>
         </div>
       </section>
 
@@ -290,25 +309,47 @@ export function DigitalConsentIntakeView({
           </button>
         </div>
 
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2"
-            style={{ color: 'var(--hc-on-muted)' }}
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            aria-label="Search consents or patients"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, phone, version..."
-            className="w-full rounded-[10px] border pl-9 pr-3 py-2 text-sm"
-            style={{
-              backgroundColor: 'var(--hc-surface-low)',
-              borderColor: 'var(--hc-outline)',
-              color: 'var(--hc-on-surface)',
-            }}
-          />
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          {activeTab === 'signed' && (
+            <select
+              aria-label="Filter by consent type"
+              value={consentTypeFilter}
+              onChange={(e) => setConsentTypeFilter(e.target.value as ConsentType | 'all')}
+              className="rounded-[10px] border px-3 py-2 text-xs font-bold"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+                color: 'var(--hc-on-surface)',
+              }}
+            >
+              <option value="all">All Consent Types</option>
+              {CONSENT_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="relative flex-1 sm:w-64">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2"
+              style={{ color: 'var(--hc-on-muted)' }}
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              aria-label="Search consents or patients"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, phone, version..."
+              className="w-full rounded-[10px] border pl-9 pr-3 py-2 text-sm"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+                color: 'var(--hc-on-surface)',
+              }}
+            />
+          </div>
         </div>
       </div>
 
@@ -375,16 +416,44 @@ export function DigitalConsentIntakeView({
                               {consent.patient?.email ? ` · ${consent.patient.email}` : ''}
                             </p>
                           </td>
-                          <td className="px-4 py-3.5 align-top">
+                          <td className="px-4 py-3.5 align-top space-y-1">
                             <span
-                              className="hc-font-mono inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold"
+                              className="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold"
                               style={{
-                                backgroundColor: 'var(--hc-secondary-container)',
-                                color: 'var(--hc-on-secondary-container)',
+                                backgroundColor: 'var(--hc-primary-container)',
+                                color: 'var(--hc-on-primary-container)',
                               }}
                             >
-                              {consent.consent_version}
+                              {getConsentTypeLabel(consent.consent_type)}
                             </span>
+                            {consent.procedure_title && (
+                              <p className="text-xs font-medium" style={{ color: 'var(--hc-on-surface)' }}>
+                                {consent.procedure_title}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className="hc-font-mono inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                style={{
+                                  backgroundColor: 'var(--hc-secondary-container)',
+                                  color: 'var(--hc-on-secondary-container)',
+                                }}
+                              >
+                                {consent.consent_version}
+                              </span>
+                              {(consent.signature_file_id || consent.signature_url) && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                  style={{
+                                    backgroundColor: 'var(--hc-success-bg)',
+                                    color: 'var(--hc-on-success-bg)',
+                                  }}
+                                >
+                                  <PenTool className="h-2.5 w-2.5" aria-hidden="true" />
+                                  E-Signed
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-4 py-3.5 align-top">
                             <p className="hc-font-mono text-xs font-bold">
@@ -553,8 +622,9 @@ export function DigitalConsentIntakeView({
 
       {showCaptureModal && (
         <ChairsideConsentModal
-          key={preselectedPatient?.id ?? 'generic-capture'}
+          key={`${preselectedPatient?.id ?? 'generic-capture'}-${isKioskMode ? 'kiosk' : 'modal'}`}
           isOpen={showCaptureModal}
+          kioskMode={isKioskMode}
           clinicName={clinicName}
           preselectedPatient={preselectedPatient}
           patients={patientsQuery.data?.data ?? []}
@@ -562,6 +632,7 @@ export function DigitalConsentIntakeView({
           isSubmitting={captureMutation.isPending}
           onClose={() => {
             setShowCaptureModal(false)
+            setIsKioskMode(false)
             setPreselectedPatient(null)
           }}
           onSubmit={async (patientId, payload) => {

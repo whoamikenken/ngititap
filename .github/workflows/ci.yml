@@ -120,3 +120,166 @@ jobs:
       - name: Production PWA build
         working-directory: frontend
         run: npm run build
+
+  e2e:
+    name: E2E (Playwright Full Suite)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_root_dev_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Start MinIO (S3-compatible private storage)
+        run: |
+          docker run -d --name ngititap-minio \
+            -p 9000:9000 \
+            -e MINIO_ROOT_USER=ngititap_minio \
+            -e MINIO_ROOT_PASSWORD=ngititap_minio_secret \
+            pgsty/minio:latest server /data
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:9000/minio/health/live >/dev/null; then
+              echo "MinIO is healthy"
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:9000/minio/health/live
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_pgsql, pgsql, redis, mbstring, xml, curl, zip, bcmath
+          coverage: none
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        working-directory: backend
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-${{ hashFiles('backend/composer.lock') }}
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: Install Composer dependencies
+        working-directory: backend
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Configure backend environment
+        working-directory: backend
+        run: |
+          cp .env.example .env
+          sed -i 's/^MAIL_MAILER=.*/MAIL_MAILER=log/' .env
+          php artisan key:generate --force
+
+      - name: Ensure private MinIO bucket exists
+        working-directory: backend
+        run: |
+          php -r '
+            require "vendor/autoload.php";
+            $client = new Aws\S3\S3Client([
+              "version" => "latest",
+              "region" => "ap-southeast-1",
+              "endpoint" => "http://127.0.0.1:9000",
+              "use_path_style_endpoint" => true,
+              "credentials" => [
+                "key" => "ngititap_minio",
+                "secret" => "ngititap_minio_secret",
+              ],
+            ]);
+            if (! $client->doesBucketExistV2("ngititap-private")) {
+              $client->createBucket(["Bucket" => "ngititap-private"]);
+            }
+          '
+
+      - name: Initialize PostgreSQL 18 dual-role databases
+        env:
+          PGPASSWORD: postgres_root_dev_password
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y postgresql-client
+          fi
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f docker/postgres/init.sql
+
+      - name: Run migrations and seed demo clinics
+        working-directory: backend
+        run: |
+          php artisan migrate --database=pgsql_migrations --force
+          php artisan db:seed --force
+
+      - name: Install frontend dependencies & Playwright Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build frontend production bundle
+        working-directory: frontend
+        run: npm run build
+
+      - name: Start Laravel API & Vite preview servers
+        run: |
+          (cd backend && php artisan serve --host=127.0.0.1 --port=8000 > /tmp/laravel-e2e.log 2>&1 &)
+          (cd frontend && npx vite preview --host 127.0.0.1 --port 5173 --strictPort > /tmp/vite-preview-e2e.log 2>&1 &)
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/up >/dev/null && curl -sf http://127.0.0.1:5173/ >/dev/null; then
+              echo "Backend API and Vite preview are ready"
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8000/up
+          curl -sf http://127.0.0.1:5173/ >/dev/null
+
+      - name: Run Playwright E2E suite
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+        run: npm run test:e2e:full
+
+      - name: Upload Playwright report & artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+            /tmp/laravel-e2e.log
+            /tmp/vite-preview-e2e.log
+          retention-days: 7

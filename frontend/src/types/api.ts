@@ -44,6 +44,7 @@ export interface ClinicSummary {
   name: string
   default_tooth_notation: 'fdi' | 'universal' | 'palmer'
   plan_tier: 'reverse_trial' | 'free_capped' | 'solo' | 'clinic' | 'pro'
+  logo_url?: string | null
 }
 
 export interface ClinicLandingPayload {
@@ -586,6 +587,7 @@ export interface ClinicSettingsRecord {
   plan_tier: 'reverse_trial' | 'free_capped' | 'solo' | 'clinic' | 'pro'
   trial_ends_at: string | null
   patient_cap: number
+  logo_url?: string | null
   updated_at: string | null
 }
 

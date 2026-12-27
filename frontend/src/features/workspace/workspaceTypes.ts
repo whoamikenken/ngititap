@@ -27,4 +27,5 @@ export interface WorkspaceModuleViewProps {
   defaultToothNotation: ToothNotationSystem
   onNavigateTab: (tab: WorkspaceTab) => void
   onOpenPatientChart: (patientId: string, targetTab?: 'odontogram' | 'treatments') => void
+  onOpenNewAppointment?: () => void
 }

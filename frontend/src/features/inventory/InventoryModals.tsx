@@ -4,12 +4,16 @@ import { ApiRequestError } from '../../lib/api'
 import type { PatientRecord } from '../../types/api'
 import {
   INVENTORY_CATEGORIES,
+  SPORE_TEST_RESULTS,
   phpInputToCentavos,
   type AdjustInventoryStockPayload,
   type CreateInventoryItemPayload,
   type CreateLabCasePayload,
+  type CreateSterilizationLogPayload,
   type InventoryCategory,
   type InventoryItemRecord,
+  type LabCaseRecord,
+  type SporeTestResult,
 } from './inventoryApi'
 
 const VALID_FDI_TEETH = new Set<number>([
@@ -916,6 +920,864 @@ export function CreateLabCaseModal({
               className="hc-btn-primary rounded-full px-5 py-2 text-xs font-bold disabled:opacity-60"
             >
               {isSubmitting ? 'Creating...' : 'Create Lab Case'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+interface EditInventoryItemModalProps {
+  item: InventoryItemRecord
+  isSubmitting: boolean
+  onClose: () => void
+  onSubmit: (itemId: string, payload: Partial<CreateInventoryItemPayload>) => Promise<void>
+}
+
+export function EditInventoryItemModal({
+  item,
+  isSubmitting,
+  onClose,
+  onSubmit,
+}: EditInventoryItemModalProps) {
+  const [name, setName] = useState(item.name)
+  const [sku, setSku] = useState(item.sku ?? '')
+  const [category, setCategory] = useState<InventoryCategory>(item.category)
+  const [unit, setUnit] = useState(item.unit)
+  const [reorderLevel, setReorderLevel] = useState(String(item.reorder_level))
+  const [unitCostPhp, setUnitCostPhp] = useState((item.unit_cost_centavos / 100).toFixed(2))
+  const [supplierName, setSupplierName] = useState(item.supplier_name ?? '')
+  const [expiresAt, setExpiresAt] = useState(item.expires_at ? item.expires_at.slice(0, 10) : '')
+  const [notes, setNotes] = useState(item.notes ?? '')
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    if (!name.trim()) {
+      setError('Item name is required.')
+      return
+    }
+    try {
+      await onSubmit(item.id, {
+        name: name.trim(),
+        sku: sku.trim() || null,
+        category,
+        unit: unit.trim() || 'pcs',
+        reorder_level: Math.max(0, Number.parseInt(reorderLevel || '0', 10) || 0),
+        unit_cost_centavos: phpInputToCentavos(unitCostPhp),
+        supplier_name: supplierName.trim() || null,
+        expires_at: expiresAt || null,
+        notes: notes.trim() || null,
+      })
+    } catch (err) {
+      setError(extractErrorMessage(err))
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-inv-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+    >
+      <div
+        className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-4"
+        style={{
+          backgroundColor: 'var(--hc-card)',
+          borderColor: 'var(--hc-outline)',
+          color: 'var(--hc-on-surface)',
+        }}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="edit-inv-modal-title" className="hc-font-display text-2xl font-bold">
+              Edit Inventory Item
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+              Update SKU metadata, reorder threshold, unit cost, or expiry date.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close edit inventory item modal"
+            className="hc-btn-secondary rounded-full p-1.5"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-[10px] border px-3.5 py-2.5 text-xs font-bold"
+            style={{
+              backgroundColor: 'var(--hc-error-bg)',
+              color: 'var(--hc-on-error-bg)',
+              borderColor: 'var(--hc-error)',
+            }}
+          >
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label htmlFor="edit-inv-name" className="block text-xs font-bold mb-1">
+                Item Name *
+              </label>
+              <input
+                id="edit-inv-name"
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-inv-sku" className="block text-xs font-bold mb-1">
+                SKU / Catalog Code
+              </label>
+              <input
+                id="edit-inv-sku"
+                type="text"
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-inv-category" className="block text-xs font-bold mb-1">
+                Category
+              </label>
+              <select
+                id="edit-inv-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as InventoryCategory)}
+                className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              >
+                {INVENTORY_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="edit-inv-unit" className="block text-xs font-bold mb-1">
+                Unit
+              </label>
+              <input
+                id="edit-inv-unit"
+                type="text"
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-inv-reorder" className="block text-xs font-bold mb-1">
+                Reorder Level
+              </label>
+              <input
+                id="edit-inv-reorder"
+                type="number"
+                min={0}
+                value={reorderLevel}
+                onChange={(e) => setReorderLevel(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-inv-cost" className="block text-xs font-bold mb-1">
+                Unit Cost (PHP)
+              </label>
+              <input
+                id="edit-inv-cost"
+                type="number"
+                min="0"
+                step="0.01"
+                value={unitCostPhp}
+                onChange={(e) => setUnitCostPhp(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-inv-expiry" className="block text-xs font-bold mb-1">
+                Expiry Date
+              </label>
+              <input
+                id="edit-inv-expiry"
+                type="date"
+                value={expiresAt}
+                onChange={(e) => setExpiresAt(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="edit-inv-supplier" className="block text-xs font-bold mb-1">
+                Supplier Name
+              </label>
+              <input
+                id="edit-inv-supplier"
+                type="text"
+                value={supplierName}
+                onChange={(e) => setSupplierName(e.target.value)}
+                className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="edit-inv-notes" className="block text-xs font-bold mb-1">
+                Notes
+              </label>
+              <textarea
+                id="edit-inv-notes"
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="hc-btn-primary rounded-full px-5 py-2 text-xs font-bold disabled:opacity-60"
+            >
+              {isSubmitting ? 'Saving...' : 'Save Item Changes'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+interface EditLabCaseModalProps {
+  labCase: LabCaseRecord
+  isSubmitting: boolean
+  onClose: () => void
+  onSubmit: (
+    caseId: string,
+    payload: Partial<Omit<CreateLabCasePayload, 'patient_id' | 'status'>>,
+  ) => Promise<void>
+}
+
+export function EditLabCaseModal({
+  labCase,
+  isSubmitting,
+  onClose,
+  onSubmit,
+}: EditLabCaseModalProps) {
+  const [labName, setLabName] = useState(labCase.lab_name)
+  const [caseType, setCaseType] = useState(labCase.case_type)
+  const [toothFdi, setToothFdi] = useState(labCase.tooth_fdi ? String(labCase.tooth_fdi) : '')
+  const [shade, setShade] = useState(labCase.shade ?? '')
+  const [dueAt, setDueAt] = useState(labCase.due_at ? labCase.due_at.slice(0, 10) : '')
+  const [labFeePhp, setLabFeePhp] = useState((labCase.lab_fee_centavos / 100).toFixed(2))
+  const [notes, setNotes] = useState(labCase.notes ?? '')
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    if (!labName.trim() || !caseType.trim()) {
+      setError('Dental laboratory name and case type are required.')
+      return
+    }
+    const parsedTooth = toothFdi.trim() ? Number.parseInt(toothFdi.trim(), 10) : null
+    if (parsedTooth !== null && (!Number.isInteger(parsedTooth) || parsedTooth < 11 || parsedTooth > 85)) {
+      setError('Tooth FDI must be a valid 2-digit FDI number (11–85).')
+      return
+    }
+    try {
+      await onSubmit(labCase.id, {
+        lab_name: labName.trim(),
+        case_type: caseType.trim(),
+        tooth_fdi: parsedTooth,
+        shade: shade.trim() || null,
+        due_at: dueAt ? `${dueAt}T17:00:00Z` : null,
+        lab_fee_centavos: phpInputToCentavos(labFeePhp),
+        notes: notes.trim() || null,
+      })
+    } catch (err) {
+      setError(extractErrorMessage(err))
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-lab-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+    >
+      <div
+        className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-4"
+        style={{
+          backgroundColor: 'var(--hc-card)',
+          borderColor: 'var(--hc-outline)',
+          color: 'var(--hc-on-surface)',
+        }}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="edit-lab-modal-title" className="hc-font-display text-2xl font-bold">
+              Edit Dental Lab Case
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+              Update lab prescription details, shade, due date, or lab fee.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close edit lab case modal"
+            className="hc-btn-secondary rounded-full p-1.5"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-[10px] border px-3.5 py-2.5 text-xs font-bold"
+            style={{
+              backgroundColor: 'var(--hc-error-bg)',
+              color: 'var(--hc-on-error-bg)',
+              borderColor: 'var(--hc-error)',
+            }}
+          >
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="edit-lab-name" className="block text-xs font-bold mb-1">
+                Dental Laboratory *
+              </label>
+              <input
+                id="edit-lab-name"
+                type="text"
+                required
+                value={labName}
+                onChange={(e) => setLabName(e.target.value)}
+                className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-lab-type" className="block text-xs font-bold mb-1">
+                Case / Prosthesis Type *
+              </label>
+              <input
+                id="edit-lab-type"
+                type="text"
+                required
+                value={caseType}
+                onChange={(e) => setCaseType(e.target.value)}
+                className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-lab-tooth" className="block text-xs font-bold mb-1">
+                Tooth (FDI)
+              </label>
+              <input
+                id="edit-lab-tooth"
+                type="number"
+                min={11}
+                max={85}
+                value={toothFdi}
+                onChange={(e) => setToothFdi(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-lab-shade" className="block text-xs font-bold mb-1">
+                Shade
+              </label>
+              <input
+                id="edit-lab-shade"
+                type="text"
+                value={shade}
+                onChange={(e) => setShade(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-lab-due" className="block text-xs font-bold mb-1">
+                Due Date
+              </label>
+              <input
+                id="edit-lab-due"
+                type="date"
+                value={dueAt}
+                onChange={(e) => setDueAt(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-lab-fee" className="block text-xs font-bold mb-1">
+                Lab Fee (PHP)
+              </label>
+              <input
+                id="edit-lab-fee"
+                type="number"
+                min="0"
+                step="0.01"
+                value={labFeePhp}
+                onChange={(e) => setLabFeePhp(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="edit-lab-notes" className="block text-xs font-bold mb-1">
+                Lab Prescription Notes
+              </label>
+              <textarea
+                id="edit-lab-notes"
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold"
+            >
+              Cancel
+            </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="hc-btn-primary rounded-full px-5 py-2 text-xs font-bold disabled:opacity-60"
+              >
+                {isSubmitting ? 'Saving...' : 'Save Lab Case'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+interface LogAutoclaveCycleModalProps {
+  isOpen: boolean
+  isSubmitting: boolean
+  onClose: () => void
+  onSubmit: (payload: CreateSterilizationLogPayload) => Promise<void>
+}
+
+export function LogAutoclaveCycleModal({
+  isOpen,
+  isSubmitting,
+  onClose,
+  onSubmit,
+}: LogAutoclaveCycleModalProps) {
+  const [cycleNumber, setCycleNumber] = useState('')
+  const [autoclaveUnit, setAutoclaveUnit] = useState('Class B Vacuum Autoclave #1')
+  const [temperatureC, setTemperatureC] = useState('134')
+  const [pressurePsi, setPressurePsi] = useState('30')
+  const [durationMinutes, setDurationMinutes] = useState('18')
+  const [sporeTestResult, setSporeTestResult] = useState<SporeTestResult>('pass')
+  const [completedAt, setCompletedAt] = useState('')
+  const [notes, setNotes] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  if (!isOpen) return null
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError(null)
+
+    if (!cycleNumber.trim()) {
+      setError('Cycle number is required (e.g. CYC-043).')
+      return
+    }
+    if (!autoclaveUnit.trim()) {
+      setError('Autoclave unit name is required.')
+      return
+    }
+
+    const temp = Number.parseFloat(temperatureC)
+    const psi = Number.parseFloat(pressurePsi)
+    const duration = Number.parseInt(durationMinutes, 10)
+
+    if (!Number.isFinite(temp) || temp <= 0) {
+      setError('Enter a valid temperature in °C.')
+      return
+    }
+    if (!Number.isFinite(psi) || psi <= 0) {
+      setError('Enter a valid chamber pressure in PSI.')
+      return
+    }
+    if (!Number.isInteger(duration) || duration <= 0) {
+      setError('Enter a valid cycle duration in minutes.')
+      return
+    }
+
+    try {
+      await onSubmit({
+        cycle_number: cycleNumber.trim(),
+        autoclave_unit: autoclaveUnit.trim(),
+        temperature_c: temp,
+        pressure_psi: psi,
+        duration_minutes: duration,
+        spore_test_result: sporeTestResult,
+        completed_at: completedAt ? new Date(completedAt).toISOString() : null,
+        notes: notes.trim() || null,
+      })
+    } catch (err) {
+      setError(extractErrorMessage(err))
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ backgroundColor: 'rgba(23, 19, 15, 0.56)' }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="log-autoclave-modal-title"
+    >
+      <div
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-5 shadow-xl"
+        style={{
+          backgroundColor: 'var(--hc-card)',
+          borderColor: 'var(--hc-outline)',
+          color: 'var(--hc-on-surface)',
+        }}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+              Infection Control &amp; QA
+            </p>
+            <h3 id="log-autoclave-modal-title" className="hc-font-display text-2xl font-bold">
+              Log Autoclave Cycle
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Log Autoclave Cycle dialog"
+            className="hc-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-[10px] border px-3.5 py-2.5 text-xs font-medium"
+            style={{
+              backgroundColor: 'var(--hc-error-bg)',
+              color: 'var(--hc-on-error-bg)',
+              borderColor: 'var(--hc-error)',
+            }}
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div>
+              <label htmlFor="sterile-cycle-num" className="block text-xs font-bold mb-1">
+                Cycle Number <span style={{ color: 'var(--hc-error)' }}>*</span>
+              </label>
+              <input
+                id="sterile-cycle-num"
+                type="text"
+                required
+                placeholder="e.g. CYC-043"
+                value={cycleNumber}
+                onChange={(e) => setCycleNumber(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sterile-unit" className="block text-xs font-bold mb-1">
+                Autoclave Unit <span style={{ color: 'var(--hc-error)' }}>*</span>
+              </label>
+              <input
+                id="sterile-unit"
+                type="text"
+                required
+                value={autoclaveUnit}
+                onChange={(e) => setAutoclaveUnit(e.target.value)}
+                className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="sterile-temp" className="block text-xs font-bold mb-1">
+                Temp (°C) *
+              </label>
+              <input
+                id="sterile-temp"
+                type="number"
+                step="0.1"
+                required
+                value={temperatureC}
+                onChange={(e) => setTemperatureC(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sterile-psi" className="block text-xs font-bold mb-1">
+                Pressure (PSI) *
+              </label>
+              <input
+                id="sterile-psi"
+                type="number"
+                step="0.1"
+                required
+                value={pressurePsi}
+                onChange={(e) => setPressurePsi(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sterile-duration" className="block text-xs font-bold mb-1">
+                Duration (min) *
+              </label>
+              <input
+                id="sterile-duration"
+                type="number"
+                min={1}
+                required
+                value={durationMinutes}
+                onChange={(e) => setDurationMinutes(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div>
+              <label htmlFor="sterile-spore-result" className="block text-xs font-bold mb-1">
+                Spore Test Result
+              </label>
+              <select
+                id="sterile-spore-result"
+                value={sporeTestResult}
+                onChange={(e) => setSporeTestResult(e.target.value as SporeTestResult)}
+                className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              >
+                {SPORE_TEST_RESULTS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="sterile-completed-at" className="block text-xs font-bold mb-1">
+                Completed At (Optional)
+              </label>
+              <input
+                id="sterile-completed-at"
+                type="datetime-local"
+                value={completedAt}
+                onChange={(e) => setCompletedAt(e.target.value)}
+                className="hc-font-mono w-full rounded-[10px] border px-3 py-2 text-xs"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="sterile-notes" className="block text-xs font-bold mb-1">
+              Load Contents &amp; Notes
+            </label>
+            <textarea
+              id="sterile-notes"
+              rows={2}
+              placeholder="e.g. Surgery & Endo Kits · Chemical indicator strip verified"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full rounded-[10px] border px-3 py-2 text-sm"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+                color: 'var(--hc-on-surface)',
+              }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="hc-btn-primary rounded-full px-5 py-2 text-xs font-bold disabled:opacity-60"
+            >
+              {isSubmitting ? 'Logging...' : 'Save Autoclave Cycle'}
             </button>
           </div>
         </form>

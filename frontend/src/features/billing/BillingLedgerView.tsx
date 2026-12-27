@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CreditCard,
   Plus,
+  Printer,
   Receipt,
   Search,
   ShieldAlert,
@@ -13,6 +14,7 @@ import {
 import { type FormEvent, useMemo, useState } from 'react'
 import {
   ApiRequestError,
+  apiRequest,
   createInvoice,
   fetchInvoices,
   fetchPatients,
@@ -25,6 +27,33 @@ import type {
   PaymentMethod,
   TaxStatus,
 } from '../../types/api'
+
+type BillingInvoiceRecord = InvoiceRecord & {
+  official_receipt_number?: string | null
+  official_receipt_issued_at?: string | null
+}
+
+interface IssueOfficialReceiptResponse {
+  message: string
+  official_receipt_number: string
+  official_receipt_issued_at: string
+  invoice: BillingInvoiceRecord
+}
+
+function issueOfficialReceipt(
+  token: string,
+  clinicSlug: string,
+  invoiceId: string,
+): Promise<IssueOfficialReceiptResponse> {
+  return apiRequest<IssueOfficialReceiptResponse>(
+    `/api/v1/invoices/${encodeURIComponent(invoiceId)}/official-receipt`,
+    {
+      method: 'POST',
+      token,
+      clinicSlug,
+    },
+  )
+}
 import {
   calculatePhilippineBilling,
   centavosToPesoInput,
@@ -124,6 +153,9 @@ export function BillingLedgerView({
   const [showVoidBox, setShowVoidBox] = useState(false)
   const [voidReason, setVoidReason] = useState('')
 
+  // BIR Official Receipt preview modal state
+  const [orPreviewInvoice, setOrPreviewInvoice] = useState<BillingInvoiceRecord | null>(null)
+
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['clinic', clinicSlug, 'invoices', search, statusFilter],
     queryFn: () => fetchInvoices(token, clinicSlug, { q: search, status: statusFilter }),
@@ -135,10 +167,10 @@ export function BillingLedgerView({
   })
 
   const clinicTaxStatus: TaxStatus = data?.meta.clinic_tax_status ?? 'non_vat'
-  const invoices = data?.data ?? []
+  const invoices = (data?.data ?? []) as BillingInvoiceRecord[]
   const patients = patientsData?.data ?? []
 
-  const selectedInvoice: InvoiceRecord | null =
+  const selectedInvoice: BillingInvoiceRecord | null =
     invoices.find((inv) => inv.id === selectedId) ?? invoices[0] ?? null
 
   const effectivePatientId = patientId || patients[0]?.id || ''
@@ -261,6 +293,29 @@ export function BillingLedgerView({
     onError: (err) => {
       setNotice(null)
       setErrorMsg(err instanceof ApiRequestError || err instanceof Error ? err.message : 'Failed to void invoice.')
+    },
+  })
+
+  const issueOrMutation = useMutation({
+    mutationFn: (invoice: BillingInvoiceRecord) =>
+      issueOfficialReceipt(token, clinicSlug, invoice.id),
+    onSuccess: (res) => {
+      setErrorMsg(null)
+      setNotice(`Official Receipt ${res.official_receipt_number} issued and ready to print.`)
+      setOrPreviewInvoice({
+        ...res.invoice,
+        official_receipt_number: res.official_receipt_number,
+        official_receipt_issued_at: res.official_receipt_issued_at,
+      })
+      void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'invoices'] })
+    },
+    onError: (err) => {
+      setNotice(null)
+      setErrorMsg(
+        err instanceof ApiRequestError || err instanceof Error
+          ? err.message
+          : 'Failed to issue Official Receipt.',
+      )
     },
   })
 
@@ -709,9 +764,22 @@ export function BillingLedgerView({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="hc-font-mono tabular-nums text-xs font-bold">
-                        {invoice.invoice_number}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="hc-font-mono tabular-nums text-xs font-bold">
+                          {invoice.invoice_number}
+                        </span>
+                        {invoice.official_receipt_number && (
+                          <span
+                            className={`hc-font-mono rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              isSelected
+                                ? 'bg-emerald-400/20 text-emerald-200'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {invoice.official_receipt_number}
+                          </span>
+                        )}
+                      </div>
                       <div className="flex items-center gap-1.5">
                         {invoice.is_senior_or_pwd && (
                           <span
@@ -793,12 +861,61 @@ export function BillingLedgerView({
                   </p>
                 </div>
 
-                <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
-                  {selectedInvoice.tax_status_snapshot === 'vat_registered'
-                    ? 'VAT-Registered'
-                    : 'Non-VAT'}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                    {selectedInvoice.tax_status_snapshot === 'vat_registered'
+                      ? 'VAT-Registered'
+                      : 'Non-VAT'}
+                  </span>
+                  {selectedInvoice.status !== 'voided' && (
+                    <button
+                      type="button"
+                      disabled={issueOrMutation.isPending}
+                      onClick={() => {
+                        if (selectedInvoice.official_receipt_number) {
+                          setOrPreviewInvoice(selectedInvoice)
+                        } else {
+                          issueOrMutation.mutate(selectedInvoice)
+                        }
+                      }}
+                      className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold disabled:opacity-60"
+                    >
+                      <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
+                      {issueOrMutation.isPending
+                        ? 'Issuing OR…'
+                        : selectedInvoice.official_receipt_number
+                          ? `View OR (${selectedInvoice.official_receipt_number})`
+                          : 'Issue Official Receipt'}
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {selectedInvoice.official_receipt_number && (
+                <div
+                  className="rounded-lg border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+                  style={{
+                    backgroundColor: 'var(--hc-success-bg)',
+                    borderColor: 'var(--hc-success)',
+                    color: 'var(--hc-on-success-bg)',
+                  }}
+                >
+                  <span>
+                    BIR Official Receipt Issued:{' '}
+                    <strong className="hc-font-mono">
+                      {selectedInvoice.official_receipt_number}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOrPreviewInvoice(selectedInvoice)}
+                    className="inline-flex items-center gap-1 font-bold underline"
+                  >
+                    <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                    Preview &amp; Print OR
+                  </button>
+                </div>
+              )}
 
               {selectedInvoice.status === 'voided' && (
                 <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900 space-y-1">
@@ -1072,6 +1189,213 @@ export function BillingLedgerView({
               Select an invoice to inspect BIR tax breakdown, record installments, or void.
             </div>
           )}
+        </div>
+      )}
+
+      {/* Printable BIR Official Receipt Preview Modal */}
+      {orPreviewInvoice && (
+        <div
+          id="bir-or-preview-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(23, 19, 15, 0.56)' }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bir-or-modal-title"
+        >
+          <div
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[16px] border p-6 space-y-5 shadow-xl"
+            style={{
+              backgroundColor: 'var(--hc-card)',
+              borderColor: 'var(--hc-outline)',
+              color: 'var(--hc-on-surface)',
+            }}
+          >
+            <div className="flex items-start justify-between gap-3 border-b pb-4" style={{ borderColor: 'var(--hc-outline)' }}>
+              <div>
+                <p
+                  className="text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: 'var(--hc-primary)' }}
+                >
+                  BIR-Compliant Official Receipt
+                </p>
+                <h3 id="bir-or-modal-title" className="hc-font-display text-2xl font-bold mt-0.5">
+                  {clinicName}
+                </h3>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--hc-on-muted)' }}>
+                  {orPreviewInvoice.tax_status_snapshot === 'vat_registered'
+                    ? 'VAT-Registered Dental Practice (12% VAT)'
+                    : 'Non-VAT Dental Practice (Percentage Tax)'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOrPreviewInvoice(null)}
+                aria-label="Close Official Receipt preview"
+                className="hc-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div
+              className="grid grid-cols-2 gap-3 rounded-[12px] border p-3.5 text-xs"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+              }}
+            >
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+                  Official Receipt #
+                </p>
+                <p className="hc-font-mono text-base font-bold mt-0.5" style={{ color: 'var(--hc-primary)' }}>
+                  {orPreviewInvoice.official_receipt_number ?? 'Pending'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+                  Date Issued
+                </p>
+                <p className="hc-font-mono font-semibold mt-0.5">
+                  {orPreviewInvoice.official_receipt_issued_at
+                    ? new Date(orPreviewInvoice.official_receipt_issued_at).toLocaleString('en-PH', {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'Just now'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+                  Received From
+                </p>
+                <p className="font-bold mt-0.5">
+                  {orPreviewInvoice.patient
+                    ? `${orPreviewInvoice.patient.first_name} ${orPreviewInvoice.patient.last_name}`
+                    : 'Patient'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+                  Invoice Reference
+                </p>
+                <p className="hc-font-mono font-semibold mt-0.5">{orPreviewInvoice.invoice_number}</p>
+              </div>
+            </div>
+
+            {orPreviewInvoice.is_senior_or_pwd && (
+              <div
+                className="rounded-[10px] border px-3.5 py-2 text-xs font-semibold"
+                style={{
+                  backgroundColor: 'var(--hc-primary-container)',
+                  borderColor: 'var(--hc-primary)',
+                  color: 'var(--hc-on-primary-container)',
+                }}
+              >
+                Senior Citizen / PWD Statutory Discount (RA 9994 / RA 10754) · ID #:{' '}
+                <span className="hc-font-mono">
+                  {orPreviewInvoice.senior_pwd_id_number ?? 'On file'}
+                </span>
+              </div>
+            )}
+
+            <div
+              className="rounded-[12px] border p-4 space-y-2.5 text-xs"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+              }}
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+                Itemized Dental Services
+              </p>
+              <div className="space-y-1.5">
+                {orPreviewInvoice.items.map((item) => (
+                  <div key={item.id} className="flex justify-between gap-2">
+                    <span>
+                      {item.description} ({item.quantity} ×{' '}
+                      {formatPhpCentavos(item.unit_price_centavos)})
+                    </span>
+                    <span className="hc-font-mono font-semibold tabular-nums">
+                      {formatPhpCentavos(item.line_total_centavos)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div
+                className="hc-font-mono border-t pt-2.5 space-y-1 tabular-nums"
+                style={{ borderColor: 'var(--hc-outline)' }}
+              >
+                <div className="flex justify-between" style={{ color: 'var(--hc-on-muted)' }}>
+                  <span>Gross Fee</span>
+                  <span>{formatPhpCentavos(orPreviewInvoice.subtotal_centavos)}</span>
+                </div>
+                {orPreviewInvoice.vatable_sales_centavos > 0 && (
+                  <div className="flex justify-between" style={{ color: 'var(--hc-on-muted)' }}>
+                    <span>VATable Sales</span>
+                    <span>{formatPhpCentavos(orPreviewInvoice.vatable_sales_centavos)}</span>
+                  </div>
+                )}
+                {orPreviewInvoice.vat_centavos > 0 && (
+                  <div className="flex justify-between" style={{ color: 'var(--hc-on-muted)' }}>
+                    <span>12% VAT</span>
+                    <span>{formatPhpCentavos(orPreviewInvoice.vat_centavos)}</span>
+                  </div>
+                )}
+                {orPreviewInvoice.less_vat_centavos > 0 && (
+                  <div className="flex justify-between" style={{ color: 'var(--hc-success)' }}>
+                    <span>Less 12% VAT (SC/PWD Exempt)</span>
+                    <span>-{formatPhpCentavos(orPreviewInvoice.less_vat_centavos)}</span>
+                  </div>
+                )}
+                {orPreviewInvoice.vat_exempt_sales_centavos > 0 && (
+                  <div className="flex justify-between" style={{ color: 'var(--hc-on-muted)' }}>
+                    <span>VAT-Exempt Sales</span>
+                    <span>{formatPhpCentavos(orPreviewInvoice.vat_exempt_sales_centavos)}</span>
+                  </div>
+                )}
+                {orPreviewInvoice.discount_centavos > 0 && (
+                  <div className="flex justify-between" style={{ color: 'var(--hc-warning)' }}>
+                    <span>Less 20% SC/PWD Discount</span>
+                    <span>-{formatPhpCentavos(orPreviewInvoice.discount_centavos)}</span>
+                  </div>
+                )}
+                <div
+                  className="flex justify-between border-t pt-2 text-sm font-bold"
+                  style={{ borderColor: 'var(--hc-outline)', color: 'var(--hc-primary)' }}
+                >
+                  <span>Net Amount Payable</span>
+                  <span>{formatPhpCentavos(orPreviewInvoice.total_centavos)}</span>
+                </div>
+                <div className="flex justify-between text-xs" style={{ color: 'var(--hc-success)' }}>
+                  <span>Amount Paid</span>
+                  <span>{formatPhpCentavos(orPreviewInvoice.amount_paid_centavos)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setOrPreviewInvoice(null)}
+                className="hc-btn-secondary rounded-full px-4 py-2 text-xs font-bold"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold"
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                Print Official Receipt
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

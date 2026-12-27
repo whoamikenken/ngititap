@@ -268,7 +268,7 @@ export function OrthodonticsImplantsTemplate({
       <LandingHeader
         clinic={clinic}
         monogram={monogram}
-        logoSrc="/landing-assets/ortho/logo.webp"
+        logoSrc={clinic.logo_url || '/landing-assets/ortho/logo.webp'}
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}
@@ -999,7 +999,7 @@ export function OrthodonticsImplantsTemplate({
       <LandingFooter
         clinic={clinic}
         monogram={monogram}
-        logoSrc="/landing-assets/ortho/logo.webp"
+        logoSrc={clinic.logo_url || '/landing-assets/ortho/logo.webp'}
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}

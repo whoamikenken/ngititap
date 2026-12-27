@@ -4,16 +4,19 @@ import {
   ClipboardList,
   FileImage,
   Home,
+  Pill,
   ShieldCheck,
   UserPen,
 } from 'lucide-react'
 import { useState } from 'react'
 import { fetchMyPatientProfile } from '../../lib/api'
+import { NotificationsBell } from '../workspace/NotificationsBell'
 import { AllergyAlertBanner } from './AllergyAlertBanner'
 import { BookVisitTab } from './portal/BookVisitTab'
 import { DigitalConsentTab } from './portal/DigitalConsentTab'
 import { EditProfileTab } from './portal/EditProfileTab'
 import { HomeScheduleTab } from './portal/HomeScheduleTab'
+import { PostProcedureCareTab } from './portal/PostProcedureCareTab'
 import { TreatmentHistoryTab } from './portal/TreatmentHistoryTab'
 import { XraysFilesTab } from './portal/XraysFilesTab'
 import type { PatientPortalTab } from './portal/types'
@@ -31,7 +34,7 @@ interface PortalNavItem {
   icon: typeof Home
 }
 
-const PORTAL_NAV_ITEMS: PortalNavItem[] = [
+const MOBILE_PORTAL_NAV_ITEMS: PortalNavItem[] = [
   { id: 'home', desktopLabel: 'Home & Schedule', mobileLabel: 'Home', icon: Home },
   {
     id: 'treatments',
@@ -48,6 +51,18 @@ const PORTAL_NAV_ITEMS: PortalNavItem[] = [
     mobileLabel: 'Consent',
     icon: ShieldCheck,
   },
+]
+
+const DESKTOP_PORTAL_NAV_ITEMS: PortalNavItem[] = [
+  MOBILE_PORTAL_NAV_ITEMS[0],
+  MOBILE_PORTAL_NAV_ITEMS[1],
+  {
+    id: 'care_rx',
+    desktopLabel: 'Post-Care & Rx',
+    mobileLabel: 'Care & Rx',
+    icon: Pill,
+  },
+  ...MOBILE_PORTAL_NAV_ITEMS.slice(2),
 ]
 
 /**
@@ -94,7 +109,7 @@ export function PatientPortalView({ token, clinicSlug, clinicName }: PatientPort
     <div className="min-w-0 space-y-6 pb-24 md:pb-6 overflow-x-hidden">
       {/* Studio Ivory & Cobalt Portal Header */}
       <div
-        className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between"
+        className="flex items-start justify-between gap-3 pb-4"
         style={{ borderBottom: '1px solid var(--hc-outline)' }}
       >
         <div className="min-w-0">
@@ -110,22 +125,50 @@ export function PatientPortalView({ token, clinicSlug, clinicName }: PatientPort
           >
             {patient.first_name} {patient.last_name}
           </h1>
+          <p className="hc-font-mono mt-0.5 text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+            {patient.phone}
+          </p>
         </div>
 
-        <p className="hc-font-mono text-xs shrink-0" style={{ color: 'var(--hc-on-muted)' }}>
-          {patient.phone}
-        </p>
+        <div className="flex items-center gap-2 shrink-0">
+          <NotificationsBell token={token} clinicSlug={clinicSlug} />
+        </div>
       </div>
 
-      {/* Persistent High-Contrast Red Allergy Alert Banner across all 6 tabs */}
+      {/* Persistent High-Contrast Red Allergy Alert Banner across all tabs */}
       <AllergyAlertBanner allergies={patient.life_threatening_allergies} />
+
+      {/* Mobile Quick-Access Pill for Post-Procedure Care & Rx (< md) */}
+      <div className="flex items-center justify-between gap-2 md:hidden">
+        <button
+          type="button"
+          data-active={activeTab === 'care_rx' ? 'true' : 'false'}
+          aria-current={activeTab === 'care_rx' ? 'page' : undefined}
+          onClick={() => setActiveTab('care_rx')}
+          className="inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors"
+          style={{
+            backgroundColor:
+              activeTab === 'care_rx'
+                ? 'var(--hc-primary)'
+                : 'var(--hc-primary-container)',
+            borderColor: 'var(--hc-primary)',
+            color:
+              activeTab === 'care_rx'
+                ? 'var(--hc-on-primary)'
+                : 'var(--hc-on-primary-container)',
+          }}
+        >
+          <Pill className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Post-Care &amp; Rx</span>
+        </button>
+      </div>
 
       {/* Desktop Pill Navigation (md and up) */}
       <nav
         aria-label="Patient Portal Navigation"
         className="hidden md:flex md:flex-wrap md:items-center md:gap-2"
       >
-        {PORTAL_NAV_ITEMS.map((item) => {
+        {DESKTOP_PORTAL_NAV_ITEMS.map((item) => {
           const Icon = item.icon
           const isActive = activeTab === item.id
           return (
@@ -162,6 +205,15 @@ export function PatientPortalView({ token, clinicSlug, clinicName }: PatientPort
           <TreatmentHistoryTab token={token} clinicSlug={clinicSlug} />
         )}
 
+        {activeTab === 'care_rx' && (
+          <PostProcedureCareTab
+            token={token}
+            clinicSlug={clinicSlug}
+            clinicName={clinicName}
+            onBack={() => setActiveTab('treatments')}
+          />
+        )}
+
         {activeTab === 'files' && <XraysFilesTab token={token} clinicSlug={clinicSlug} />}
 
         {activeTab === 'book' && (
@@ -196,9 +248,10 @@ export function PatientPortalView({ token, clinicSlug, clinicName }: PatientPort
           borderColor: 'var(--hc-outline)',
         }}
       >
-        {PORTAL_NAV_ITEMS.map((item) => {
+        {MOBILE_PORTAL_NAV_ITEMS.map((item) => {
           const Icon = item.icon
-          const isActive = activeTab === item.id
+          const isActive =
+            activeTab === item.id || (item.id === 'treatments' && activeTab === 'care_rx')
           return (
             <button
               key={item.id}

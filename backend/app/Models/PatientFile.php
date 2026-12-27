@@ -24,12 +24,15 @@ class PatientFile extends Model
 
     public const CATEGORY_SEALED_CONSENT_PDF = 'sealed_consent_pdf';
 
+    public const CATEGORY_CONSENT_SIGNATURE = 'consent_signature';
+
     /** @var list<string> */
     public const CATEGORIES = [
         self::CATEGORY_INTRAORAL_PHOTO,
         self::CATEGORY_XRAY,
         self::CATEGORY_SCANNED_CHART,
         self::CATEGORY_SEALED_CONSENT_PDF,
+        self::CATEGORY_CONSENT_SIGNATURE,
     ];
 
     /** @var array<string, string> */

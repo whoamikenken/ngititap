@@ -239,6 +239,70 @@ const SAMPLE_CONSENTS_RESPONSE = {
   },
 }
 
+const SAMPLE_CARE_PACKET = {
+  id: 'packet-1',
+  clinic_id: 'clinic-1',
+  patient_id: 'pat-1',
+  dentist_user_id: 'dentist-1',
+  dentist_name: 'Dr. Maria Santos, DMD',
+  procedure_title: 'Crown Prep & Temp Crown (#16)',
+  tooth_fdi: 16,
+  medications_json: [
+    {
+      name: 'Mefenamic Acid 500 mg',
+      dosage: '9 tabs',
+      frequency: '1 tablet every 8 hours as needed for pain',
+      duration: '3 days',
+      notes: 'Take after meals.',
+    },
+    {
+      name: 'Chlorhexidine 0.12% Oral Rinse',
+      dosage: '120 mL',
+      frequency: 'Gargle 15 mL twice daily for 30 seconds',
+      duration: '7 days',
+      notes: 'Do not swallow.',
+    },
+  ],
+  care_instructions_json: [
+    {
+      title: 'Recommended',
+      detail: 'Chew on your left side until final cementation.',
+      is_warning: false,
+    },
+    {
+      title: 'Avoid for 48 Hours',
+      detail: 'Avoid sticky foods and hard nuts on the upper right side.',
+      is_warning: true,
+    },
+  ],
+  acknowledged_at: null as string | null,
+  notes: 'Next visit: Mon, Dec 28 at 11:30 AM',
+  created_at: '2026-12-26T08:00:00Z',
+}
+
+const SAMPLE_NOTIFICATIONS = [
+  {
+    id: 'notif-1',
+    clinic_id: 'clinic-1',
+    user_id: 'user-1',
+    title: 'Dr. Maria Santos issued e-Prescription',
+    body: 'Mefenamic Acid 500 mg + Chlorhexidine rinse for Tooth #16',
+    category: 'care_rx',
+    read_at: null as string | null,
+    created_at: '2026-12-26T08:15:00Z',
+  },
+  {
+    id: 'notif-2',
+    clinic_id: 'clinic-1',
+    user_id: 'user-1',
+    title: 'Upcoming Visit Reminder',
+    body: 'Routine oral prophylaxis on Dec 30 at 9:00 AM',
+    category: 'appointment',
+    read_at: null as string | null,
+    created_at: '2026-12-26T09:00:00Z',
+  },
+]
+
 function renderPortal() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -257,10 +321,67 @@ function renderPortal() {
 }
 
 describe('PatientPortalView — 6-Tab Responsive Patient Portal', () => {
+  let carePacketState = { ...SAMPLE_CARE_PACKET }
+  let notificationsState = SAMPLE_NOTIFICATIONS.map((n) => ({ ...n }))
+
   beforeEach(() => {
     vi.clearAllMocks()
+    carePacketState = { ...SAMPLE_CARE_PACKET }
+    notificationsState = SAMPLE_NOTIFICATIONS.map((n) => ({ ...n }))
     mockFetchMyPatientProfile.mockResolvedValue({ patient: SAMPLE_PATIENT })
     mockApiRequest.mockImplementation(async (path, options) => {
+      if (path === '/api/v1/notifications' && (!options?.method || options.method === 'GET')) {
+        return {
+          data: notificationsState,
+          unread_count: notificationsState.filter((n) => n.read_at === null).length,
+        }
+      }
+      if (path === '/api/v1/notifications/read-all' && options?.method === 'POST') {
+        notificationsState = notificationsState.map((n) => ({
+          ...n,
+          read_at: n.read_at ?? '2026-12-27T09:00:00Z',
+        }))
+        return { message: 'All notifications marked as read.', unread_count: 0 }
+      }
+      if (
+        path.startsWith('/api/v1/notifications/') &&
+        path.endsWith('/read') &&
+        options?.method === 'POST'
+      ) {
+        const id = path.split('/')[4]
+        notificationsState = notificationsState.map((n) =>
+          n.id === id ? { ...n, read_at: '2026-12-27T09:00:00Z' } : n,
+        )
+        return {
+          message: 'Notification marked as read.',
+          unread_count: notificationsState.filter((n) => n.read_at === null).length,
+        }
+      }
+      if (
+        path === '/api/v1/patient/me/care-packets' &&
+        (!options?.method || options.method === 'GET')
+      ) {
+        return {
+          data: [carePacketState],
+          meta: {
+            total: 1,
+            unacknowledged_count: carePacketState.acknowledged_at ? 0 : 1,
+          },
+        }
+      }
+      if (
+        path === '/api/v1/patient/me/care-packets/packet-1/acknowledge' &&
+        options?.method === 'POST'
+      ) {
+        carePacketState = {
+          ...carePacketState,
+          acknowledged_at: '2026-12-27T10:15:00Z',
+        }
+        return {
+          message: 'Post-procedure care instructions acknowledged.',
+          care_packet: carePacketState,
+        }
+      }
       if (path === '/api/v1/patient/me/appointments' && (!options?.method || options.method === 'GET')) {
         return SAMPLE_APPOINTMENTS_RESPONSE
       }
@@ -420,5 +541,54 @@ describe('PatientPortalView — 6-Tab Responsive Patient Portal', () => {
     await waitFor(() => {
       expect(screen.getByText('Appointment booked successfully.')).toBeVisible()
     })
+  })
+
+  it('opens NotificationsBell drawer, marks individual & all notifications read, and acknowledges Post-Procedure Care & Rx', async () => {
+    const user = userEvent.setup()
+    renderPortal()
+
+    await screen.findByRole('heading', { name: 'Clarissa Mendoza' })
+
+    // NotificationsBell shows unread badge "2"
+    const badge = await screen.findByTestId('notifications-unread-badge')
+    expect(badge).toHaveTextContent('2')
+
+    // Open notifications dropdown
+    await user.click(screen.getByRole('button', { name: 'Notifications' }))
+    expect(await screen.findByText('Dr. Maria Santos issued e-Prescription')).toBeVisible()
+
+    // Click individual notification to mark read -> badge drops to "1"
+    await user.click(screen.getByText('Dr. Maria Santos issued e-Prescription'))
+    await waitFor(() => {
+      expect(screen.getByTestId('notifications-unread-badge')).toHaveTextContent('1')
+    })
+
+    // Mark all read -> badge disappears
+    await user.click(screen.getByRole('button', { name: /Mark all read/i }))
+    await waitFor(() => {
+      expect(screen.queryByTestId('notifications-unread-badge')).not.toBeInTheDocument()
+    })
+
+    // Open Post-Care & Rx tab (desktop or mobile pill)
+    const careRxButtons = screen.getAllByRole('button', { name: /Post-Care & Rx/i })
+    await user.click(careRxButtons[0])
+
+    expect(await screen.findByText('Crown Prep & Temp Crown (#16)')).toBeVisible()
+    expect(screen.getByText('Mefenamic Acid 500 mg')).toBeVisible()
+    expect(screen.getByText('Chlorhexidine 0.12% Oral Rinse')).toBeVisible()
+    expect(screen.getByText('Avoid for 48 Hours')).toBeVisible()
+
+    // Acknowledge care packet
+    await user.click(screen.getByRole('button', { name: /I Understand/i }))
+    expect(await screen.findByTestId('care-packet-acknowledged-badge')).toHaveTextContent(
+      /Acknowledged/,
+    )
+    expect(mockApiRequest).toHaveBeenCalledWith(
+      '/api/v1/patient/me/care-packets/packet-1/acknowledge',
+      expect.objectContaining({
+        method: 'POST',
+        clinicSlug: 'smilecare',
+      }),
+    )
   })
 })

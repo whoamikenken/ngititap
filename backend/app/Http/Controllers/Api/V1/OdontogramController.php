@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreOdontogramEntryRequest;
 use App\Models\AuditLog;
 use App\Models\OdontogramEntry;
+use App\Models\OdontogramSnapshot;
 use App\Models\Patient;
 use App\Support\ToothNotation;
 use App\Tenancy\TenantContext;
@@ -192,6 +193,133 @@ class OdontogramController extends Controller
         return response()->json([
             'message' => 'Odontogram entry archived (retained under RA 9484 10-year retention policy).',
         ]);
+    }
+
+    /**
+     * GET /api/v1/patients/{patientId}/odontogram/snapshots
+     * Staff-only list of historical point-in-time odontogram snapshots.
+     */
+    public function snapshots(Request $request, string $patientId): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        if (! Gate::forUser($user)->allows('viewAny', OdontogramEntry::class)) {
+            return response()->json([
+                'message' => 'Only clinic staff may view odontogram snapshots.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $patient = Patient::withTrashed()->find($patientId);
+        if ($patient === null) {
+            return response()->json(['message' => 'Patient not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        $snapshots = OdontogramSnapshot::query()
+            ->with('recordedBy:id,name')
+            ->where('patient_id', $patient->id)
+            ->orderByDesc('created_at')
+            ->limit(100)
+            ->get();
+
+        return response()->json([
+            'data' => $snapshots->map(fn (OdontogramSnapshot $snap): array => $this->serializeSnapshot($snap))->values(),
+            'meta' => [
+                'patient_id' => $patient->id,
+                'total_snapshots' => $snapshots->count(),
+            ],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/patients/{patientId}/odontogram/snapshots
+     * Clinical staff only (owner, associate_dentist, hygienist). Captures a point-in-time chart snapshot.
+     */
+    public function storeSnapshot(Request $request, string $patientId): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        if (! Gate::forUser($user)->allows('create', OdontogramEntry::class)) {
+            return response()->json([
+                'message' => 'Only clinic owners, associate dentists, and hygienists may save odontogram snapshots.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $patient = Patient::query()->find($patientId);
+        if ($patient === null) {
+            return response()->json(['message' => 'Patient not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        $validated = $request->validate([
+            'label' => ['required', 'string', 'min:1', 'max:160'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
+        ]);
+
+        $entries = OdontogramEntry::query()
+            ->where('patient_id', $patient->id)
+            ->orderBy('tooth_fdi')
+            ->orderBy('surface')
+            ->get();
+
+        $snapshotPayload = $entries->map(static fn (OdontogramEntry $entry): array => [
+            'tooth_fdi' => $entry->tooth_fdi,
+            'surface' => $entry->surface,
+            'condition_code' => $entry->condition_code,
+            'notes' => $entry->notes,
+            'recorded_at' => $entry->recorded_at?->toIso8601String(),
+        ])->values()->all();
+
+        $snapshot = OdontogramSnapshot::query()->create([
+            'clinic_id' => $clinic->id,
+            'patient_id' => $patient->id,
+            'recorded_by_user_id' => $user->id,
+            'label' => trim((string) $validated['label']),
+            'snapshot_json' => $snapshotPayload,
+            'notes' => isset($validated['notes']) && trim((string) $validated['notes']) !== ''
+                ? trim((string) $validated['notes'])
+                : null,
+        ]);
+
+        AuditLog::query()->create([
+            'clinic_id' => $clinic->id,
+            'actor_user_id' => $user->id,
+            'action' => 'odontogram.snapshot_saved',
+            'auditable_type' => OdontogramSnapshot::class,
+            'auditable_id' => $snapshot->id,
+            'metadata_json' => [
+                'patient_id' => $patient->id,
+                'label' => $snapshot->label,
+                'entry_count' => count($snapshotPayload),
+            ],
+            'ip_address' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'message' => 'Odontogram chart snapshot saved.',
+            'snapshot' => $this->serializeSnapshot($snapshot->load('recordedBy:id,name')),
+        ], Response::HTTP_CREATED);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeSnapshot(OdontogramSnapshot $snapshot): array
+    {
+        return [
+            'id' => $snapshot->id,
+            'clinic_id' => $snapshot->clinic_id,
+            'patient_id' => $snapshot->patient_id,
+            'recorded_by_user_id' => $snapshot->recorded_by_user_id,
+            'recorded_by_name' => $snapshot->relationLoaded('recordedBy') ? $snapshot->recordedBy?->name : null,
+            'label' => $snapshot->label,
+            'snapshot_json' => array_values($snapshot->snapshot_json ?? []),
+            'entry_count' => count($snapshot->snapshot_json ?? []),
+            'notes' => $snapshot->notes,
+            'created_at' => $snapshot->created_at?->toIso8601String(),
+        ];
     }
 
     /**

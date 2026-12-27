@@ -203,6 +203,23 @@ export function createInventoryItem(
   })
 }
 
+export function updateInventoryItem(
+  token: string,
+  clinicSlug: string,
+  itemId: string,
+  payload: Partial<CreateInventoryItemPayload>,
+): Promise<{ message: string; item: InventoryItemRecord }> {
+  return apiRequest<{ message: string; item: InventoryItemRecord }>(
+    `/api/v1/inventory/${encodeURIComponent(itemId)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
 export function adjustInventoryStock(
   token: string,
   clinicSlug: string,
@@ -264,6 +281,23 @@ export function createLabCase(
   })
 }
 
+export function updateLabCase(
+  token: string,
+  clinicSlug: string,
+  caseId: string,
+  payload: Partial<Omit<CreateLabCasePayload, 'patient_id' | 'status'>>,
+): Promise<{ message: string; lab_case: LabCaseRecord }> {
+  return apiRequest<{ message: string; lab_case: LabCaseRecord }>(
+    `/api/v1/lab-cases/${encodeURIComponent(caseId)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
 export function transitionLabCaseStatus(
   token: string,
   clinicSlug: string,
@@ -291,4 +325,102 @@ export function archiveLabCase(
     token,
     clinicSlug,
   })
+}
+
+export type SporeTestResult = 'pass' | 'fail' | 'pending'
+
+export interface SterilizationLogRecord {
+  id: string
+  clinic_id: string
+  cycle_number: string
+  autoclave_unit: string
+  temperature_c: number | string
+  pressure_psi: number | string
+  duration_minutes: number
+  spore_test_result: SporeTestResult
+  operator_user_id: string | null
+  operator_name: string | null
+  completed_at: string | null
+  notes: string | null
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface SterilizationLogListResponse {
+  data: SterilizationLogRecord[]
+  meta: {
+    total: number
+    pass_count: number
+    fail_count: number
+    pending_count: number
+  }
+}
+
+export interface CreateSterilizationLogPayload {
+  cycle_number: string
+  autoclave_unit: string
+  temperature_c: number
+  pressure_psi: number
+  duration_minutes: number
+  spore_test_result?: SporeTestResult
+  completed_at?: string | null
+  notes?: string | null
+}
+
+export const SPORE_TEST_RESULTS: { value: SporeTestResult; label: string }[] = [
+  { value: 'pass', label: 'Spore Pass' },
+  { value: 'fail', label: 'Spore Fail' },
+  { value: 'pending', label: 'Pending' },
+]
+
+export function fetchSterilizationLogs(
+  token: string,
+  clinicSlug: string,
+  params: {
+    q?: string
+    spore_test_result?: SporeTestResult | 'all'
+  } = {},
+): Promise<SterilizationLogListResponse> {
+  const qs = new URLSearchParams()
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim())
+  if (params.spore_test_result && params.spore_test_result !== 'all') {
+    qs.set('spore_test_result', params.spore_test_result)
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+
+  return apiRequest<SterilizationLogListResponse>(`/api/v1/sterilization-logs${suffix}`, {
+    token,
+    clinicSlug,
+  })
+}
+
+export function createSterilizationLog(
+  token: string,
+  clinicSlug: string,
+  payload: CreateSterilizationLogPayload,
+): Promise<{ message: string; log: SterilizationLogRecord }> {
+  return apiRequest<{ message: string; log: SterilizationLogRecord }>(
+    '/api/v1/sterilization-logs',
+    {
+      method: 'POST',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function deleteSterilizationLog(
+  token: string,
+  clinicSlug: string,
+  logId: string,
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>(
+    `/api/v1/sterilization-logs/${encodeURIComponent(logId)}`,
+    {
+      method: 'DELETE',
+      token,
+      clinicSlug,
+    },
+  )
 }

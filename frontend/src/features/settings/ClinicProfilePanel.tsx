@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, Building2, CheckCircle2, RotateCcw } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
-import { ApiRequestError, fetchClinicSettings, updateClinicSettings } from '../../lib/api'
+import { AlertCircle, Building2, CheckCircle2, ImagePlus, RotateCcw, Trash2 } from 'lucide-react'
+import { type ChangeEvent, type FormEvent, useRef, useState } from 'react'
+import {
+  ApiRequestError,
+  deleteClinicLogo,
+  fetchClinicSettings,
+  updateClinicSettings,
+  uploadClinicLogo,
+} from '../../lib/api'
 import type {
   ClinicSettingsRecord,
   ClinicSettingsResponse,
@@ -45,6 +51,7 @@ export function ClinicProfilePanel({
   const [draft, setDraft] = useState<ProfileDraft | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const logoInputRef = useRef<HTMLInputElement | null>(null)
 
   const clinic = data?.clinic
   const current = draft ?? buildDraft(clinic)
@@ -84,6 +91,62 @@ export function ClinicProfilePanel({
     },
   })
 
+  const uploadLogoMutation = useMutation({
+    mutationFn: (file: File) => uploadClinicLogo(token, clinicSlug, file),
+    onSuccess: (res) => {
+      setErrorMsg(null)
+      setNotice(res.message)
+      queryClient.setQueryData<ClinicSettingsResponse>(['clinic', clinicSlug, 'settings'], {
+        clinic: res.clinic,
+      })
+      void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'landing'] })
+      onClinicUpdated?.(res.clinic)
+      if (logoInputRef.current) {
+        logoInputRef.current.value = ''
+      }
+    },
+    onError: (err) => {
+      if (err instanceof ApiRequestError) {
+        const firstFieldErr = Object.values(err.errors)[0]?.[0]
+        setErrorMsg(firstFieldErr ?? err.message)
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to upload clinic logo.')
+      }
+      if (logoInputRef.current) {
+        logoInputRef.current.value = ''
+      }
+    },
+  })
+
+  const deleteLogoMutation = useMutation({
+    mutationFn: () => deleteClinicLogo(token, clinicSlug),
+    onSuccess: (res) => {
+      setErrorMsg(null)
+      setNotice(res.message)
+      queryClient.setQueryData<ClinicSettingsResponse>(['clinic', clinicSlug, 'settings'], {
+        clinic: res.clinic,
+      })
+      void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'landing'] })
+      onClinicUpdated?.(res.clinic)
+    },
+    onError: (err) => {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to reset clinic logo.')
+    },
+  })
+
+  function handleLogoFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    setNotice(null)
+    setErrorMsg(null)
+    if (file.size > 2 * 1024 * 1024) {
+      setErrorMsg('Clinic logo must be 2 MB or smaller (PNG, JPG, WebP, or ICO).')
+      event.target.value = ''
+      return
+    }
+    uploadLogoMutation.mutate(file)
+  }
+
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setNotice(null)
@@ -118,9 +181,17 @@ export function ClinicProfilePanel({
       {/* Plan & Tenant Summary Card */}
       <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
-            <Building2 className="h-5 w-5" aria-hidden="true" />
-          </div>
+          {clinic.logo_url ? (
+            <img
+              src={clinic.logo_url}
+              alt={`${clinic.name} logo`}
+              className="h-11 w-11 rounded-xl border border-slate-200 bg-white object-cover"
+            />
+          ) : (
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-900 text-white">
+              <Building2 className="h-5 w-5" aria-hidden="true" />
+            </div>
+          )}
           <div>
             <p className="text-sm font-bold text-slate-900">{clinic.name}</p>
             <p className="hc-font-mono tabular-nums text-xs text-slate-600">
@@ -135,6 +206,66 @@ export function ClinicProfilePanel({
           <span className="hc-font-mono tabular-nums rounded-full bg-white px-2.5 py-1 font-semibold text-slate-700 ring-1 ring-slate-200">
             Patient Cap: {clinic.patient_cap}
           </span>
+        </div>
+      </div>
+
+      {/* Clinic Logo & Browser Tab Favicon Upload */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          {clinic.logo_url ? (
+            <img
+              src={clinic.logo_url}
+              alt={`${clinic.name} uploaded logo preview`}
+              className="h-14 w-14 rounded-xl border border-slate-200 bg-slate-50 object-cover"
+            />
+          ) : (
+            <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-slate-400">
+              <ImagePlus className="h-6 w-6" aria-hidden="true" />
+            </div>
+          )}
+          <div className="space-y-0.5">
+            <h3 className="text-sm font-bold text-slate-900">Clinic Logo &amp; Browser Tab Icon</h3>
+            <p className="text-xs text-slate-600">
+              PNG, JPG, WebP, or ICO (max 2 MB). Automatically updates your landing page, login
+              panel, sidebar brand mark, and browser tab favicon.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={logoInputRef}
+            id="clinic-logo-upload"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/x-icon,.ico"
+            onChange={handleLogoFileChange}
+            className="sr-only"
+          />
+          <label
+            htmlFor="clinic-logo-upload"
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 ${
+              uploadLogoMutation.isPending ? 'pointer-events-none opacity-60' : ''
+            }`}
+          >
+            <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+            {uploadLogoMutation.isPending
+              ? 'Uploading…'
+              : clinic.logo_url
+                ? 'Replace Logo'
+                : 'Upload Logo'}
+          </label>
+
+          {clinic.logo_url && (
+            <button
+              type="button"
+              onClick={() => deleteLogoMutation.mutate()}
+              disabled={deleteLogoMutation.isPending}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {deleteLogoMutation.isPending ? 'Resetting…' : 'Reset Default'}
+            </button>
+          )}
         </div>
       </div>
 

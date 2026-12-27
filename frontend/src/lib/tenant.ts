@@ -146,3 +146,21 @@ export function sanitizeTemplateToken(value: string | undefined): AllowedClinicT
   }
   return 'classic'
 }
+
+export const TEMPLATE_LOGO_ASSETS: Record<AllowedClinicTemplate, string> = {
+  classic: '/landing-assets/family/logo.webp',
+  family_general: '/landing-assets/family/logo.webp',
+  cosmetic_aesthetic: '/landing-assets/cosmetic/logo.webp',
+  orthodontics_implants: '/landing-assets/ortho/logo.webp',
+  pediatric_care: '/landing-assets/pediatric/logo.webp',
+}
+
+export function resolveClinicLogoSrc(
+  template: string | undefined | null,
+  customLogoUrl?: string | null,
+): string | null {
+  const trimmedCustom = customLogoUrl?.trim()
+  if (trimmedCustom) return trimmedCustom
+  if (!template) return null
+  return TEMPLATE_LOGO_ASSETS[sanitizeTemplateToken(template)]
+}

@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\RegisterPatientRequest;
 use App\Models\AuditLog;
+use App\Models\AuthVerificationCode;
 use App\Models\ClinicMembership;
 use App\Models\Patient;
 use App\Models\PatientConsent;
@@ -45,6 +46,46 @@ class PatientRegistrationController extends Controller
         }
 
         $data = $request->validated();
+
+        $otpVerified = false;
+        if (isset($data['otp_code']) && is_string($data['otp_code']) && $data['otp_code'] !== '') {
+            $otpRecord = AuthVerificationCode::query()
+                ->where('purpose', AuthVerificationCode::PURPOSE_PATIENT_SIGNUP_OTP)
+                ->where('identifier', $data['phone'])
+                ->whereNull('consumed_at')
+                ->orderByDesc('created_at')
+                ->first();
+
+            if (
+                $otpRecord === null
+                || $otpRecord->expires_at === null
+                || $otpRecord->expires_at->isPast()
+                || $otpRecord->attempts >= AuthVerificationCode::MAX_ATTEMPTS
+            ) {
+                return response()->json([
+                    'message' => 'Verification code is invalid or has expired. Please request a new OTP.',
+                    'errors' => [
+                        'otp_code' => ['Verification code is invalid or has expired.'],
+                    ],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            if (! Hash::check($data['otp_code'], $otpRecord->code_hash)) {
+                $otpRecord->attempts++;
+                $otpRecord->save();
+
+                return response()->json([
+                    'message' => 'The 6-digit verification code is incorrect.',
+                    'errors' => [
+                        'otp_code' => ['The 6-digit verification code is incorrect.'],
+                    ],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $otpRecord->consumed_at = now();
+            $otpRecord->save();
+            $otpVerified = true;
+        }
 
         $user = User::query()->where('email', $data['email'])->first();
 
@@ -128,6 +169,7 @@ class PatientRegistrationController extends Controller
                 'sealed_pdf_file_id' => $sealedPdfFile->id,
                 'sealed_pdf_sha256' => $sealedPdfFile->sha256_hash,
                 'has_life_threatening_allergies' => count($patient->life_threatening_allergies ?? []) > 0,
+                'otp_verified' => $otpVerified,
             ],
             'ip_address' => $request->ip(),
         ]);

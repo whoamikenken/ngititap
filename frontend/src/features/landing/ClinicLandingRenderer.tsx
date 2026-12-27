@@ -7,6 +7,7 @@ import { useDocumentTitle } from '../../lib/useDocumentTitle'
 import {
   getRootDomainUrl,
   isSubdomainTenantHost,
+  resolveClinicLogoSrc,
   resolveClinicSlug,
   sanitizeFontToken,
   sanitizeHexColor,
@@ -30,13 +31,6 @@ const TEMPLATE_REGISTRY: Record<AllowedClinicTemplate, ComponentType<LandingTemp
   cosmetic_aesthetic: CosmeticAestheticTemplate,
   orthodontics_implants: OrthodonticsImplantsTemplate,
   pediatric_care: PediatricCareTemplate,
-}
-
-const TEMPLATE_LOGO_ASSETS: Partial<Record<AllowedClinicTemplate, string>> = {
-  family_general: '/landing-assets/family/logo.webp',
-  cosmetic_aesthetic: '/landing-assets/cosmetic/logo.webp',
-  orthodontics_implants: '/landing-assets/ortho/logo.webp',
-  pediatric_care: '/landing-assets/pediatric/logo.webp',
 }
 
 const TEMPLATE_DEFAULT_COLORS: Record<
@@ -81,13 +75,13 @@ export function ClinicLandingRenderer() {
   })
 
   const isNotFoundError = error instanceof ApiRequestError && error.status === 404
-  const resolvedTemplateForMeta = data
-    ? sanitizeTemplateToken(data.landing.theme_tokens?.template)
+  const resolvedLogoForMeta = data
+    ? resolveClinicLogoSrc(data.landing.theme_tokens?.template ?? 'classic', data.clinic.logo_url)
     : null
   useDocumentTitle(
     data?.clinic.name ??
       (isError ? (isNotFoundError ? 'Clinic Not Found — NgitiTap' : 'NgitiTap') : undefined),
-    resolvedTemplateForMeta ? TEMPLATE_LOGO_ASSETS[resolvedTemplateForMeta] : null,
+    resolvedLogoForMeta,
   )
 
   if (isLoading) {

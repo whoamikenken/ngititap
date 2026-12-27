@@ -300,7 +300,8 @@ export function DigitalConsentTab({
               setConsentChecked(e.target.checked)
               if (e.target.checked) setFormError(null)
             }}
-            className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#00288E]"
+            className="mt-0.5 h-4 w-4 shrink-0 rounded"
+            style={{ accentColor: 'var(--hc-primary)' }}
           />
           <span>
             I hereby give my informed consent under the{' '}

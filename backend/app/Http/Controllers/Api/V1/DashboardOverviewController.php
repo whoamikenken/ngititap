@@ -195,7 +195,28 @@ class DashboardOverviewController extends Controller
             ->where('scheduled_start', '<', $nextMonthStart)
             ->count();
 
+        $pendingApprovalCount = Appointment::query()
+            ->where('status', Appointment::STATUS_PENDING_APPROVAL)
+            ->count();
+
+        $activeQueueCount = $todayAppointments
+            ->whereIn('status', [
+                Appointment::STATUS_SCHEDULED,
+                Appointment::STATUS_CHECKED_IN,
+                Appointment::STATUS_IN_CHAIR,
+                Appointment::STATUS_PENDING_APPROVAL,
+            ])
+            ->count();
+
         return response()->json([
+            'sidebar_counts' => [
+                'patients_count' => $activePatientsCount,
+                'active_queue_count' => $activeQueueCount,
+                'pending_reminders_count' => $pendingRemindersCount,
+                'low_stock_count' => $inventoryLowStockCount,
+                'pending_consents_count' => $patientsMissingConsentCount,
+                'pending_approval_count' => $pendingApprovalCount,
+            ],
             'patients' => [
                 'active_count' => $activePatientsCount,
                 'archived_count' => $archivedPatientsCount,
@@ -259,6 +280,7 @@ class DashboardOverviewController extends Controller
             'id' => $appointment->id,
             'patient_id' => $appointment->patient_id,
             'patient_name' => $patientName,
+            'life_threatening_allergies' => array_values($appointment->patient?->life_threatening_allergies ?? []),
             'dentist_user_id' => $appointment->dentist_user_id,
             'dentist_name' => $appointment->dentist?->name,
             'chair_label' => $appointment->chair_label,

@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\AppointmentController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\AuthVerificationController;
 use App\Http\Controllers\Api\V1\BillingController;
+use App\Http\Controllers\Api\V1\CarePacketController;
 use App\Http\Controllers\Api\V1\ClinicalNoteController;
 use App\Http\Controllers\Api\V1\ClinicLandingController;
 use App\Http\Controllers\Api\V1\ClinicSettingsController;
 use App\Http\Controllers\Api\V1\ClinicStaffController;
 use App\Http\Controllers\Api\V1\ConsentIntakeController;
 use App\Http\Controllers\Api\V1\DashboardOverviewController;
+use App\Http\Controllers\Api\V1\HmoClaimController;
 use App\Http\Controllers\Api\V1\InventoryController;
 use App\Http\Controllers\Api\V1\LabCaseController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OdontogramController;
 use App\Http\Controllers\Api\V1\PatientController;
 use App\Http\Controllers\Api\V1\PatientFileController;
@@ -20,6 +24,7 @@ use App\Http\Controllers\Api\V1\PatientPortalController;
 use App\Http\Controllers\Api\V1\PatientRegistrationController;
 use App\Http\Controllers\Api\V1\ReminderController;
 use App\Http\Controllers\Api\V1\ReportsController;
+use App\Http\Controllers\Api\V1\SterilizationLogController;
 use App\Http\Controllers\Api\V1\TreatmentPlanController;
 use Illuminate\Support\Facades\Route;
 
@@ -29,9 +34,29 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/clinics/{slug}/landing', [ClinicLandingController::class, 'show'])
             ->name('api.v1.clinics.landing');
 
+        Route::get('/clinics/{slug}/logo', [ClinicLandingController::class, 'logo'])
+            ->name('api.v1.clinics.logo');
+
         Route::post('/clinics/{slug}/patients/register', [PatientRegistrationController::class, 'store'])
             ->middleware('throttle:patient-register')
             ->name('api.v1.clinics.patients.register');
+
+        // Zone 2 Patient OTP & Password Reset Verification (tenant-scoped via X-Clinic-Slug or subdomain)
+        Route::post('/auth/patient/otp/send', [AuthVerificationController::class, 'sendPatientOtp'])
+            ->middleware('throttle:auth-otp-send')
+            ->name('api.v1.auth.patient.otp.send');
+
+        Route::post('/auth/patient/register', [PatientRegistrationController::class, 'store'])
+            ->middleware('throttle:patient-register')
+            ->name('api.v1.auth.patient.register');
+
+        Route::post('/auth/password/send-code', [AuthVerificationController::class, 'sendPasswordResetCode'])
+            ->middleware('throttle:auth-password-code')
+            ->name('api.v1.auth.password.send-code');
+
+        Route::post('/auth/password/reset', [AuthVerificationController::class, 'resetPassword'])
+            ->middleware('throttle:auth-password-reset')
+            ->name('api.v1.auth.password.reset');
     });
 
     // Global authentication endpoints
@@ -56,6 +81,10 @@ Route::prefix('v1')->group(function (): void {
                 ->name('api.v1.clinic.settings.show');
             Route::patch('/clinic/settings', [ClinicSettingsController::class, 'update'])
                 ->name('api.v1.clinic.settings.update');
+            Route::post('/clinic/logo', [ClinicSettingsController::class, 'uploadLogo'])
+                ->name('api.v1.clinic.logo.upload');
+            Route::delete('/clinic/logo', [ClinicSettingsController::class, 'deleteLogo'])
+                ->name('api.v1.clinic.logo.delete');
             Route::get('/clinic/staff', [ClinicStaffController::class, 'index'])
                 ->name('api.v1.clinic.staff.index');
             Route::post('/clinic/staff/invite', [ClinicStaffController::class, 'invite'])
@@ -63,6 +92,9 @@ Route::prefix('v1')->group(function (): void {
             Route::patch('/clinic/staff/{membershipId}', [ClinicStaffController::class, 'update'])
                 ->whereUuid('membershipId')
                 ->name('api.v1.clinic.staff.update');
+            Route::post('/clinic/staff/{membershipId}/avatar', [ClinicStaffController::class, 'uploadAvatar'])
+                ->whereUuid('membershipId')
+                ->name('api.v1.clinic.staff.avatar');
 
             // Active clinic practitioners roster (all authenticated clinic members; excludes commission_rate_bps)
             Route::get('/clinic/dentists', [ClinicStaffController::class, 'dentists'])
@@ -77,6 +109,8 @@ Route::prefix('v1')->group(function (): void {
                 ->name('api.v1.reports.commissions');
             Route::get('/reports/my-commissions', [ReportsController::class, 'myCommissions'])
                 ->name('api.v1.reports.my-commissions');
+            Route::get('/reports/bir-or-summary', [ReportsController::class, 'birOrSummary'])
+                ->name('api.v1.reports.bir-or-summary');
 
             // Patient Portal self-service (strictly scoped to auth()->id() via RLS + user_id; NEVER exposes clinical_notes)
             Route::get('/patient/me', [PatientController::class, 'me'])
@@ -98,6 +132,31 @@ Route::prefix('v1')->group(function (): void {
                 ->name('api.v1.patient.me.consents.index');
             Route::post('/patient/me/consents', [PatientPortalController::class, 'storeConsent'])
                 ->name('api.v1.patient.me.consents.store');
+            Route::get('/patient/me/care-packets', [PatientPortalController::class, 'carePackets'])
+                ->name('api.v1.patient.me.care-packets.index');
+            Route::post('/patient/me/care-packets/{packetId}/acknowledge', [PatientPortalController::class, 'acknowledgeCarePacket'])
+                ->whereUuid('packetId')
+                ->name('api.v1.patient.me.care-packets.acknowledge');
+
+            // In-App Notifications (scoped to auth()->id() in active clinic)
+            Route::get('/notifications', [NotificationController::class, 'index'])
+                ->name('api.v1.notifications.index');
+            Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])
+                ->name('api.v1.notifications.read-all');
+            Route::post('/notifications/{notificationId}/read', [NotificationController::class, 'markRead'])
+                ->whereUuid('notificationId')
+                ->name('api.v1.notifications.read');
+
+            // Clinician Post-Procedure Care & Rx Packets (clinical staff RBAC + RA 9484 soft-delete)
+            Route::get('/patients/{patientId}/care-packets', [CarePacketController::class, 'index'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.care-packets.index');
+            Route::post('/patients/{patientId}/care-packets', [CarePacketController::class, 'store'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.care-packets.store');
+            Route::delete('/patients/{patientId}/care-packets/{packetId}', [CarePacketController::class, 'destroy'])
+                ->whereUuid(['patientId', 'packetId'])
+                ->name('api.v1.patients.care-packets.destroy');
 
             // Digital Consent & Intake Admin (RA 10173 compliance registry + chairside capture)
             Route::get('/consents', [ConsentIntakeController::class, 'index'])
@@ -141,6 +200,12 @@ Route::prefix('v1')->group(function (): void {
                 ->whereUuid('appointmentId')
                 ->middleware('idempotent')
                 ->name('api.v1.appointments.status');
+            Route::post('/appointments/{appointmentId}/approve', [AppointmentController::class, 'approve'])
+                ->whereUuid('appointmentId')
+                ->name('api.v1.appointments.approve');
+            Route::post('/appointments/{appointmentId}/decline', [AppointmentController::class, 'decline'])
+                ->whereUuid('appointmentId')
+                ->name('api.v1.appointments.decline');
             Route::delete('/appointments/{appointmentId}', [AppointmentController::class, 'destroy'])
                 ->whereUuid('appointmentId')
                 ->name('api.v1.appointments.destroy');
@@ -156,6 +221,12 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/patients/{patientId}/odontogram/{entryId}', [OdontogramController::class, 'destroy'])
                 ->whereUuid(['patientId', 'entryId'])
                 ->name('api.v1.patients.odontogram.destroy');
+            Route::get('/patients/{patientId}/odontogram/snapshots', [OdontogramController::class, 'snapshots'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.odontogram.snapshots.index');
+            Route::post('/patients/{patientId}/odontogram/snapshots', [OdontogramController::class, 'storeSnapshot'])
+                ->whereUuid('patientId')
+                ->name('api.v1.patients.odontogram.snapshots.store');
 
             // Phased Treatment Plans (staff read; clinical mutations restricted to dentists & hygienists; RA 9484 soft-delete)
             Route::get('/patients/{patientId}/treatment-plans', [TreatmentPlanController::class, 'index'])
@@ -231,12 +302,17 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/invoices/{invoiceId}/void', [BillingController::class, 'void'])
                 ->whereUuid('invoiceId')
                 ->name('api.v1.invoices.void');
+            Route::post('/invoices/{invoiceId}/official-receipt', [BillingController::class, 'issueOfficialReceipt'])
+                ->whereUuid('invoiceId')
+                ->name('api.v1.invoices.official-receipt');
 
             // Patient Reminders & Background Delivery Queue (Redis Queues + Mail/SMS adapters)
             Route::get('/reminders', [ReminderController::class, 'index'])
                 ->name('api.v1.reminders.index');
             Route::post('/reminders', [ReminderController::class, 'store'])
                 ->name('api.v1.reminders.store');
+            Route::post('/reminders/dispatch-pending', [ReminderController::class, 'dispatchPending'])
+                ->name('api.v1.reminders.dispatch-pending');
             Route::post('/reminders/{reminderId}/send-now', [ReminderController::class, 'sendNow'])
                 ->whereUuid('reminderId')
                 ->name('api.v1.reminders.send-now');
@@ -278,6 +354,30 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('/lab-cases/{caseId}', [LabCaseController::class, 'destroy'])
                 ->whereUuid('caseId')
                 ->name('api.v1.lab-cases.destroy');
+
+            // Autoclave Sterilization Logs (RLS + RA 9484 soft-delete + audit logs)
+            Route::get('/sterilization-logs', [SterilizationLogController::class, 'index'])
+                ->name('api.v1.sterilization-logs.index');
+            Route::post('/sterilization-logs', [SterilizationLogController::class, 'store'])
+                ->name('api.v1.sterilization-logs.store');
+            Route::patch('/sterilization-logs/{logId}', [SterilizationLogController::class, 'update'])
+                ->whereUuid('logId')
+                ->name('api.v1.sterilization-logs.update');
+            Route::delete('/sterilization-logs/{logId}', [SterilizationLogController::class, 'destroy'])
+                ->whereUuid('logId')
+                ->name('api.v1.sterilization-logs.destroy');
+
+            // HMO & Insurance Claims Tracker (RLS + soft-delete + audit logs)
+            Route::get('/hmo-claims', [HmoClaimController::class, 'index'])
+                ->name('api.v1.hmo-claims.index');
+            Route::post('/hmo-claims', [HmoClaimController::class, 'store'])
+                ->name('api.v1.hmo-claims.store');
+            Route::patch('/hmo-claims/{claimId}', [HmoClaimController::class, 'update'])
+                ->whereUuid('claimId')
+                ->name('api.v1.hmo-claims.update');
+            Route::delete('/hmo-claims/{claimId}', [HmoClaimController::class, 'destroy'])
+                ->whereUuid('claimId')
+                ->name('api.v1.hmo-claims.destroy');
         });
     });
 });

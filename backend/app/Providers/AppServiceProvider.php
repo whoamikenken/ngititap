@@ -33,5 +33,26 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(10)->by($email.'|'.$request->ip());
         });
+
+        RateLimiter::for('auth-otp-send', function (Request $request): Limit {
+            $clinic = (string) ($request->header('X-Clinic-Slug') ?? $request->route('slug') ?? 'unknown');
+            $phone = (string) $request->input('phone', '');
+
+            return Limit::perMinute(6)->by($clinic.'|'.$phone.'|'.$request->ip());
+        });
+
+        RateLimiter::for('auth-password-code', function (Request $request): Limit {
+            $clinic = (string) ($request->header('X-Clinic-Slug') ?? $request->route('slug') ?? 'unknown');
+            $identifier = strtolower((string) $request->input('identifier', ''));
+
+            return Limit::perMinute(6)->by($clinic.'|'.$identifier.'|'.$request->ip());
+        });
+
+        RateLimiter::for('auth-password-reset', function (Request $request): Limit {
+            $clinic = (string) ($request->header('X-Clinic-Slug') ?? $request->route('slug') ?? 'unknown');
+            $identifier = strtolower((string) $request->input('identifier', ''));
+
+            return Limit::perMinute(10)->by($clinic.'|'.$identifier.'|'.$request->ip());
+        });
     }
 }

@@ -2,12 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { apiRequest } from '../../../lib/api'
+import { apiRequest, createOdontogramEntry, fetchPatientOdontogram, fetchPatients } from '../../../lib/api'
 import type { WorkspaceModuleViewProps } from '../../workspace/workspaceTypes'
 import { DentistPortalView } from '../DentistPortalView'
 
 vi.mock('../../../lib/api', () => ({
   apiRequest: vi.fn(),
+  fetchPatients: vi.fn(),
+  fetchPatientOdontogram: vi.fn(),
+  createOdontogramEntry: vi.fn(),
   ApiRequestError: class extends Error {
     status: number
     constructor(message: string, status: number) {
@@ -37,6 +40,9 @@ vi.mock('../../odontogram/OdontogramChartView', () => ({
 }))
 
 const mockedApiRequest = vi.mocked(apiRequest)
+const mockedFetchPatients = vi.mocked(fetchPatients)
+const mockedFetchPatientOdontogram = vi.mocked(fetchPatientOdontogram)
+const mockedCreateOdontogramEntry = vi.mocked(createOdontogramEntry)
 
 const OVERVIEW_MOCK = {
   patients: {
@@ -305,7 +311,98 @@ function renderDentistPortal(overrides: Partial<WorkspaceModuleViewProps> = {}) 
 describe('DentistPortalView — 5-View Dentist Portal & Mobile Navigation', () => {
   beforeEach(() => {
     mockedApiRequest.mockReset()
+    mockedFetchPatients.mockReset()
+    mockedFetchPatientOdontogram.mockReset()
+    mockedCreateOdontogramEntry.mockReset()
+
+    mockedFetchPatients.mockResolvedValue(PATIENTS_MOCK as never)
+    mockedFetchPatientOdontogram.mockResolvedValue({
+      data: [
+        {
+          id: 'od-1',
+          clinic_id: 'clinic-1',
+          patient_id: 'pat-1',
+          recorded_by_user_id: 'doc-1',
+          recorded_by_name: 'Dr. Maria Santos',
+          tooth_fdi: 16,
+          display_tooth: '16',
+          notation: {
+            fdi: '16',
+            universal: '3',
+            palmer: 'UR6',
+            palmer_symbol: '6┘',
+            dentition: 'permanent',
+          },
+          surface: 'whole',
+          condition_code: 'crown',
+          notes: 'Zirconia Crown Phase 2/3 · Shade A2',
+          recorded_at: '2026-12-26T09:00:00Z',
+          created_at: '2026-12-26T09:00:00Z',
+          updated_at: '2026-12-26T09:00:00Z',
+          deleted_at: null,
+        },
+        {
+          id: 'od-2',
+          clinic_id: 'clinic-1',
+          patient_id: 'pat-1',
+          recorded_by_user_id: 'doc-1',
+          recorded_by_name: 'Dr. Maria Santos',
+          tooth_fdi: 11,
+          display_tooth: '11',
+          notation: {
+            fdi: '11',
+            universal: '8',
+            palmer: 'UR1',
+            palmer_symbol: '1┘',
+            dentition: 'permanent',
+          },
+          surface: 'mesial',
+          condition_code: 'caries',
+          notes: 'Incipient mesial enamel lesion',
+          recorded_at: '2026-12-26T09:05:00Z',
+          created_at: '2026-12-26T09:05:00Z',
+          updated_at: '2026-12-26T09:05:00Z',
+          deleted_at: null,
+        },
+      ],
+      meta: {
+        patient_id: 'pat-1',
+        default_tooth_notation: 'fdi',
+        display_notation: 'fdi',
+        total_entries: 2,
+      },
+    })
+    mockedCreateOdontogramEntry.mockResolvedValue({
+      message: 'Odontogram entry recorded.',
+      entry: {
+        id: 'od-3',
+        clinic_id: 'clinic-1',
+        patient_id: 'pat-1',
+        recorded_by_user_id: 'doc-1',
+        recorded_by_name: 'Dr. Maria Santos',
+        tooth_fdi: 16,
+        display_tooth: '16',
+        notation: {
+          fdi: '16',
+          universal: '3',
+          palmer: 'UR6',
+          palmer_symbol: '6┘',
+          dentition: 'permanent',
+        },
+        surface: 'mesial',
+        condition_code: 'composite_filling',
+        notes: 'Shade A2 composite placed',
+        recorded_at: '2026-12-27T10:00:00Z',
+        created_at: '2026-12-27T10:00:00Z',
+        updated_at: '2026-12-27T10:00:00Z',
+        deleted_at: null,
+      },
+    })
+
     mockedApiRequest.mockImplementation(async (path, options) => {
+      if (path.startsWith('/api/v1/notifications')) {
+        return { data: [], meta: { unread_count: 0 } }
+      }
       if (path.startsWith('/api/v1/dashboard/overview')) {
         return OVERVIEW_MOCK
       }
@@ -475,5 +572,58 @@ describe('DentistPortalView — 5-View Dentist Portal & Mobile Navigation', () =
     expect(screen.getByText('₱2,000.00')).toBeVisible()
     expect(screen.getAllByText('Clarissa Mendoza').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Scaling and polishing').length).toBeGreaterThan(0)
+  })
+
+  it('renders NotificationsBell in header and MobileChairsideOdontogram with Q1-Q4 selector, 5-surface tap pills, and chairside persistence', async () => {
+    const user = userEvent.setup()
+    renderDentistPortal()
+
+    // NotificationsBell mounted in Dentist Portal header
+    expect(screen.getByRole('button', { name: /Notifications/i })).toBeInTheDocument()
+
+    // Open Chairside Odontogram tab
+    const desktopNav = screen.getByRole('navigation', { name: 'Dentist portal navigation' })
+    await user.click(within(desktopNav).getByRole('button', { name: 'Chairside Odontogram' }))
+
+    expect(screen.getByRole('heading', { name: 'Chairside Odontogram' })).toBeVisible()
+
+    // Quadrant Selector Pills (Q1–Q4)
+    expect(screen.getByRole('button', { name: 'Q1 (18–11)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Q2 (21–28)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Q3 (31–38)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Q4 (48–41)' })).toBeInTheDocument()
+
+    // Tooth #16 focused inspector + status badge from mocked odontogram
+    expect(await screen.findByRole('button', { name: 'Tooth #16, Crown' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Tooth #16 (Upper Right 1st Molar)' })).toBeInTheDocument()
+
+    // Tap surface M, select Composite Filling, type note, and save
+    await user.click(screen.getByRole('button', { name: 'Mesial (M)' }))
+    await user.selectOptions(screen.getByLabelText('Update Condition'), 'composite_filling')
+    await user.clear(screen.getByLabelText('Chairside Clinical Note'))
+    await user.type(screen.getByLabelText('Chairside Clinical Note'), 'Shade A2 composite placed')
+    await user.click(screen.getByRole('button', { name: /Save Chairside Entry/i }))
+
+    await waitFor(() => {
+      expect(mockedCreateOdontogramEntry).toHaveBeenCalledWith(
+        'test-token',
+        'smilecare',
+        'pat-1',
+        {
+          tooth_fdi: 16,
+          surface: 'mesial',
+          condition_code: 'composite_filling',
+          notes: 'Shade A2 composite placed',
+        },
+        expect.any(String),
+      )
+    })
+
+    expect(await screen.findByText('Chairside entry saved for Tooth #16.')).toBeInTheDocument()
+
+    // Switch to Q2 and verify quadrant heading updates
+    await user.click(screen.getByRole('button', { name: 'Q2 (21–28)' }))
+    expect(screen.getByRole('heading', { name: 'Upper Left (Quadrant 2)' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Tooth #26 (Upper Left 1st Molar)' })).toBeInTheDocument()
   })
 })

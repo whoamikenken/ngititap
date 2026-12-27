@@ -351,3 +351,234 @@ export function triggerCsvDownload(filename: string, csvContent: string): void {
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
 }
+
+export type HmoClaimStatus = 'draft' | 'submitted' | 'approved' | 'paid' | 'denied'
+
+export const HMO_CLAIM_STATUSES: { value: HmoClaimStatus; label: string }[] = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'submitted', label: 'Submitted' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'paid', label: 'Paid' },
+  { value: 'denied', label: 'Denied' },
+]
+
+export interface HmoClaimRecord {
+  id: string
+  clinic_id: string
+  patient_id: string
+  patient_name: string | null
+  invoice_id: string | null
+  invoice_number: string | null
+  hmo_provider: string
+  loa_number: string | null
+  claim_amount_centavos: number
+  approved_amount_centavos: number
+  status: HmoClaimStatus
+  submitted_at: string | null
+  settled_at: string | null
+  notes: string | null
+  created_at: string | null
+  updated_at: string | null
+}
+
+export interface HmoClaimsListResponse {
+  data: HmoClaimRecord[]
+  meta: {
+    total: number
+    total_claimed_centavos: number
+    total_approved_centavos: number
+    pending_count: number
+    approved_count: number
+    paid_count: number
+    denied_count: number
+  }
+}
+
+export interface CreateHmoClaimPayload {
+  patient_id: string
+  invoice_id?: string | null
+  hmo_provider: string
+  loa_number?: string | null
+  claim_amount_centavos: number
+  approved_amount_centavos?: number
+  status?: HmoClaimStatus
+  submitted_at?: string | null
+  settled_at?: string | null
+  notes?: string | null
+}
+
+export interface UpdateHmoClaimPayload {
+  hmo_provider?: string
+  loa_number?: string | null
+  claim_amount_centavos?: number
+  approved_amount_centavos?: number
+  status?: HmoClaimStatus
+  submitted_at?: string | null
+  settled_at?: string | null
+  notes?: string | null
+}
+
+export function fetchHmoClaims(
+  token: string,
+  clinicSlug: string,
+  params: { status?: HmoClaimStatus | 'all'; q?: string } = {},
+): Promise<HmoClaimsListResponse> {
+  const qs = new URLSearchParams()
+  if (params.status && params.status !== 'all') qs.set('status', params.status)
+  if (params.q && params.q.trim()) qs.set('q', params.q.trim())
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+
+  return apiRequest<HmoClaimsListResponse>(`/api/v1/hmo-claims${suffix}`, {
+    token,
+    clinicSlug,
+  })
+}
+
+export function createHmoClaim(
+  token: string,
+  clinicSlug: string,
+  payload: CreateHmoClaimPayload,
+): Promise<{ message: string; claim: HmoClaimRecord }> {
+  return apiRequest<{ message: string; claim: HmoClaimRecord }>('/api/v1/hmo-claims', {
+    method: 'POST',
+    body: payload,
+    token,
+    clinicSlug,
+  })
+}
+
+export function updateHmoClaim(
+  token: string,
+  clinicSlug: string,
+  claimId: string,
+  payload: UpdateHmoClaimPayload,
+): Promise<{ message: string; claim: HmoClaimRecord }> {
+  return apiRequest<{ message: string; claim: HmoClaimRecord }>(
+    `/api/v1/hmo-claims/${encodeURIComponent(claimId)}`,
+    {
+      method: 'PATCH',
+      body: payload,
+      token,
+      clinicSlug,
+    },
+  )
+}
+
+export function deleteHmoClaim(
+  token: string,
+  clinicSlug: string,
+  claimId: string,
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>(`/api/v1/hmo-claims/${encodeURIComponent(claimId)}`, {
+    method: 'DELETE',
+    token,
+    clinicSlug,
+  })
+}
+
+export interface BirOrSummaryReceipt {
+  id: string
+  invoice_number: string
+  official_receipt_number: string
+  official_receipt_issued_at: string | null
+  patient_id: string
+  patient_name: string | null
+  tax_status_snapshot: 'non_vat' | 'vat_registered'
+  is_senior_or_pwd: boolean
+  senior_pwd_id_number: string | null
+  vatable_sales_centavos: number
+  vat_exempt_sales_centavos: number
+  vat_centavos: number
+  discount_centavos: number
+  total_centavos: number
+  status: string
+}
+
+export interface BirOrSummaryResponse {
+  period: {
+    from: string
+    to: string
+  }
+  clinic: {
+    id: string
+    name: string
+    tax_status: 'non_vat' | 'vat_registered'
+  }
+  summary: {
+    total_or_count: number
+    vatable_sales_centavos: number
+    vat_exempt_sales_centavos: number
+    vat_centavos: number
+    non_vat_sales_centavos: number
+    sc_pwd_discount_centavos: number
+    gross_receipts_centavos: number
+  }
+  receipts: BirOrSummaryReceipt[]
+}
+
+export function fetchBirOrSummary(
+  token: string,
+  clinicSlug: string,
+  from: string,
+  to: string,
+): Promise<BirOrSummaryResponse> {
+  return apiRequest<BirOrSummaryResponse>(
+    `/api/v1/reports/bir-or-summary${buildPeriodQuery(from, to)}`,
+    { token, clinicSlug },
+  )
+}
+
+export function buildBirOrSummaryCsv(data: BirOrSummaryResponse): string {
+  const lines: string[] = []
+  const pushRow = (cells: Array<string | number | null | undefined>) => {
+    lines.push(cells.map(escapeCsvCell).join(','))
+  }
+
+  pushRow(['BIR Official Receipt Summary Log'])
+  pushRow(['Clinic', data.clinic.name, 'Tax Status', data.clinic.tax_status])
+  pushRow(['Period From', data.period.from, 'Period To', data.period.to])
+  lines.push('')
+  pushRow(['SUMMARY TOTALS'])
+  pushRow(['Total ORs', data.summary.total_or_count])
+  pushRow(['VATable Sales (PHP)', formatPlainPesos(data.summary.vatable_sales_centavos)])
+  pushRow(['12% VAT (PHP)', formatPlainPesos(data.summary.vat_centavos)])
+  pushRow(['VAT-Exempt Sales (PHP)', formatPlainPesos(data.summary.vat_exempt_sales_centavos)])
+  pushRow(['Non-VAT Sales (PHP)', formatPlainPesos(data.summary.non_vat_sales_centavos)])
+  pushRow(['SC/PWD Discounts (PHP)', formatPlainPesos(data.summary.sc_pwd_discount_centavos)])
+  pushRow(['Gross Receipts (PHP)', formatPlainPesos(data.summary.gross_receipts_centavos)])
+  lines.push('')
+  pushRow([
+    'OR Number',
+    'Invoice Number',
+    'Issued At',
+    'Patient',
+    'Tax Regime',
+    'SC/PWD',
+    'SC/PWD ID',
+    'VATable Sales (PHP)',
+    'VAT-Exempt Sales (PHP)',
+    '12% VAT (PHP)',
+    'Discount (PHP)',
+    'Total (PHP)',
+    'Status',
+  ])
+  for (const r of data.receipts) {
+    pushRow([
+      r.official_receipt_number,
+      r.invoice_number,
+      r.official_receipt_issued_at ?? '',
+      r.patient_name ?? '',
+      r.tax_status_snapshot,
+      r.is_senior_or_pwd ? 'Yes' : 'No',
+      r.senior_pwd_id_number ?? '',
+      formatPlainPesos(r.vatable_sales_centavos),
+      formatPlainPesos(r.vat_exempt_sales_centavos),
+      formatPlainPesos(r.vat_centavos),
+      formatPlainPesos(r.discount_centavos),
+      formatPlainPesos(r.total_centavos),
+      r.status,
+    ])
+  }
+
+  return lines.join('\n')
+}

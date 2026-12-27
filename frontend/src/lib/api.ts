@@ -231,6 +231,60 @@ export function updateClinicSettings(
   })
 }
 
+export async function uploadClinicLogo(
+  token: string,
+  clinicSlug: string,
+  file: File,
+): Promise<{ message: string; logo_url: string; clinic: ClinicSettingsRecord }> {
+  const formData = new FormData()
+  formData.append('logo', file)
+
+  const res = await fetch(`${API_BASE}/api/v1/clinic/logo`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      'X-Clinic-Slug': clinicSlug,
+    },
+    body: formData,
+  })
+
+  const data = (await res.json().catch(() => ({}))) as {
+    message?: string
+    errors?: Record<string, string[]>
+    logo_url?: string
+    clinic?: ClinicSettingsRecord
+  }
+
+  if (!res.ok || !data.clinic) {
+    throw new ApiRequestError(
+      data.message ?? `Failed to upload clinic logo (${res.status})`,
+      res.status,
+      data.errors ?? {},
+    )
+  }
+
+  return {
+    message: data.message ?? 'Clinic logo updated.',
+    logo_url: data.logo_url ?? data.clinic.logo_url ?? '',
+    clinic: data.clinic,
+  }
+}
+
+export function deleteClinicLogo(
+  token: string,
+  clinicSlug: string,
+): Promise<{ message: string; logo_url: null; clinic: ClinicSettingsRecord }> {
+  return apiFetch<{ message: string; logo_url: null; clinic: ClinicSettingsRecord }>(
+    '/api/v1/clinic/logo',
+    {
+      method: 'DELETE',
+      token,
+      clinicSlug,
+    },
+  )
+}
+
 export function fetchClinicStaff(
   token: string,
   clinicSlug: string,

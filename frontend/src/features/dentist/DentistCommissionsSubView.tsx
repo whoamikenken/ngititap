@@ -118,6 +118,22 @@ export function DentistCommissionsSubView({
           </div>
         )}
 
+        {commissionsQuery.isError && (
+          <div
+            role="alert"
+            className="rounded-[10px] border px-3.5 py-2 text-xs font-bold"
+            style={{
+              backgroundColor: 'var(--hc-error-bg)',
+              color: 'var(--hc-on-error-bg)',
+              borderColor: 'var(--hc-outline)',
+            }}
+          >
+            {commissionsQuery.error instanceof Error
+              ? commissionsQuery.error.message
+              : 'Unable to load personal commission statement.'}
+          </div>
+        )}
+
         {/* Practitioner Credential Strip */}
         {practitioner && (
           <div

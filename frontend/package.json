@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:prod": "PLAYWRIGHT_READONLY=true playwright test --grep @prod-smoke",
+    "test:e2e:full": "playwright test"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.10",

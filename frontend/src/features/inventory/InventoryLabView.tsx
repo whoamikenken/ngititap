@@ -6,41 +6,80 @@ import {
   CheckCircle2,
   FlaskConical,
   Package,
+  Pencil,
   Plus,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
+  Trash2,
 } from 'lucide-react'
 import { ApiRequestError, fetchPatients } from '../../lib/api'
 import type { WorkspaceModuleViewProps } from '../workspace/workspaceTypes'
 import {
   INVENTORY_CATEGORIES,
   LAB_CASE_STATUSES,
+  SPORE_TEST_RESULTS,
   adjustInventoryStock,
   archiveInventoryItem,
   archiveLabCase,
   createInventoryItem,
   createLabCase,
+  createSterilizationLog,
+  deleteSterilizationLog,
   fetchInventoryItems,
   fetchLabCases,
+  fetchSterilizationLogs,
   formatPhpFromCentavos,
   formatShortDate,
   transitionLabCaseStatus,
+  updateInventoryItem,
+  updateLabCase,
   type AdjustInventoryStockPayload,
   type CreateInventoryItemPayload,
   type CreateLabCasePayload,
+  type CreateSterilizationLogPayload,
   type InventoryCategory,
   type InventoryItemRecord,
   type LabCaseRecord,
   type LabCaseStatus,
+  type SporeTestResult,
+  type SterilizationLogRecord,
   type TransitionLabCaseStatusPayload,
 } from './inventoryApi'
 import {
   AddInventoryItemModal,
   AdjustStockModal,
   CreateLabCaseModal,
+  EditInventoryItemModal,
+  EditLabCaseModal,
+  LogAutoclaveCycleModal,
 } from './InventoryModals'
 
-type SubTab = 'inventory' | 'lab-cases'
+type SubTab = 'inventory' | 'lab-cases' | 'sterilization'
+
+function getSporeBadgeStyle(result: SporeTestResult): { bg: string; color: string; label: string } {
+  switch (result) {
+    case 'pass':
+      return {
+        bg: 'var(--hc-success-bg)',
+        color: 'var(--hc-on-success-bg)',
+        label: 'Spore Pass',
+      }
+    case 'fail':
+      return {
+        bg: 'var(--hc-error-bg)',
+        color: 'var(--hc-on-error-bg)',
+        label: 'Spore Fail',
+      }
+    case 'pending':
+    default:
+      return {
+        bg: 'var(--hc-warning-bg)',
+        color: 'var(--hc-on-warning-bg)',
+        label: 'Pending',
+      }
+  }
+}
 
 function getLabStatusStyle(status: LabCaseStatus): { bg: string; color: string } {
   switch (status) {
@@ -117,12 +156,19 @@ export function InventoryLabView({
   const [invCategory, setInvCategory] = useState<InventoryCategory | 'all'>('all')
   const [lowStockOnly, setLowStockOnly] = useState(false)
   const [showAddItemModal, setShowAddItemModal] = useState(false)
+  const [editItemTarget, setEditItemTarget] = useState<InventoryItemRecord | null>(null)
   const [adjustTarget, setAdjustTarget] = useState<InventoryItemRecord | null>(null)
 
   // Lab case filters & modal
   const [labSearch, setLabSearch] = useState('')
   const [labStatusFilter, setLabStatusFilter] = useState<LabCaseStatus | 'all'>('all')
   const [showCreateLabModal, setShowCreateLabModal] = useState(false)
+  const [editLabTarget, setEditLabTarget] = useState<LabCaseRecord | null>(null)
+
+  // Autoclave sterilization log filters & modal
+  const [sterileSearch, setSterileSearch] = useState('')
+  const [sporeFilter, setSporeFilter] = useState<SporeTestResult | 'all'>('all')
+  const [showLogCycleModal, setShowLogCycleModal] = useState(false)
 
   // Feedback banner
   const [banner, setBanner] = useState<{ kind: 'success' | 'error'; message: string } | null>(null)
@@ -154,6 +200,40 @@ export function InventoryLabView({
     enabled: Boolean(token && clinicSlug && showCreateLabModal),
   })
 
+  const sterilizationQuery = useQuery({
+    queryKey: ['sterilization-logs', clinicSlug, { q: sterileSearch, sporeFilter }],
+    queryFn: () =>
+      fetchSterilizationLogs(token, clinicSlug, {
+        q: sterileSearch,
+        spore_test_result: sporeFilter,
+      }),
+    enabled: Boolean(token && clinicSlug),
+  })
+
+  const createSterilizationMutation = useMutation({
+    mutationFn: (payload: CreateSterilizationLogPayload) =>
+      createSterilizationLog(token, clinicSlug, payload),
+    onSuccess: (res) => {
+      setShowLogCycleModal(false)
+      setBanner({
+        kind: 'success',
+        message: res.message || `Logged autoclave cycle ${res.log.cycle_number}.`,
+      })
+      void queryClient.invalidateQueries({ queryKey: ['sterilization-logs', clinicSlug] })
+    },
+  })
+
+  const deleteSterilizationMutation = useMutation({
+    mutationFn: (logId: string) => deleteSterilizationLog(token, clinicSlug, logId),
+    onSuccess: (res) => {
+      setBanner({ kind: 'success', message: res.message || 'Sterilization log archived.' })
+      void queryClient.invalidateQueries({ queryKey: ['sterilization-logs', clinicSlug] })
+    },
+    onError: (err) => {
+      setBanner({ kind: 'error', message: formatApiError(err) })
+    },
+  })
+
   const createItemMutation = useMutation({
     mutationFn: (payload: CreateInventoryItemPayload) =>
       createInventoryItem(token, clinicSlug, payload),
@@ -161,6 +241,36 @@ export function InventoryLabView({
       setShowAddItemModal(false)
       setBanner({ kind: 'success', message: res.message || 'Inventory item created.' })
       void queryClient.invalidateQueries({ queryKey: ['inventory', clinicSlug] })
+    },
+  })
+
+  const updateItemMutation = useMutation({
+    mutationFn: ({
+      itemId,
+      payload,
+    }: {
+      itemId: string
+      payload: Partial<CreateInventoryItemPayload>
+    }) => updateInventoryItem(token, clinicSlug, itemId, payload),
+    onSuccess: (res) => {
+      setEditItemTarget(null)
+      setBanner({ kind: 'success', message: res.message || `Updated ${res.item.name}.` })
+      void queryClient.invalidateQueries({ queryKey: ['inventory', clinicSlug] })
+    },
+  })
+
+  const updateLabMutation = useMutation({
+    mutationFn: ({
+      caseId,
+      payload,
+    }: {
+      caseId: string
+      payload: Partial<Omit<CreateLabCasePayload, 'patient_id' | 'status'>>
+    }) => updateLabCase(token, clinicSlug, caseId, payload),
+    onSuccess: (res) => {
+      setEditLabTarget(null)
+      setBanner({ kind: 'success', message: res.message || 'Dental lab case updated.' })
+      void queryClient.invalidateQueries({ queryKey: ['lab-cases', clinicSlug] })
     },
   })
 
@@ -237,6 +347,14 @@ export function InventoryLabView({
     total: 0,
     active_count: 0,
     overdue_count: 0,
+  }
+
+  const sterilizationLogs = sterilizationQuery.data?.data ?? []
+  const sterilizationMeta = sterilizationQuery.data?.meta ?? {
+    total: 0,
+    pass_count: 0,
+    fail_count: 0,
+    pending_count: 0,
   }
 
   return (
@@ -327,6 +445,32 @@ export function InventoryLabView({
                   }}
                 >
                   {labMeta.overdue_count}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSubTab === 'sterilization'}
+              data-active={activeSubTab === 'sterilization'}
+              onClick={() => {
+                setActiveSubTab('sterilization')
+                setBanner(null)
+              }}
+              className="hc-pill-tab inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              Autoclave Sterilization Log
+              {sterilizationMeta.fail_count > 0 && (
+                <span
+                  className="hc-font-mono rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                  style={{
+                    backgroundColor: 'var(--hc-error-bg)',
+                    color: 'var(--hc-on-error-bg)',
+                  }}
+                >
+                  {sterilizationMeta.fail_count}
                 </span>
               )}
             </button>
@@ -633,6 +777,15 @@ export function InventoryLabView({
                             <div className="inline-flex items-center justify-end gap-2">
                               <button
                                 type="button"
+                                onClick={() => setEditItemTarget(item)}
+                                aria-label={`Edit ${item.name}`}
+                                className="hc-btn-secondary inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold"
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => setAdjustTarget(item)}
                                 className="hc-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold"
                               >
@@ -712,6 +865,14 @@ export function InventoryLabView({
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <button
                         type="button"
+                        onClick={() => setEditItemTarget(item)}
+                        className="hc-btn-secondary inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setAdjustTarget(item)}
                         className="hc-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold"
                       >
@@ -735,7 +896,7 @@ export function InventoryLabView({
             </>
           )}
         </div>
-      ) : (
+      ) : activeSubTab === 'lab-cases' ? (
         <div className="space-y-5">
           {/* Dental Lab Cases KPI Cards */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -1004,18 +1165,225 @@ export function InventoryLabView({
                         ))}
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={archiveLabMutation.isPending}
-                        onClick={() => archiveLabMutation.mutate(labCase.id)}
-                        aria-label={`Archive ${labCase.case_type} for ${patientLabel}`}
-                        className="hc-btn-secondary inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold"
-                        style={{ color: 'var(--hc-error)' }}
-                      >
-                        <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                        Archive
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditLabTarget(labCase)}
+                          aria-label={`Edit ${labCase.case_type} for ${patientLabel}`}
+                          className="hc-btn-secondary inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={archiveLabMutation.isPending}
+                          onClick={() => archiveLabMutation.mutate(labCase.id)}
+                          aria-label={`Archive ${labCase.case_type} for ${patientLabel}`}
+                          className="hc-btn-secondary inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold"
+                          style={{ color: 'var(--hc-error)' }}
+                        >
+                          <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                          Archive
+                        </button>
+                      </div>
                     </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {/* Sterilization KPI Strip */}
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <div className="hc-card p-5 space-y-1">
+              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+                Total Autoclave Cycles
+              </p>
+              <p className="hc-font-display text-3xl font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                {sterilizationMeta.total}
+              </p>
+              <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                Logged sterilization runs
+              </p>
+            </div>
+
+            <div className="hc-card p-5 space-y-1">
+              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+                Spore Tests Passed
+              </p>
+              <p className="hc-font-display text-3xl font-bold" style={{ color: 'var(--hc-success)' }}>
+                {sterilizationMeta.pass_count}
+              </p>
+              <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                Negative biological indicator
+              </p>
+            </div>
+
+            <div className="hc-card p-5 space-y-1">
+              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+                Spore Tests Failed
+              </p>
+              <p
+                className="hc-font-display text-3xl font-bold"
+                style={{
+                  color:
+                    sterilizationMeta.fail_count > 0 ? 'var(--hc-error)' : 'var(--hc-on-surface)',
+                }}
+              >
+                {sterilizationMeta.fail_count}
+              </p>
+              <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                Requires immediate re-cycle
+              </p>
+            </div>
+
+            <div className="hc-card p-5 space-y-1">
+              <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+                Pending Spore Strip
+              </p>
+              <p className="hc-font-display text-3xl font-bold" style={{ color: 'var(--hc-warning)' }}>
+                {sterilizationMeta.pending_count}
+              </p>
+              <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                Incubating / awaiting result
+              </p>
+            </div>
+          </div>
+
+          {/* Sterilization Filter Bar */}
+          <div className="hc-card p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-1 flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2"
+                  style={{ color: 'var(--hc-on-muted)' }}
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  aria-label="Search sterilization logs"
+                  value={sterileSearch}
+                  onChange={(e) => setSterileSearch(e.target.value)}
+                  placeholder="Search cycle #, autoclave unit, notes..."
+                  className="w-full rounded-[10px] border pl-9 pr-3 py-2 text-sm"
+                  style={{
+                    backgroundColor: 'var(--hc-surface-low)',
+                    borderColor: 'var(--hc-outline)',
+                    color: 'var(--hc-on-surface)',
+                  }}
+                />
+              </div>
+
+              <select
+                aria-label="Filter by spore test result"
+                value={sporeFilter}
+                onChange={(e) => setSporeFilter(e.target.value as SporeTestResult | 'all')}
+                className="rounded-[10px] border px-3 py-2 text-xs font-bold"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                  color: 'var(--hc-on-surface)',
+                }}
+              >
+                <option value="all">All Spore Results</option>
+                {SPORE_TEST_RESULTS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowLogCycleModal(true)}
+              className="hc-btn-primary inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold shrink-0"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Log Autoclave Cycle
+            </button>
+          </div>
+
+          {/* Sterilization Logs List */}
+          {sterilizationQuery.isLoading ? (
+            <div className="hc-card p-8 text-center text-sm" style={{ color: 'var(--hc-on-muted)' }}>
+              Loading autoclave sterilization log...
+            </div>
+          ) : sterilizationQuery.isError ? (
+            <div
+              role="alert"
+              className="rounded-[16px] border p-6 text-sm"
+              style={{
+                backgroundColor: 'var(--hc-error-bg)',
+                color: 'var(--hc-on-error-bg)',
+                borderColor: 'var(--hc-error)',
+              }}
+            >
+              {formatApiError(sterilizationQuery.error)}
+            </div>
+          ) : sterilizationLogs.length === 0 ? (
+            <div className="hc-card p-8 text-center space-y-2">
+              <p className="hc-font-display text-xl font-bold">No autoclave cycles logged yet</p>
+              <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                Click &ldquo;Log Autoclave Cycle&rdquo; to record temperature, PSI, duration, and
+                biological spore test results.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {sterilizationLogs.map((log: SterilizationLogRecord) => {
+                const sporeBadge = getSporeBadgeStyle(log.spore_test_result)
+                return (
+                  <article
+                    key={log.id}
+                    className="hc-card p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="hc-font-mono text-sm font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                          {log.cycle_number}
+                        </h3>
+                        <span className="text-sm font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                          · {log.autoclave_unit}
+                        </span>
+                        <span
+                          className="inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                          style={{
+                            backgroundColor: sporeBadge.bg,
+                            color: sporeBadge.color,
+                          }}
+                        >
+                          {sporeBadge.label}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 hc-font-mono text-xs" style={{ color: 'var(--hc-primary)' }}>
+                        <span>{log.temperature_c}°C</span>
+                        <span>{log.pressure_psi} PSI</span>
+                        <span>{log.duration_minutes} min</span>
+                      </div>
+
+                      <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                        {log.operator_name ? `Operator: ${log.operator_name} · ` : ''}
+                        Completed: {formatShortDate(log.completed_at ?? log.created_at)}
+                        {log.notes ? ` · ${log.notes}` : ''}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={deleteSterilizationMutation.isPending}
+                      onClick={() => deleteSterilizationMutation.mutate(log.id)}
+                      aria-label={`Archive sterilization cycle ${log.cycle_number}`}
+                      className="hc-btn-secondary inline-flex items-center gap-1 self-start sm:self-center rounded-full px-3 py-1.5 text-xs font-bold shrink-0"
+                      style={{ color: 'var(--hc-error)' }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Delete
+                    </button>
                   </article>
                 )
               })}
@@ -1025,6 +1393,16 @@ export function InventoryLabView({
       )}
 
       {/* Modals */}
+      {showLogCycleModal && (
+        <LogAutoclaveCycleModal
+          isOpen={showLogCycleModal}
+          isSubmitting={createSterilizationMutation.isPending}
+          onClose={() => setShowLogCycleModal(false)}
+          onSubmit={async (payload) => {
+            await createSterilizationMutation.mutateAsync(payload)
+          }}
+        />
+      )}
       {showAddItemModal && (
         <AddInventoryItemModal
           isOpen={showAddItemModal}
@@ -1044,6 +1422,30 @@ export function InventoryLabView({
           onClose={() => setAdjustTarget(null)}
           onSubmit={async (itemId, payload) => {
             await adjustStockMutation.mutateAsync({ itemId, payload })
+          }}
+        />
+      )}
+
+      {editItemTarget && (
+        <EditInventoryItemModal
+          key={editItemTarget.id}
+          item={editItemTarget}
+          isSubmitting={updateItemMutation.isPending}
+          onClose={() => setEditItemTarget(null)}
+          onSubmit={async (itemId, payload) => {
+            await updateItemMutation.mutateAsync({ itemId, payload })
+          }}
+        />
+      )}
+
+      {editLabTarget && (
+        <EditLabCaseModal
+          key={editLabTarget.id}
+          labCase={editLabTarget}
+          isSubmitting={updateLabMutation.isPending}
+          onClose={() => setEditLabTarget(null)}
+          onSubmit={async (caseId, payload) => {
+            await updateLabMutation.mutateAsync({ caseId, payload })
           }}
         />
       )}

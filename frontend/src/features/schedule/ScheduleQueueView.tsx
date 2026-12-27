@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
+  CalendarCheck2,
   CalendarClock,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  GripVertical,
+  Pencil,
   Play,
   Plus,
   Stethoscope,
@@ -15,14 +18,16 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { type DragEvent, type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ApiRequestError,
+  apiRequest,
   createAppointment,
   deleteAppointment,
   fetchAppointments,
   fetchPatients,
   transitionAppointmentStatus,
+  updateAppointment,
 } from '../../lib/api'
 import { getClinicDb } from '../../lib/dexie'
 import {
@@ -38,6 +43,7 @@ import type {
   CreateAppointmentPayload,
   ScheduleProviderSummary,
   TransitionAppointmentStatusPayload,
+  UpdateAppointmentPayload,
 } from '../../types/api'
 import { AllergyAlertBanner } from '../patients/AllergyAlertBanner'
 
@@ -47,7 +53,11 @@ interface ScheduleQueueViewProps {
   clinicSlug: string
 }
 
-const STATUS_STYLES: Record<AppointmentStatus, { label: string; badgeClass: string }> = {
+const STATUS_STYLES: Record<string, { label: string; badgeClass: string }> = {
+  pending_approval: {
+    label: 'Pending Approval',
+    badgeClass: 'bg-amber-50 text-amber-900 ring-1 ring-amber-300',
+  },
   scheduled: {
     label: 'Scheduled',
     badgeClass: 'bg-sky-50 text-sky-800 ring-1 ring-sky-200',
@@ -72,6 +82,69 @@ const STATUS_STYLES: Record<AppointmentStatus, { label: string; badgeClass: stri
     label: 'No-Show',
     badgeClass: 'bg-rose-50 text-rose-800 ring-1 ring-rose-200',
   },
+}
+
+function getStatusStyle(status: string): { label: string; badgeClass: string } {
+  return (
+    STATUS_STYLES[status] ?? {
+      label: status.replace('_', ' '),
+      badgeClass: 'bg-slate-100 text-slate-700 ring-1 ring-slate-200',
+    }
+  )
+}
+
+type CalendarViewMode = 'weekly' | 'monthly'
+type QueueBoardColumn = 'waiting' | 'in_chair' | 'completed'
+
+const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]
+const MONTHS_LONG = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function parseIsoDateLocal(iso: string): Date {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y || new Date().getFullYear(), (m || 1) - 1, d || 1)
+}
+
+function formatShortTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(d)
 }
 
 function toUtcDateInputValue(date: Date): string {
@@ -134,6 +207,18 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
   // Quick chair input map when seating a walk-in from the queue
   const [seatChairDraft, setSeatChairDraft] = useState<Record<string, string>>({})
 
+  // Calendar view state (Weekly / Monthly)
+  const [calendarView, setCalendarView] = useState<CalendarViewMode>('weekly')
+  const [calendarAnchorDate, setCalendarAnchorDate] = useState<Date>(() => new Date())
+
+  // Drag-and-drop queue board state
+  const [draggedApptId, setDraggedApptId] = useState<string | null>(null)
+  const [dragOverColumn, setDragOverColumn] = useState<QueueBoardColumn | null>(null)
+
+  // Decline reason draft for incoming online booking requests
+  const [decliningId, setDecliningId] = useState<string | null>(null)
+  const [declineReasonDraft, setDeclineReasonDraft] = useState<string>('')
+
   const appointmentsQuery = useQuery({
     queryKey: [
       'clinic',
@@ -151,6 +236,28 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
         status: statusFilter,
         visit_type: visitTypeFilter,
       }),
+  })
+
+  // Calendar range query (all clinic appointments for selected dentist, grouped by date)
+  const calendarAppointmentsQuery = useQuery({
+    queryKey: ['clinic', clinicSlug, 'appointments', 'calendar-overview', dentistFilter],
+    queryFn: () =>
+      fetchAppointments(token, clinicSlug, {
+        dentist_user_id: dentistFilter || undefined,
+      }),
+  })
+
+  // Incoming Online Booking Requests (`pending_approval`)
+  const pendingRequestsQuery = useQuery({
+    queryKey: ['clinic', clinicSlug, 'appointments', 'pending-approval'],
+    queryFn: () =>
+      apiRequest<{ data: AppointmentRecord[] }>(
+        '/api/v1/appointments?status=pending_approval',
+        {
+          token,
+          clinicSlug,
+        },
+      ),
   })
 
   const patientsQuery = useQuery({
@@ -259,6 +366,41 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
 
   const providers: ScheduleProviderSummary[] = appointmentsQuery.data?.meta.providers ?? []
   const patients = patientsQuery.data?.data ?? []
+  const pendingRequests = pendingRequestsQuery.data?.data ?? []
+
+  // Group calendar appointments by YYYY-MM-DD
+  const calendarByDate = useMemo(() => {
+    const map = new Map<string, AppointmentRecord[]>()
+    const rows = calendarAppointmentsQuery.data?.data ?? []
+    for (const appt of rows) {
+      if (appt.status === 'cancelled' || appt.status === 'no_show') continue
+      const dt = new Date(appt.scheduled_start)
+      const key = Number.isNaN(dt.getTime())
+        ? appt.scheduled_start.slice(0, 10)
+        : toIsoDate(dt)
+      const list = map.get(key) ?? []
+      list.push(appt)
+      map.set(key, list)
+    }
+    return map
+  }, [calendarAppointmentsQuery.data])
+
+  // Draggable Queue Board columns (today / selectedDate active queue)
+  const queueColumns = useMemo(() => {
+    const waiting: AppointmentRecord[] = []
+    const inChair: AppointmentRecord[] = []
+    const completed: AppointmentRecord[] = []
+    for (const appt of appointments) {
+      if (appt.status === 'scheduled' || appt.status === 'checked_in') {
+        waiting.push(appt)
+      } else if (appt.status === 'in_chair') {
+        inChair.push(appt)
+      } else if (appt.status === 'completed') {
+        completed.push(appt)
+      }
+    }
+    return { waiting, in_chair: inChair, completed }
+  }, [appointments])
 
   const walkInQueue = useMemo(
     () =>
@@ -283,6 +425,59 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
     }
     return { waitingWalkIns, inChair, scheduled, completed }
   }, [appointments])
+
+  const [editingAppointment, setEditingAppointment] = useState<AppointmentRecord | null>(null)
+  const [editDate, setEditDate] = useState('')
+  const [editStartTime, setEditStartTime] = useState('09:00')
+  const [editEndTime, setEditEndTime] = useState('09:45')
+  const [editDentistId, setEditDentistId] = useState('')
+  const [editChairLabel, setEditChairLabel] = useState('')
+  const [editNotes, setEditNotes] = useState('')
+
+  function openEditAppointment(appt: AppointmentRecord) {
+    const start = new Date(appt.scheduled_start)
+    const end = new Date(appt.scheduled_end)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    setEditDate(
+      Number.isNaN(start.getTime())
+        ? selectedDate
+        : `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`,
+    )
+    setEditStartTime(
+      Number.isNaN(start.getTime()) ? '09:00' : `${pad(start.getHours())}:${pad(start.getMinutes())}`,
+    )
+    setEditEndTime(
+      Number.isNaN(end.getTime()) ? '09:45' : `${pad(end.getHours())}:${pad(end.getMinutes())}`,
+    )
+    setEditDentistId(appt.dentist_user_id ?? '')
+    setEditChairLabel(appt.chair_label ?? '')
+    setEditNotes(appt.notes ?? '')
+    setEditingAppointment(appt)
+  }
+
+  const updateApptMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingAppointment) throw new Error('No appointment selected.')
+      const payload: UpdateAppointmentPayload = {
+        dentist_user_id: editDentistId || null,
+        chair_label: editChairLabel.trim() || null,
+        scheduled_start: new Date(`${editDate}T${editStartTime}:00`).toISOString(),
+        scheduled_end: new Date(`${editDate}T${editEndTime}:00`).toISOString(),
+        notes: editNotes.trim() || null,
+      }
+      return updateAppointment(token, clinicSlug, editingAppointment.id, payload)
+    },
+    onSuccess: (res) => {
+      setActionError(null)
+      setActionNotice(res.message || 'Appointment rescheduled successfully.')
+      setEditingAppointment(null)
+      void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'appointments'] })
+    },
+    onError: (err) => {
+      setActionNotice(null)
+      setActionError(err instanceof ApiRequestError ? err.message : 'Failed to update appointment.')
+    },
+  })
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -454,6 +649,143 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
     },
   })
 
+  const approveBookingMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest<{ message?: string; appointment?: AppointmentRecord }>(
+        `/api/v1/appointments/${encodeURIComponent(id)}/approve`,
+        {
+          method: 'POST',
+          token,
+          clinicSlug,
+        },
+      ),
+    onSuccess: (res) => {
+      setActionError(null)
+      setActionNotice(res.message ?? 'Online booking request approved and added to schedule.')
+      queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'appointments'] })
+    },
+    onError: (err) => {
+      setActionNotice(null)
+      setActionError(extractApiErrorMessage(err, 'Failed to approve online booking request.'))
+    },
+  })
+
+  const declineBookingMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      apiRequest<{ message?: string; appointment?: AppointmentRecord }>(
+        `/api/v1/appointments/${encodeURIComponent(id)}/decline`,
+        {
+          method: 'POST',
+          token,
+          clinicSlug,
+          body: reason.trim() ? { decline_reason: reason.trim() } : {},
+        },
+      ),
+    onSuccess: (res) => {
+      setActionError(null)
+      setDecliningId(null)
+      setDeclineReasonDraft('')
+      setActionNotice(res.message ?? 'Online booking request declined.')
+      queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'appointments'] })
+    },
+    onError: (err) => {
+      setActionNotice(null)
+      setActionError(extractApiErrorMessage(err, 'Failed to decline online booking request.'))
+    },
+  })
+
+  function handleBoardDragStart(e: DragEvent<HTMLElement>, apptId: string) {
+    setDraggedApptId(apptId)
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', apptId)
+  }
+
+  function handleBoardDragEnd() {
+    setDraggedApptId(null)
+    setDragOverColumn(null)
+  }
+
+  function handleBoardDragOver(e: DragEvent<HTMLDivElement>, col: QueueBoardColumn) {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    if (dragOverColumn !== col) {
+      setDragOverColumn(col)
+    }
+  }
+
+  function handleBoardDrop(e: DragEvent<HTMLDivElement>, targetCol: QueueBoardColumn) {
+    e.preventDefault()
+    setDragOverColumn(null)
+    const id = e.dataTransfer.getData('text/plain') || draggedApptId
+    setDraggedApptId(null)
+    if (!id) return
+    const appt = appointments.find((a) => a.id === id)
+    if (!appt) return
+
+    const targetStatus: AppointmentStatus =
+      targetCol === 'waiting'
+        ? 'checked_in'
+        : targetCol === 'in_chair'
+          ? 'in_chair'
+          : 'completed'
+
+    if (appt.status === targetStatus) return
+    if (targetCol === 'waiting' && appt.status === 'checked_in') return
+    transitionMutation.mutate({ id: appt.id, status: targetStatus })
+  }
+
+  function shiftCalendarPeriod(direction: -1 | 1) {
+    setCalendarAnchorDate((prev) => {
+      const next = new Date(prev)
+      if (calendarView === 'weekly') {
+        next.setDate(next.getDate() + direction * 7)
+      } else {
+        next.setMonth(next.getMonth() + direction, 1)
+      }
+      return next
+    })
+  }
+
+  const calendarDays = useMemo(() => {
+    if (calendarView === 'weekly') {
+      const start = new Date(calendarAnchorDate)
+      start.setHours(0, 0, 0, 0)
+      const days: { date: Date; iso: string; inMonth: boolean }[] = []
+      for (let i = 0; i < 7; i += 1) {
+        const d = new Date(start)
+        d.setDate(start.getDate() + i)
+        days.push({ date: d, iso: toIsoDate(d), inMonth: true })
+      }
+      const end = days[6].date
+      const badge = `${MONTHS_SHORT[start.getMonth()]} ${start.getDate()} – ${MONTHS_SHORT[end.getMonth()]} ${end.getDate()}`
+      const subtitle = `${MONTHS_SHORT[start.getMonth()]} ${start.getDate()}, ${start.getFullYear()} – ${MONTHS_SHORT[end.getMonth()]} ${end.getDate()}, ${end.getFullYear()} · Click any date to focus daily schedule`
+      return { days, badge, subtitle }
+    }
+
+    const year = calendarAnchorDate.getFullYear()
+    const month = calendarAnchorDate.getMonth()
+    const firstDay = new Date(year, month, 1)
+    const startPad = firstDay.getDay()
+    const daysInMonth = new Date(year, month + 1, 0).getDate()
+    const totalCells = Math.ceil((startPad + daysInMonth) / 7) * 7
+    const days: { date: Date; iso: string; inMonth: boolean }[] = []
+
+    for (let c = 0; c < totalCells; c += 1) {
+      const dayNum = c - startPad + 1
+      const d = new Date(year, month, dayNum)
+      days.push({
+        date: d,
+        iso: toIsoDate(d),
+        inMonth: dayNum >= 1 && dayNum <= daysInMonth,
+      })
+    }
+    const badge = `${MONTHS_LONG[month]} ${year}`
+    const subtitle = `${badge} · Monthly dentist schedule by date and patient time slot`
+    return { days, badge, subtitle }
+  }, [calendarAnchorDate, calendarView])
+
+  const [todayIso] = useState<string>(() => toIsoDate(new Date()))
+
   function handleFormSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setActionError(null)
@@ -586,6 +918,121 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
           </button>
         </div>
       </div>
+
+      {/* Incoming Online Booking Requests (pending_approval) */}
+      <section
+        aria-label="Incoming Online Booking Requests"
+        className="rounded-2xl border border-[var(--hc-primary)] bg-[var(--hc-card)] p-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CalendarCheck2
+              className="h-4 w-4 text-[var(--hc-primary)]"
+              aria-hidden="true"
+            />
+            <h2 className="hc-font-display text-base font-bold text-slate-900">
+              Incoming Online Booking Requests
+            </h2>
+            <span className="hc-font-mono tabular-nums rounded-full bg-[var(--hc-primary-container)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--hc-on-primary-container)]">
+              {pendingRequests.length} Pending
+            </span>
+          </div>
+          <span className="text-xs text-slate-500">Submitted via Patient Portal</span>
+        </div>
+
+        {pendingRequestsQuery.isLoading ? (
+          <p className="text-xs text-slate-500">Checking incoming online booking requests…</p>
+        ) : pendingRequests.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            No pending online booking requests right now. New patient portal requests will appear
+            here for one-click approval.
+          </p>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {pendingRequests.map((req) => {
+              const reqPatient = req.patient
+                ? `${req.patient.first_name} ${req.patient.last_name}`
+                : 'Patient Request'
+              const isDeclining = decliningId === req.id
+              return (
+                <article
+                  key={req.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">
+                        {reqPatient}
+                        {req.notes ? ` · ${req.notes}` : ''}
+                      </p>
+                      <p className="hc-font-mono tabular-nums text-xs text-slate-600">
+                        {req.scheduled_start.slice(0, 10)} ·{' '}
+                        {formatTimeRange(req.scheduled_start, req.scheduled_end)}
+                        {req.dentist ? ` · ${req.dentist.name}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={approveBookingMutation.isPending}
+                        onClick={() => approveBookingMutation.mutate(req.id)}
+                        className="hc-btn-primary rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={declineBookingMutation.isPending}
+                        onClick={() => {
+                          if (isDeclining) {
+                            setDecliningId(null)
+                            setDeclineReasonDraft('')
+                          } else {
+                            setDecliningId(req.id)
+                            setDeclineReasonDraft('')
+                          }
+                        }}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+
+                  {isDeclining && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        declineBookingMutation.mutate({
+                          id: req.id,
+                          reason: declineReasonDraft,
+                        })
+                      }}
+                      className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200"
+                    >
+                      <input
+                        type="text"
+                        aria-label={`Decline reason for ${reqPatient}`}
+                        placeholder="Optional decline reason (e.g., Slot unavailable)"
+                        value={declineReasonDraft}
+                        onChange={(e) => setDeclineReasonDraft(e.target.value)}
+                        className="flex-1 min-w-[160px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={declineBookingMutation.isPending}
+                        className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                      >
+                        Confirm Decline
+                      </button>
+                    </form>
+                  )}
+                </article>
+              )
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Live Day Metrics */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -779,6 +1226,335 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
         </form>
       )}
 
+      {/* Draggable Patient Queue Board */}
+      <section
+        aria-label="Draggable Patient Queue Board"
+        className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="hc-font-display text-base font-bold text-slate-900">
+              Draggable Patient Queue Board
+            </h2>
+            <p className="text-xs text-slate-500">
+              Drag patient cards across Waiting, In Chair, and Completed stages to update live
+              status ({selectedDate})
+            </p>
+          </div>
+          <span className="rounded-full bg-[var(--hc-primary-container)] px-3 py-1 text-[11px] font-semibold text-[var(--hc-on-primary-container)]">
+            Live Drag &amp; Drop
+          </span>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-3 items-stretch">
+          {(
+            [
+              {
+                key: 'waiting' as const,
+                title: 'Waiting',
+                badgeClass: 'bg-amber-100 text-amber-900',
+                items: queueColumns.waiting,
+              },
+              {
+                key: 'in_chair' as const,
+                title: 'In Chair',
+                badgeClass:
+                  'bg-[var(--hc-primary-container)] text-[var(--hc-on-primary-container)]',
+                items: queueColumns.in_chair,
+              },
+              {
+                key: 'completed' as const,
+                title: 'Completed',
+                badgeClass: 'bg-emerald-100 text-emerald-900',
+                items: queueColumns.completed,
+              },
+            ] as const
+          ).map((col) => {
+            const isOver = dragOverColumn === col.key
+            return (
+              <div
+                key={col.key}
+                data-queue-column={col.key}
+                onDragOver={(e) => handleBoardDragOver(e, col.key)}
+                onDragLeave={() => {
+                  if (dragOverColumn === col.key) setDragOverColumn(null)
+                }}
+                onDrop={(e) => handleBoardDrop(e, col.key)}
+                className={`rounded-xl border p-3 flex flex-col gap-2.5 min-h-[180px] transition ${
+                  isOver
+                    ? 'border-2 border-dashed border-[var(--hc-primary)] bg-[var(--hc-secondary-container)]'
+                    : 'border-slate-200 bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                    {col.title}
+                  </span>
+                  <span
+                    className={`hc-font-mono tabular-nums rounded-full px-2 py-0.5 text-[11px] font-bold ${col.badgeClass}`}
+                  >
+                    {col.items.length}
+                  </span>
+                </div>
+
+                {col.items.length === 0 ? (
+                  <p className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-[11px] text-slate-400">
+                    Drop patient card here
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {col.items.map((appt) => {
+                      const patientName = appt.patient
+                        ? `${appt.patient.first_name} ${appt.patient.last_name}`
+                        : 'Unknown Patient'
+                      const isDragging = draggedApptId === appt.id
+                      return (
+                        <article
+                          key={appt.id}
+                          draggable
+                          onDragStart={(e) => handleBoardDragStart(e, appt.id)}
+                          onDragEnd={handleBoardDragEnd}
+                          className={`cursor-grab active:cursor-grabbing rounded-lg border border-slate-200 bg-white p-2.5 space-y-1.5 shadow-2xs hover:border-[var(--hc-primary)] transition ${
+                            isDragging ? 'opacity-50' : ''
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="hc-font-mono tabular-nums text-[11px] font-bold text-[var(--hc-primary)]">
+                              {formatShortTime(appt.scheduled_start)}
+                            </span>
+                            <GripVertical
+                              className="h-3.5 w-3.5 text-slate-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                          </div>
+                          <p className="text-xs font-bold text-slate-900 truncate">
+                            {patientName}
+                          </p>
+                          {appt.notes && (
+                            <p className="text-[11px] text-slate-500 truncate">{appt.notes}</p>
+                          )}
+                          <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-100 text-[10px]">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
+                              {appt.chair_label ||
+                                (appt.visit_type === 'walk_in' ? 'Walk-In' : 'Unassigned')}
+                            </span>
+                            <span className="hc-font-mono text-slate-500 truncate">
+                              {appt.dentist?.name ?? 'Any Dentist'}
+                            </span>
+                          </div>
+                        </article>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* Dentist Upcoming Schedules Calendar (Weekly / Monthly + Dentist Filter Pills) */}
+      <section
+        aria-label="Dentist Upcoming Schedules"
+        className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="hc-font-display text-base font-bold text-slate-900">
+              Dentist Upcoming Schedules
+            </h2>
+            <p className="text-xs text-slate-500">{calendarDays.subtitle}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Weekly / Monthly Toggle */}
+            <div
+              role="group"
+              aria-label="Calendar view"
+              className="inline-flex items-center rounded-full border border-slate-300 bg-slate-50 p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={calendarView === 'weekly'}
+                onClick={() => setCalendarView('weekly')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  calendarView === 'weekly'
+                    ? 'bg-[var(--hc-primary)] text-[var(--hc-on-primary)]'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Weekly
+              </button>
+              <button
+                type="button"
+                aria-pressed={calendarView === 'monthly'}
+                onClick={() => setCalendarView('monthly')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  calendarView === 'monthly'
+                    ? 'bg-[var(--hc-primary)] text-[var(--hc-on-primary)]'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Monthly
+              </button>
+            </div>
+
+            {/* Period < / > Navigation */}
+            <div
+              role="group"
+              aria-label="Navigate calendar period"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-50 px-1.5 py-0.5"
+            >
+              <button
+                type="button"
+                aria-label="Previous period"
+                onClick={() => shiftCalendarPeriod(-1)}
+                className="rounded-full p-1 text-slate-600 hover:bg-slate-200/70"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <span className="hc-font-mono tabular-nums min-w-[110px] text-center text-xs font-semibold text-slate-900">
+                {calendarDays.badge}
+              </span>
+              <button
+                type="button"
+                aria-label="Next period"
+                onClick={() => shiftCalendarPeriod(1)}
+                className="rounded-full p-1 text-slate-600 hover:bg-slate-200/70"
+              >
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Dentist Filter Pills */}
+        <div
+          role="group"
+          aria-label="Filter schedule by dentist"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          <button
+            type="button"
+            aria-pressed={dentistFilter === ''}
+            onClick={() => setDentistFilter('')}
+            className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+              dentistFilter === ''
+                ? 'bg-[var(--hc-primary)] text-[var(--hc-on-primary)]'
+                : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            All Dentists
+          </button>
+          {providers.map((p) => {
+            const active = dentistFilter === p.id
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setDentistFilter(p.id)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-[var(--hc-primary)] text-[var(--hc-on-primary)]'
+                    : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {p.name}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Weekday Headers for Monthly View */}
+        {calendarView === 'monthly' && (
+          <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold uppercase text-slate-500">
+            {DAYS_SHORT.map((day) => (
+              <div key={day} className="py-1">
+                {day}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Calendar Grid */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+          {calendarDays.days.map(({ date, iso, inMonth }) => {
+            const dayAppts = calendarByDate.get(iso) ?? []
+            const isSelected = iso === selectedDate
+            const isToday = iso === todayIso
+            const maxVisible = calendarView === 'weekly' ? 4 : 2
+
+            return (
+              <button
+                key={iso}
+                type="button"
+                onClick={() => {
+                  setSelectedDate(iso)
+                  setCalendarAnchorDate(parseIsoDateLocal(iso))
+                }}
+                className={`text-left rounded-xl p-2 flex flex-col gap-1.5 transition ${
+                  calendarView === 'weekly' ? 'min-h-[130px]' : 'min-h-[88px]'
+                } ${
+                  !inMonth
+                    ? 'border border-slate-100 bg-slate-50/40 opacity-50'
+                    : isSelected
+                      ? 'border-2 border-[var(--hc-primary)] bg-[var(--hc-secondary-container)]'
+                      : isToday
+                        ? 'border-2 border-[var(--hc-primary)] bg-slate-50'
+                        : 'border border-slate-200 bg-slate-50 hover:border-slate-400'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 border-b border-slate-200/70 pb-1">
+                  <span
+                    className={`hc-font-mono tabular-nums text-[11px] font-bold uppercase ${
+                      isToday || isSelected ? 'text-[var(--hc-primary)]' : 'text-slate-700'
+                    }`}
+                  >
+                    {calendarView === 'weekly'
+                      ? `${DAYS_SHORT[date.getDay()]} ${date.getDate()}`
+                      : date.getDate()}
+                  </span>
+                  {isToday ? (
+                    <span className="text-[10px] font-bold text-[var(--hc-primary)]">Today</span>
+                  ) : dayAppts.length > 0 ? (
+                    <span className="hc-font-mono tabular-nums text-[10px] text-slate-500">
+                      {dayAppts.length}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  {dayAppts.slice(0, maxVisible).map((appt, idx) => {
+                    const name = appt.patient
+                      ? `${appt.patient.first_name} ${appt.patient.last_name.slice(0, 1)}.`
+                      : 'Visit'
+                    const pillClass =
+                      idx % 2 === 0
+                        ? 'bg-[var(--hc-primary-container)] text-[var(--hc-on-primary-container)]'
+                        : 'bg-amber-100 text-amber-900'
+                    return (
+                      <span
+                        key={appt.id}
+                        title={`${formatShortTime(appt.scheduled_start)} · ${name}${appt.dentist ? ` (${appt.dentist.name})` : ''}`}
+                        className={`hc-font-mono tabular-nums truncate rounded-full px-2 py-0.5 text-[10px] font-semibold ${pillClass}`}
+                      >
+                        {formatShortTime(appt.scheduled_start)} · {name}
+                      </span>
+                    )
+                  })}
+                  {dayAppts.length > maxVisible && (
+                    <span className="px-1 text-[10px] font-semibold text-slate-500">
+                      +{dayAppts.length - maxVisible} more
+                    </span>
+                  )}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
       {/* Main Split: Daily Schedule Timeline + Live Walk-In Queue */}
       {appointmentsQuery.isLoading ? (
         <p className="text-sm text-slate-500">Loading clinic schedule…</p>
@@ -814,7 +1590,7 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
             ) : (
               <div className="divide-y divide-slate-100">
                 {appointments.map((appt) => {
-                  const statusMeta = STATUS_STYLES[appt.status]
+                  const statusMeta = getStatusStyle(appt.status)
                   const patientName = appt.patient
                     ? `${appt.patient.first_name} ${appt.patient.last_name}`
                     : 'Unknown Patient'
@@ -922,6 +1698,14 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                             </button>
                             <button
                               type="button"
+                              onClick={() => openEditAppointment(appt)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              Reschedule
+                            </button>
+                            <button
+                              type="button"
                               disabled={transitionMutation.isPending}
                               onClick={() =>
                                 transitionMutation.mutate({ id: appt.id, status: 'no_show' })
@@ -956,6 +1740,14 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                             >
                               <Play className="h-3.5 w-3.5" aria-hidden="true" />
                               Seat in Chair
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditAppointment(appt)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              Edit
                             </button>
                             <button
                               type="button"
@@ -1052,9 +1844,9 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
                         </div>
 
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_STYLES[item.status].badgeClass}`}
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${getStatusStyle(item.status).badgeClass}`}
                         >
-                          {STATUS_STYLES[item.status].label}
+                          {getStatusStyle(item.status).label}
                         </span>
                       </div>
 
@@ -1116,6 +1908,152 @@ export function ScheduleQueueView({ token, clinicId, clinicSlug }: ScheduleQueue
               </div>
             )}
           </section>
+        </div>
+      )}
+
+      {editingAppointment && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reschedule-appt-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 id="reschedule-appt-title" className="text-base font-bold text-slate-900">
+                  Edit / Reschedule Appointment
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {editingAppointment.patient
+                    ? `${editingAppointment.patient.first_name} ${editingAppointment.patient.last_name}`
+                    : 'Assigned Patient'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingAppointment(null)}
+                aria-label="Close reschedule modal"
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                updateApptMutation.mutate()
+              }}
+              className="space-y-3"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="reschedule_date" className="block text-xs font-medium text-slate-700">
+                    Date
+                  </label>
+                  <input
+                    id="reschedule_date"
+                    type="date"
+                    required
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="reschedule_start" className="block text-xs font-medium text-slate-700">
+                    Start
+                  </label>
+                  <input
+                    id="reschedule_start"
+                    type="time"
+                    required
+                    value={editStartTime}
+                    onChange={(e) => setEditStartTime(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="reschedule_end" className="block text-xs font-medium text-slate-700">
+                    End
+                  </label>
+                  <input
+                    id="reschedule_end"
+                    type="time"
+                    required
+                    value={editEndTime}
+                    onChange={(e) => setEditEndTime(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="reschedule_dentist" className="block text-xs font-medium text-slate-700">
+                    Dentist / Hygienist
+                  </label>
+                  <select
+                    id="reschedule_dentist"
+                    value={editDentistId}
+                    onChange={(e) => setEditDentistId(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">Unassigned</option>
+                    {providers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="reschedule_chair" className="block text-xs font-medium text-slate-700">
+                    Chair Label
+                  </label>
+                  <input
+                    id="reschedule_chair"
+                    type="text"
+                    value={editChairLabel}
+                    onChange={(e) => setEditChairLabel(e.target.value)}
+                    placeholder="e.g., Chair 2"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="reschedule_notes" className="block text-xs font-medium text-slate-700">
+                  Visit Notes
+                </label>
+                <textarea
+                  id="reschedule_notes"
+                  rows={2}
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingAppointment(null)}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={updateApptMutation.isPending}
+                  className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                >
+                  {updateApptMutation.isPending ? 'Saving…' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

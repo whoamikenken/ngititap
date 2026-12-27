@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ClinicLandingRenderer } from './features/landing/ClinicLandingRenderer'
 import { LoginFlow } from './features/system-auth/LoginFlow'
 import { PatientSignupFlow } from './features/system-auth/PatientSignupFlow'
+import { ResetPasswordFlow } from './features/system-auth/ResetPasswordFlow'
 import { ClinicWorkspaceShell } from './features/workspace/ClinicWorkspaceShell'
 import { AuthProvider } from './lib/auth'
 
@@ -27,6 +28,7 @@ export function App() {
             {/* Zone 2 — Locked System Auth & RA 10173 Patient Onboarding */}
             <Route path="/patient/signup" element={<PatientSignupFlow />} />
             <Route path="/login" element={<LoginFlow />} />
+            <Route path="/reset-password" element={<ResetPasswordFlow />} />
 
             {/* Zone 3 — Authenticated Clinic Workspace Shell */}
             <Route path="/app/*" element={<ClinicWorkspaceShell />} />

@@ -48,6 +48,8 @@ class Invoice extends Model
         'void_reason',
         'issued_at',
         'voided_at',
+        'official_receipt_number',
+        'official_receipt_issued_at',
     ];
 
     /**
@@ -63,6 +65,7 @@ class Invoice extends Model
             'total_centavos' => 'integer',
             'issued_at' => 'datetime',
             'voided_at' => 'datetime',
+            'official_receipt_issued_at' => 'datetime',
         ];
     }
 

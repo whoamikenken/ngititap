@@ -196,7 +196,7 @@ export function FamilyGeneralTemplate({
       <LandingHeader
         clinic={clinic}
         monogram={monogram}
-        logoSrc="/landing-assets/family/logo.webp"
+        logoSrc={clinic.logo_url || '/landing-assets/family/logo.webp'}
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}
@@ -883,7 +883,7 @@ export function FamilyGeneralTemplate({
       <LandingFooter
         clinic={clinic}
         monogram={monogram}
-        logoSrc="/landing-assets/family/logo.webp"
+        logoSrc={clinic.logo_url || '/landing-assets/family/logo.webp'}
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}

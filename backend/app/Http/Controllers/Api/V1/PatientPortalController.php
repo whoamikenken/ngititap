@@ -13,6 +13,7 @@ use App\Models\AuditLog;
 use App\Models\ClinicMembership;
 use App\Models\OdontogramEntry;
 use App\Models\Patient;
+use App\Models\PatientCarePacket;
 use App\Models\PatientConsent;
 use App\Models\PatientFile;
 use App\Models\TreatmentItem;
@@ -490,6 +491,19 @@ class PatientPortalController extends Controller
 
         $expiresAt = now()->addSeconds(PatientFile::SIGNED_URL_TTL_SECONDS);
 
+        AuditLog::query()->create([
+            'clinic_id' => $clinic->id,
+            'actor_user_id' => $user->id,
+            'action' => 'patient_consent.self_listed',
+            'auditable_type' => Patient::class,
+            'auditable_id' => $patient->id,
+            'metadata_json' => [
+                'consent_count' => $consents->count(),
+                'ttl_seconds' => PatientFile::SIGNED_URL_TTL_SECONDS,
+            ],
+            'ip_address' => $request->ip(),
+        ]);
+
         return response()->json([
             'data' => $consents
                 ->map(fn (PatientConsent $consent): array => $this->serializeConsent($consent, $expiresAt))
@@ -585,6 +599,93 @@ class PatientPortalController extends Controller
             'consent' => $this->serializeConsent($consent, $expiresAt),
             'patient' => $this->serializePatient($patient->load('consents')),
         ], Response::HTTP_CREATED);
+    }
+
+    /**
+     * GET /api/v1/patient/me/care-packets
+     * Lists ONLY the authenticated patient's own post-procedure care & Rx packets.
+     * NEVER exposes private clinical_notes (SOAP notes).
+     */
+    public function carePackets(Request $request): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        $patient = $this->resolveAuthenticatedPatient($user);
+        if ($patient === null) {
+            return $this->patientChartNotFoundResponse();
+        }
+
+        $packets = PatientCarePacket::query()
+            ->with('dentist:id,name')
+            ->where('patient_id', $patient->id)
+            ->orderByDesc('created_at')
+            ->get();
+
+        $unacknowledgedCount = $packets->filter(
+            static fn (PatientCarePacket $p): bool => $p->acknowledged_at === null
+        )->count();
+
+        return response()->json([
+            'data' => $packets->map(
+                static fn (PatientCarePacket $packet): array => CarePacketController::serializePacket($packet)
+            )->values(),
+            'meta' => [
+                'patient_id' => $patient->id,
+                'total' => $packets->count(),
+                'unacknowledged_count' => $unacknowledgedCount,
+            ],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/patient/me/care-packets/{packetId}/acknowledge
+     * Records patient acknowledgement of their own post-procedure care packet + audit_logs.
+     */
+    public function acknowledgeCarePacket(Request $request, string $packetId): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        $patient = $this->resolveAuthenticatedPatient($user);
+        if ($patient === null) {
+            return $this->patientChartNotFoundResponse();
+        }
+
+        $packet = PatientCarePacket::query()
+            ->with('dentist:id,name')
+            ->where('patient_id', $patient->id)
+            ->find($packetId);
+
+        if ($packet === null) {
+            return response()->json(['message' => 'Care packet not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        if ($packet->acknowledged_at === null) {
+            $packet->acknowledged_at = now();
+            $packet->save();
+
+            AuditLog::query()->create([
+                'clinic_id' => $clinic->id,
+                'actor_user_id' => $user->id,
+                'action' => 'care_packet.acknowledged_self',
+                'auditable_type' => PatientCarePacket::class,
+                'auditable_id' => $packet->id,
+                'metadata_json' => [
+                    'patient_id' => $patient->id,
+                    'procedure_title' => $packet->procedure_title,
+                    'acknowledged_at' => $packet->acknowledged_at->toIso8601String(),
+                ],
+                'ip_address' => $request->ip(),
+            ]);
+        }
+
+        return response()->json([
+            'message' => 'Post-procedure care instructions acknowledged.',
+            'care_packet' => CarePacketController::serializePacket($packet),
+        ]);
     }
 
     private function resolveAuthenticatedPatient(User $user): ?Patient

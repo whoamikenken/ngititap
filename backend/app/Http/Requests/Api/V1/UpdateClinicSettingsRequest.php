@@ -46,6 +46,11 @@ class UpdateClinicSettingsRequest extends FormRequest
             'name' => ['sometimes', 'required', 'string', 'min:2', 'max:160'],
             'tax_status' => ['sometimes', 'required', 'string', Rule::in(Clinic::TAX_STATUSES)],
             'default_tooth_notation' => ['sometimes', 'required', 'string', Rule::in(Clinic::TOOTH_NOTATIONS)],
+            'custom_sections_json' => ['sometimes', 'nullable', 'array', 'max:12'],
+            'custom_sections_json.*.id' => ['required_with:custom_sections_json', 'string', 'max:64'],
+            'custom_sections_json.*.title' => ['required_with:custom_sections_json', 'string', 'max:140'],
+            'custom_sections_json.*.body' => ['required_with:custom_sections_json', 'string', 'max:1200'],
+            'custom_sections_json.*.badge' => ['sometimes', 'nullable', 'string', 'max:60'],
         ];
     }
 }

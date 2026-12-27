@@ -17,6 +17,7 @@ import {
 import { type FormEvent, useState } from 'react'
 import {
   ApiRequestError,
+  apiRequest,
   cancelReminder,
   createReminder,
   fetchAppointments,
@@ -284,6 +285,38 @@ export function RemindersQueueView({
     },
   })
 
+  const dispatchPendingMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ message?: string; dispatched_count?: number; reminder_ids?: string[] }>(
+        '/api/v1/reminders/dispatch-pending',
+        {
+          method: 'POST',
+          token,
+          clinicSlug,
+          body: { include_future: true },
+        },
+      ),
+    onSuccess: (res) => {
+      const count = res.dispatched_count
+      setNotice(
+        res.message ??
+          (typeof count === 'number'
+            ? `Dispatched ${count} pending reminder${count === 1 ? '' : 's'}.`
+            : 'Dispatched pending reminders.'),
+      )
+      setErrorMsg(null)
+      queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'reminders'] })
+    },
+    onError: (err) => {
+      setNotice(null)
+      setErrorMsg(
+        err instanceof ApiRequestError
+          ? err.message
+          : 'Failed to dispatch pending SMS reminders.',
+      )
+    },
+  })
+
   function handleTypeSelectChange(nextType: ReminderType) {
     setReminderType(nextType)
     setScheduledFor(defaultScheduledForForType(nextType))
@@ -436,7 +469,19 @@ export function RemindersQueueView({
             })}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={dispatchPendingMutation.isPending || meta.pending_count === 0}
+              onClick={() => dispatchPendingMutation.mutate()}
+              className="hc-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
+            >
+              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+              {dispatchPendingMutation.isPending
+                ? 'Dispatching…'
+                : `Send ${meta.pending_count} Pending SMS`}
+            </button>
+
             <button
               type="button"
               onClick={() =>

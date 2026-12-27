@@ -7,11 +7,13 @@ import {
 } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { OdontogramChartView } from '../odontogram/OdontogramChartView'
+import { NotificationsBell } from '../workspace/NotificationsBell'
 import type { WorkspaceModuleViewProps } from '../workspace/workspaceTypes'
 import { DentistCommissionsSubView } from './DentistCommissionsSubView'
 import { DentistDashboardSubView } from './DentistDashboardSubView'
 import { DentistPatientsSubView } from './DentistPatientsSubView'
 import { DentistScheduleSubView } from './DentistScheduleSubView'
+import { MobileChairsideOdontogram } from './MobileChairsideOdontogram'
 import type { DentistPortalTab } from './dentistTypes'
 
 interface DentistNavItem {
@@ -77,35 +79,56 @@ export function DentistPortalView({
     setActiveSubView('patients')
   }, [])
 
+  const activeNavItem =
+    DENTIST_NAV_ITEMS.find((item) => item.id === activeSubView) ?? DENTIST_NAV_ITEMS[0]
+
   return (
     <div className="space-y-5 pb-24 md:pb-6 min-w-0">
-      {/* Desktop Horizontal Rounded-Full Pill Sub-Navigation (md and up) */}
-      <nav
-        aria-label="Dentist portal navigation"
-        className="hidden md:flex items-center gap-2 overflow-x-auto hc-scrollbar-none rounded-full border p-1.5"
-        style={{
-          backgroundColor: 'var(--hc-surface-low)',
-          borderColor: 'var(--hc-outline)',
-        }}
-      >
-        {DENTIST_NAV_ITEMS.map((item) => {
-          const Icon = item.icon
-          const isActive = activeSubView === item.id
-          return (
-            <button
-              key={item.id}
-              type="button"
-              data-active={isActive ? 'true' : 'false'}
-              aria-current={isActive ? 'page' : undefined}
-              onClick={() => setActiveSubView(item.id)}
-              className="hc-pill-tab inline-flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold"
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{item.desktopLabel}</span>
-            </button>
-          )
-        })}
-      </nav>
+      {/* Top Dentist Portal Header: Mobile Title / Desktop Pill Nav + Notifications Bell */}
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        {/* Mobile Active Section Header (< md) */}
+        <div className="flex min-w-0 flex-col md:hidden">
+          <span
+            className="hc-font-display truncate text-lg font-bold leading-tight"
+            style={{ color: 'var(--hc-on-surface)' }}
+          >
+            {activeNavItem.desktopLabel}
+          </span>
+          <span className="truncate text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
+            {currentUserName} · {clinicName}
+          </span>
+        </div>
+
+        {/* Desktop Horizontal Rounded-Full Pill Sub-Navigation (md and up) */}
+        <nav
+          aria-label="Dentist portal navigation"
+          className="hidden md:flex min-w-0 flex-1 items-center gap-2 overflow-x-auto hc-scrollbar-none rounded-full border p-1.5"
+          style={{
+            backgroundColor: 'var(--hc-surface-low)',
+            borderColor: 'var(--hc-outline)',
+          }}
+        >
+          {DENTIST_NAV_ITEMS.map((item) => {
+            const Icon = item.icon
+            const isActive = activeSubView === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-active={isActive ? 'true' : 'false'}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => setActiveSubView(item.id)}
+                className="hc-pill-tab inline-flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold"
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{item.desktopLabel}</span>
+              </button>
+            )
+          })}
+        </nav>
+
+        <NotificationsBell token={token} clinicSlug={clinicSlug} className="shrink-0" />
+      </div>
 
       {/* Active Sub-View Content */}
       <div className="min-w-0">
@@ -174,17 +197,35 @@ export function DentistPortalView({
               </button>
             </div>
 
-            <OdontogramChartView
-              token={token}
-              clinicId={clinicId}
-              clinicSlug={clinicSlug}
-              role={role}
-              currentUserId={currentUserId}
-              currentUserName={currentUserName}
-              defaultToothNotation={defaultToothNotation}
-              initialPatientId={selectedPatientId}
-              onSelectPatient={setSelectedPatientId}
-            />
+            {/* Thumb-friendly Mobile Chairside Odontogram (< 768px) */}
+            <div className="md:hidden">
+              <MobileChairsideOdontogram
+                token={token}
+                clinicId={clinicId}
+                clinicSlug={clinicSlug}
+                role={role}
+                currentUserId={currentUserId}
+                currentUserName={currentUserName}
+                defaultToothNotation={defaultToothNotation}
+                initialPatientId={selectedPatientId}
+                onSelectPatient={setSelectedPatientId}
+              />
+            </div>
+
+            {/* Desktop Full 5-Surface Odontogram (>= 768px) */}
+            <div className="hidden md:block">
+              <OdontogramChartView
+                token={token}
+                clinicId={clinicId}
+                clinicSlug={clinicSlug}
+                role={role}
+                currentUserId={currentUserId}
+                currentUserName={currentUserName}
+                defaultToothNotation={defaultToothNotation}
+                initialPatientId={selectedPatientId}
+                onSelectPatient={setSelectedPatientId}
+              />
+            </div>
           </section>
         )}
 

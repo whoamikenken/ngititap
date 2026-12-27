@@ -152,6 +152,22 @@ export function DentistScheduleSubView({
         </div>
       </section>
 
+      {appointmentsQuery.isError && (
+        <div
+          role="alert"
+          className="rounded-[12px] border px-4 py-2.5 text-xs font-bold"
+          style={{
+            backgroundColor: 'var(--hc-error-bg)',
+            color: 'var(--hc-on-error-bg)',
+            borderColor: 'var(--hc-outline)',
+          }}
+        >
+          {appointmentsQuery.error instanceof Error
+            ? appointmentsQuery.error.message
+            : 'Unable to load schedule appointments.'}
+        </div>
+      )}
+
       {statusFeedback && (
         <div
           role="status"

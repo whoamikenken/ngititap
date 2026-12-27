@@ -16,6 +16,8 @@ class Appointment extends Model
     use HasUuids;
     use SoftDeletes; // RA 9484 10-year clinical record retention — NEVER hard-delete
 
+    public const STATUS_PENDING_APPROVAL = 'pending_approval';
+
     public const STATUS_SCHEDULED = 'scheduled';
 
     public const STATUS_CHECKED_IN = 'checked_in';
@@ -32,6 +34,7 @@ class Appointment extends Model
      * @var list<string>
      */
     public const STATUSES = [
+        self::STATUS_PENDING_APPROVAL,
         self::STATUS_SCHEDULED,
         self::STATUS_CHECKED_IN,
         self::STATUS_IN_CHAIR,
@@ -69,6 +72,10 @@ class Appointment extends Model
      * @var array<string, list<string>>
      */
     public const ALLOWED_TRANSITIONS = [
+        self::STATUS_PENDING_APPROVAL => [
+            self::STATUS_SCHEDULED,
+            self::STATUS_CANCELLED,
+        ],
         self::STATUS_SCHEDULED => [
             self::STATUS_CHECKED_IN,
             self::STATUS_IN_CHAIR,
@@ -104,6 +111,7 @@ class Appointment extends Model
         'status',
         'visit_type',
         'notes',
+        'decline_reason',
     ];
 
     /**

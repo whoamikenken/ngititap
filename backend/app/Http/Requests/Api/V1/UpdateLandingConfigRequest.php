@@ -43,6 +43,11 @@ class UpdateLandingConfigRequest extends FormRequest
             'contact_info_json.email' => ['nullable', 'email', 'max:160'],
             'contact_info_json.address' => ['nullable', 'string', 'max:300'],
             'show_doctors_section' => ['sometimes', 'boolean'],
+            'custom_sections_json' => ['sometimes', 'nullable', 'array', 'max:12'],
+            'custom_sections_json.*.id' => ['required_with:custom_sections_json', 'string', 'max:64'],
+            'custom_sections_json.*.title' => ['required_with:custom_sections_json', 'string', 'max:140'],
+            'custom_sections_json.*.body' => ['required_with:custom_sections_json', 'string', 'max:1200'],
+            'custom_sections_json.*.badge' => ['sometimes', 'nullable', 'string', 'max:60'],
         ];
     }
 }

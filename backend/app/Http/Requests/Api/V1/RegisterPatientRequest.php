@@ -51,6 +51,7 @@ class RegisterPatientRequest extends FormRequest
             'medical_history_json' => ['nullable', 'array'],
             'ra_10173_privacy_consent' => ['required', 'boolean'],
             'consent_version' => ['nullable', 'string', 'max:64'],
+            'otp_code' => ['nullable', 'string', 'regex:/^\d{6}$/'],
         ];
     }
 

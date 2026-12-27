@@ -10,9 +10,11 @@ use App\Models\User;
 use App\Tenancy\TenantContext;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -705,5 +707,71 @@ class ClinicSettingsAndStaffTest extends TestCase
             ->assertJsonPath('landing.theme_tokens.template', 'classic');
 
         $this->assertFalse(Cache::has($smilecare->landingCacheKey()));
+    }
+
+    public function test_owner_can_upload_and_reset_clinic_logo_and_public_endpoint_serves_it(): void
+    {
+        Storage::fake('public');
+
+        $ownerToken = (string) $this->postJson('/api/v1/auth/login', [
+            'email' => 'admin@smilecare.com',
+            'password' => 'password',
+        ])->assertOk()->json('token');
+
+        $dentistToken = (string) $this->postJson('/api/v1/auth/login', [
+            'email' => 'dentist@smilecare.com',
+            'password' => 'password',
+        ])->assertOk()->json('token');
+
+        // 1x1 transparent PNG payload
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
+        $file = UploadedFile::fake()->createWithContent('clinic-logo.png', $pngBytes);
+
+        // Non-owner cannot upload clinic logo
+        $this->withToken($dentistToken)
+            ->withHeader('X-Clinic-Slug', 'smilecare')
+            ->post('/api/v1/clinic/logo', ['logo' => $file], ['Accept' => 'application/json'])
+            ->assertForbidden();
+
+        // Reset cached Sanctum guard before switching to owner token in the same test
+        $this->app->make('auth')->forgetGuards();
+
+        // Owner uploads clinic logo
+        $uploadRes = $this->withToken($ownerToken)
+            ->withHeader('X-Clinic-Slug', 'smilecare')
+            ->post('/api/v1/clinic/logo', ['logo' => $file], ['Accept' => 'application/json'])
+            ->assertOk();
+
+        $logoUrl = (string) $uploadRes->json('logo_url');
+        $this->assertStringStartsWith('/api/v1/clinics/smilecare/logo?v=', $logoUrl);
+        $this->assertSame($logoUrl, $uploadRes->json('clinic.logo_url'));
+
+        // Public landing endpoint exposes logo_url & public logo endpoint serves PNG
+        $this->getJson('/api/v1/clinics/smilecare/landing')
+            ->assertOk()
+            ->assertJsonPath('clinic.logo_url', $logoUrl);
+
+        $this->get('/api/v1/clinics/smilecare/logo')
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/png');
+
+        // BrightTooth does NOT have SmileCare's logo (tenant isolation)
+        $this->getJson('/api/v1/clinics/brighttooth/landing')
+            ->assertOk()
+            ->assertJsonPath('clinic.logo_url', null);
+
+        $this->get('/api/v1/clinics/brighttooth/logo')
+            ->assertNotFound();
+
+        // Owner resets clinic logo back to default
+        $this->withToken($ownerToken)
+            ->withHeader('X-Clinic-Slug', 'smilecare')
+            ->deleteJson('/api/v1/clinic/logo')
+            ->assertOk()
+            ->assertJsonPath('logo_url', null)
+            ->assertJsonPath('clinic.logo_url', null);
+
+        $this->get('/api/v1/clinics/smilecare/logo')
+            ->assertNotFound();
     }
 }

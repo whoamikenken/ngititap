@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   ArrowRight,
@@ -7,19 +7,18 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   Clock,
   FlaskConical,
+  GripVertical,
   Package,
-  Receipt,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
-  Sparkles,
   Stethoscope,
-  Users,
   Wallet,
 } from 'lucide-react'
-import type { WorkspaceModuleViewProps, WorkspaceTab } from '../workspace/workspaceTypes'
+import { type DragEvent, useMemo, useState } from 'react'
+import type { WorkspaceModuleViewProps } from '../workspace/workspaceTypes'
 import {
   fetchDashboardOverview,
   formatActionLabel,
@@ -27,90 +26,65 @@ import {
   formatPhpCentavos,
   formatPlanTier,
   formatTimeRange,
+  transitionOverviewAppointmentStatus,
   type OverviewUpcomingAppointment,
 } from './overviewApi'
 
-interface StatusStyle {
-  label: string
-  bg: string
-  fg: string
+type FlowStage = 'waiting' | 'in_chair' | 'completed'
+
+const STAGE_TARGET_STATUS: Record<FlowStage, OverviewUpcomingAppointment['status']> = {
+  waiting: 'checked_in',
+  in_chair: 'in_chair',
+  completed: 'completed',
 }
 
-function getAppointmentStatusStyle(status: OverviewUpcomingAppointment['status']): StatusStyle {
-  switch (status) {
-    case 'in_chair':
-      return {
-        label: 'In Chair',
-        bg: 'var(--hc-primary-container)',
-        fg: 'var(--hc-on-primary-container)',
-      }
-    case 'checked_in':
-      return {
-        label: 'Checked In',
-        bg: 'var(--hc-warning-bg)',
-        fg: 'var(--hc-on-warning-bg)',
-      }
-    case 'completed':
-      return {
-        label: 'Completed',
-        bg: 'var(--hc-success-bg)',
-        fg: 'var(--hc-on-success-bg)',
-      }
-    case 'cancelled':
-    case 'no_show':
-      return {
-        label: status === 'no_show' ? 'No Show' : 'Cancelled',
-        bg: 'var(--hc-error-bg)',
-        fg: 'var(--hc-on-error-bg)',
-      }
-    default:
-      return {
-        label: 'Scheduled',
-        bg: 'var(--hc-secondary-container)',
-        fg: 'var(--hc-on-secondary-container)',
-      }
-  }
+function mapStatusToStage(status: OverviewUpcomingAppointment['status']): FlowStage | null {
+  if (status === 'scheduled' || status === 'checked_in') return 'waiting'
+  if (status === 'in_chair') return 'in_chair'
+  if (status === 'completed') return 'completed'
+  return null
 }
 
-interface QuickJumpItem {
-  tab: WorkspaceTab
-  title: string
-  subtitle: string
-  icon: typeof Users
+function getNextStage(stage: FlowStage): { label: string; target: FlowStage } | null {
+  if (stage === 'waiting') return { label: 'Move to Chair', target: 'in_chair' }
+  if (stage === 'in_chair') return { label: 'Mark Done', target: 'completed' }
+  return null
 }
 
-const QUICK_JUMP_ITEMS: QuickJumpItem[] = [
+const PREVIEW_TEETH = [
   {
-    tab: 'patients',
-    title: 'Patients',
-    subtitle: 'Directory, demographics & allergies',
-    icon: Users,
+    code: '16',
+    label: 'Crown Prep',
+    labelColor: 'var(--hc-warning)',
+    leftFill: 'var(--hc-primary)',
+    centerFill: 'var(--hc-warning)',
+    rightFill: 'var(--hc-surface-mid)',
   },
   {
-    tab: 'odontogram',
-    title: 'Odontogram',
-    subtitle: '5-surface FDI tooth charting',
-    icon: Sparkles,
+    code: '11',
+    label: 'Sound',
+    labelColor: 'var(--hc-on-muted)',
+    leftFill: 'var(--hc-surface-mid)',
+    centerFill: 'var(--hc-surface-mid)',
+    rightFill: 'var(--hc-surface-mid)',
   },
   {
-    tab: 'billing',
-    title: 'Billing',
-    subtitle: 'BIR VAT & SC/PWD ledger',
-    icon: Receipt,
+    code: '26',
+    label: 'Composite',
+    labelColor: 'var(--hc-primary)',
+    leftFill: 'var(--hc-surface-mid)',
+    centerFill: 'var(--hc-primary)',
+    rightFill: 'var(--hc-primary)',
   },
   {
-    tab: 'inventory',
-    title: 'Inventory & Lab',
-    subtitle: 'Stock levels & dental lab cases',
-    icon: Package,
+    code: '36',
+    label: 'MOD Caries',
+    labelColor: 'var(--hc-error)',
+    leftFill: 'var(--hc-error-bg)',
+    centerFill: 'var(--hc-error)',
+    rightFill: 'var(--hc-surface-mid)',
   },
-  {
-    tab: 'consents',
-    title: 'Digital Consent',
-    subtitle: 'RA 10173 sealed PDF intake',
-    icon: ShieldCheck,
-  },
-]
+] as const
 
 export function OperationsOverviewView({
   token,
@@ -122,10 +96,47 @@ export function OperationsOverviewView({
   onNavigateTab,
   onOpenPatientChart,
 }: WorkspaceModuleViewProps) {
+  const queryClient = useQueryClient()
+  const [draggedApptId, setDraggedApptId] = useState<string | null>(null)
+  const [dragOverStage, setDragOverStage] = useState<FlowStage | null>(null)
+  const [stageOverrides, setStageOverrides] = useState<
+    Record<string, OverviewUpcomingAppointment['status']>
+  >({})
+  const [flowError, setFlowError] = useState<string | null>(null)
+
   const overviewQuery = useQuery({
     queryKey: ['clinic', clinicSlug, 'dashboard', 'overview'],
     queryFn: () => fetchDashboardOverview(token, clinicSlug),
     enabled: Boolean(token && clinicSlug),
+  })
+
+  const transitionMutation = useMutation({
+    mutationFn: ({
+      appointmentId,
+      status,
+    }: {
+      appointmentId: string
+      status: OverviewUpcomingAppointment['status']
+    }) => transitionOverviewAppointmentStatus(token, clinicSlug, appointmentId, status),
+    onSuccess: () => {
+      setFlowError(null)
+      void queryClient.invalidateQueries({
+        queryKey: ['clinic', clinicSlug, 'dashboard', 'overview'],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['clinic', clinicSlug, 'appointments'],
+      })
+    },
+    onError: (err, variables) => {
+      setStageOverrides((prev) => {
+        const next = { ...prev }
+        delete next[variables.appointmentId]
+        return next
+      })
+      setFlowError(
+        err instanceof Error ? err.message : 'Unable to update patient chair status.',
+      )
+    },
   })
 
   const data = overviewQuery.data
@@ -149,49 +160,125 @@ export function OperationsOverviewView({
         ? 'var(--hc-warning)'
         : 'var(--hc-primary)'
 
+  const flowColumns = useMemo(() => {
+    const waiting: OverviewUpcomingAppointment[] = []
+    const inChair: OverviewUpcomingAppointment[] = []
+    const completed: OverviewUpcomingAppointment[] = []
+
+    for (const appt of data?.today.upcoming ?? []) {
+      const effectiveStatus = stageOverrides[appt.id] ?? appt.status
+      const stage = mapStatusToStage(effectiveStatus)
+      const card = { ...appt, status: effectiveStatus }
+      if (stage === 'waiting') waiting.push(card)
+      else if (stage === 'in_chair') inChair.push(card)
+      else if (stage === 'completed') completed.push(card)
+    }
+
+    return { waiting, in_chair: inChair, completed }
+  }, [data?.today.upcoming, stageOverrides])
+
+  const featuredChartPatient =
+    flowColumns.in_chair[0] ?? flowColumns.waiting[0] ?? flowColumns.completed[0] ?? null
+
+  function moveAppointmentToStage(appointmentId: string, targetStage: FlowStage) {
+    const targetStatus = STAGE_TARGET_STATUS[targetStage]
+    const existing = (data?.today.upcoming ?? []).find((a) => a.id === appointmentId)
+    if (!existing) return
+    const currentEffective = stageOverrides[appointmentId] ?? existing.status
+    if (mapStatusToStage(currentEffective) === targetStage) return
+
+    setFlowError(null)
+    setStageOverrides((prev) => ({ ...prev, [appointmentId]: targetStatus }))
+    transitionMutation.mutate({ appointmentId, status: targetStatus })
+  }
+
+  function handleDragStart(e: DragEvent<HTMLElement>, appointmentId: string) {
+    setDraggedApptId(appointmentId)
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', appointmentId)
+  }
+
+  function handleDragEnd() {
+    setDraggedApptId(null)
+    setDragOverStage(null)
+  }
+
+  function handleDragOver(e: DragEvent<HTMLDivElement>, stage: FlowStage) {
+    e.preventDefault()
+    if (dragOverStage !== stage) {
+      setDragOverStage(stage)
+    }
+  }
+
+  function handleDrop(e: DragEvent<HTMLDivElement>, targetStage: FlowStage) {
+    e.preventDefault()
+    const droppedId = e.dataTransfer.getData('text/plain') || draggedApptId
+    setDragOverStage(null)
+    setDraggedApptId(null)
+    if (droppedId) {
+      moveAppointmentToStage(droppedId, targetStage)
+    }
+  }
+
+  const stageConfigs: Array<{
+    stage: FlowStage
+    title: string
+    badgeBg: string
+    badgeFg: string
+    items: OverviewUpcomingAppointment[]
+    emptyLabel: string
+  }> = [
+    {
+      stage: 'waiting',
+      title: 'Waiting / Checked-In',
+      badgeBg: 'var(--hc-warning-bg)',
+      badgeFg: 'var(--hc-on-warning-bg)',
+      items: flowColumns.waiting,
+      emptyLabel: 'No waiting patients',
+    },
+    {
+      stage: 'in_chair',
+      title: 'In Chair',
+      badgeBg: 'var(--hc-primary-container)',
+      badgeFg: 'var(--hc-on-primary-container)',
+      items: flowColumns.in_chair,
+      emptyLabel: 'No active chairs',
+    },
+    {
+      stage: 'completed',
+      title: 'Completed / Ready for Billing',
+      badgeBg: 'var(--hc-success-bg)',
+      badgeFg: 'var(--hc-on-success-bg)',
+      items: flowColumns.completed,
+      emptyLabel: 'No completed visits yet',
+    },
+  ]
+
   return (
-    <div className="mt-6 space-y-6">
-      {/* Studio Context Bar */}
-      <section
-        className="rounded-[16px] border p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
-        style={{
-          backgroundColor: 'var(--hc-surface-low)',
-          borderColor: 'var(--hc-outline)',
-        }}
-      >
-        <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider"
-              style={{
-                backgroundColor: 'var(--hc-primary-container)',
-                color: 'var(--hc-on-primary-container)',
-              }}
-            >
-              <Stethoscope className="h-3 w-3" aria-hidden="true" />
-              Live Studio Operations
-            </span>
-            <span className="hc-font-mono text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-              {clinicSlug} · {defaultToothNotation.toUpperCase()}
-              {data?.today.date ? ` · ${data.today.date}` : ''}
-            </span>
-          </div>
-          <h2
-            className="hc-font-display text-2xl font-bold leading-tight truncate"
-            style={{ color: 'var(--hc-on-surface)' }}
+    <div className="space-y-6">
+      {/* Compact Studio Context Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider"
+            style={{
+              backgroundColor: 'var(--hc-primary-container)',
+              color: 'var(--hc-on-primary-container)',
+            }}
           >
-            Welcome back, {currentUserName}
-          </h2>
-          <p className="text-xs sm:text-sm" style={{ color: 'var(--hc-on-muted)' }}>
-            Real-time chairside queue, BIR collections, plan capacity, and compliance telemetry for{' '}
-            <strong style={{ color: 'var(--hc-on-surface)' }}>{clinicName}</strong>.
-          </p>
+            <Stethoscope className="h-3 w-3" aria-hidden="true" />
+            Live Studio Operations
+          </span>
+          <span className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+            Welcome back, <strong style={{ color: 'var(--hc-on-surface)' }}>{currentUserName}</strong> ·{' '}
+            {clinicName}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {isPractitioner && data?.my_today && (
             <div
-              className="rounded-[12px] border px-3.5 py-2 text-xs"
+              className="rounded-[10px] border px-3 py-1.5 text-xs"
               style={{
                 backgroundColor: 'var(--hc-card)',
                 borderColor: 'var(--hc-outline)',
@@ -215,7 +302,7 @@ export function OperationsOverviewView({
             type="button"
             onClick={() => void overviewQuery.refetch()}
             disabled={overviewQuery.isFetching}
-            className="hc-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold"
+            className="hc-btn-secondary inline-flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-xs font-bold"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${overviewQuery.isFetching ? 'animate-spin' : ''}`}
@@ -224,7 +311,7 @@ export function OperationsOverviewView({
             Refresh
           </button>
         </div>
-      </section>
+      </div>
 
       {/* Error State */}
       {overviewQuery.isError && (
@@ -247,177 +334,129 @@ export function OperationsOverviewView({
           <button
             type="button"
             onClick={() => void overviewQuery.refetch()}
-            className="hc-btn-secondary rounded-full px-3 py-1.5 text-xs font-bold"
+            className="hc-btn-secondary rounded-[10px] px-3 py-1.5 text-xs font-bold"
           >
             Try Again
           </button>
         </div>
       )}
 
-      {/* Top 4 KPI Bento Cards */}
-      <section aria-label="Key Performance Indicators" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
-        {/* KPI 1: Today's Visits & Walk-In Queue */}
+      {/* Top 4-Column KPI Strip */}
+      <section
+        aria-label="Key Performance Indicators"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 items-stretch"
+      >
+        {/* KPI 1: Today's Visits & Queue */}
         <article
-          className="lg:col-span-3 rounded-[16px] border p-5 flex flex-col justify-between gap-3"
+          className="h-full rounded-[14px] border p-4 flex flex-col justify-between gap-2.5"
           style={{
             backgroundColor: 'var(--hc-card)',
             borderColor: 'var(--hc-outline)',
           }}
         >
           <div className="flex items-center justify-between gap-2">
-            <p
+            <span
               className="text-xs font-bold uppercase tracking-wider"
               style={{ color: 'var(--hc-on-muted)' }}
             >
               Today&apos;s Visits &amp; Queue
-            </p>
-            <span
-              className="flex h-8 w-8 items-center justify-center rounded-[10px]"
-              style={{
-                backgroundColor: 'var(--hc-primary-container)',
-                color: 'var(--hc-on-primary-container)',
-              }}
-            >
-              <CalendarClock className="h-4 w-4" aria-hidden="true" />
             </span>
+            <CalendarClock className="h-4 w-4 shrink-0" style={{ color: 'var(--hc-primary)' }} aria-hidden="true" />
           </div>
 
           {overviewQuery.isLoading ? (
             <div className="space-y-2 animate-pulse">
-              <div className="h-9 w-20 rounded bg-slate-200" />
+              <div className="h-8 w-20 rounded bg-slate-200" />
               <div className="h-4 w-36 rounded bg-slate-200" />
             </div>
           ) : (
             <>
-              <div className="flex items-baseline gap-2">
-                <span
-                  className="hc-font-display text-4xl font-bold leading-none"
-                  style={{ color: 'var(--hc-on-surface)' }}
-                >
-                  {data?.today.appointments_total ?? 0}
-                </span>
-                <span className="text-xs font-semibold" style={{ color: 'var(--hc-on-muted)' }}>
-                  visits today
-                </span>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-                <span
-                  className="rounded-full px-2 py-0.5 hc-font-mono"
-                  style={{
-                    backgroundColor: 'var(--hc-warning-bg)',
-                    color: 'var(--hc-on-warning-bg)',
-                  }}
-                >
-                  {data?.today.walk_in_count ?? 0} walk-in
-                </span>
-                <span
-                  className="rounded-full px-2 py-0.5 hc-font-mono"
-                  style={{
-                    backgroundColor: 'var(--hc-primary-container)',
-                    color: 'var(--hc-on-primary-container)',
-                  }}
-                >
-                  {data?.today.in_chair_count ?? 0} in chair
-                </span>
-                <span
-                  className="rounded-full px-2 py-0.5 hc-font-mono"
-                  style={{
-                    backgroundColor: 'var(--hc-success-bg)',
-                    color: 'var(--hc-on-success-bg)',
-                  }}
-                >
-                  {data?.today.completed_count ?? 0} done
-                </span>
-              </div>
+              <p
+                className="hc-font-display text-[28px] font-semibold leading-none tabular-nums"
+                style={{ color: 'var(--hc-on-surface)' }}
+              >
+                {data?.today.appointments_total ?? 0}
+              </p>
+              <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                {data?.today.in_chair_count ?? 0} in chair · {data?.today.checked_in_count ?? 0} waiting ·{' '}
+                {data?.today.completed_count ?? 0} done · {data?.today.walk_in_count ?? 0} walk-in
+              </p>
             </>
           )}
         </article>
 
-        {/* KPI 2: Month Collections vs Outstanding AR */}
+        {/* KPI 2: Month Collections */}
         <article
-          className="lg:col-span-3 rounded-[16px] border p-5 flex flex-col justify-between gap-3"
+          className="h-full rounded-[14px] border p-4 flex flex-col justify-between gap-2.5"
           style={{
             backgroundColor: 'var(--hc-card)',
             borderColor: 'var(--hc-outline)',
           }}
         >
           <div className="flex items-center justify-between gap-2">
-            <p
+            <span
               className="text-xs font-bold uppercase tracking-wider"
               style={{ color: 'var(--hc-on-muted)' }}
             >
               Month Collections
-            </p>
-            <span
-              className="flex h-8 w-8 items-center justify-center rounded-[10px]"
-              style={{
-                backgroundColor: 'var(--hc-success-bg)',
-                color: 'var(--hc-on-success-bg)',
-              }}
-            >
-              <Wallet className="h-4 w-4" aria-hidden="true" />
             </span>
+            <Wallet className="h-4 w-4 shrink-0" style={{ color: 'var(--hc-success)' }} aria-hidden="true" />
           </div>
 
           {overviewQuery.isLoading ? (
             <div className="space-y-2 animate-pulse">
-              <div className="h-9 w-32 rounded bg-slate-200" />
+              <div className="h-8 w-32 rounded bg-slate-200" />
               <div className="h-4 w-36 rounded bg-slate-200" />
             </div>
           ) : (
             <>
-              <div>
-                <p
-                  className="hc-font-mono text-2xl font-bold leading-tight break-all"
-                  style={{ color: 'var(--hc-on-surface)' }}
-                >
-                  {formatPhpCentavos(data?.financial.month_collected_centavos ?? 0)}
-                </p>
-                <p className="mt-1 text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-                  Today:{' '}
-                  <span className="hc-font-mono font-semibold" style={{ color: 'var(--hc-success)' }}>
-                    {formatPhpCentavos(data?.financial.today_collected_centavos ?? 0)}
-                  </span>
-                </p>
-              </div>
-
-              <div
-                className="flex items-center justify-between border-t pt-2.5 text-xs"
-                style={{ borderColor: 'var(--hc-outline)' }}
+              <p
+                className="hc-font-mono text-2xl font-bold leading-none break-all"
+                style={{ color: 'var(--hc-on-surface)' }}
               >
-                <span style={{ color: 'var(--hc-on-muted)' }}>Outstanding AR</span>
-                <span
-                  className="hc-font-mono font-bold"
-                  style={{
-                    color:
-                      (data?.financial.outstanding_ar_centavos ?? 0) > 0
-                        ? 'var(--hc-warning)'
-                        : 'var(--hc-success)',
-                  }}
-                >
-                  {formatPhpCentavos(data?.financial.outstanding_ar_centavos ?? 0)}
+                {formatPhpCentavos(data?.financial.month_collected_centavos ?? 0)}
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                <span style={{ color: 'var(--hc-on-muted)' }}>
+                  Today:{' '}
+                  <strong className="hc-font-mono" style={{ color: 'var(--hc-success)' }}>
+                    {formatPhpCentavos(data?.financial.today_collected_centavos ?? 0)}
+                  </strong>
+                </span>
+                <span style={{ color: 'var(--hc-on-muted)' }}>
+                  AR:{' '}
+                  <strong
+                    className="hc-font-mono"
+                    style={{
+                      color:
+                        (data?.financial.outstanding_ar_centavos ?? 0) > 0
+                          ? 'var(--hc-warning)'
+                          : 'var(--hc-success)',
+                    }}
+                  >
+                    {formatPhpCentavos(data?.financial.outstanding_ar_centavos ?? 0)}
+                  </strong>
                 </span>
               </div>
             </>
           )}
         </article>
 
-        {/* KPI 3: Active Patients & Plan Cap Meter */}
+        {/* KPI 3: Active Patients */}
         <article
-          className="lg:col-span-3 rounded-[16px] border p-5 flex flex-col justify-between gap-3"
+          className="h-full rounded-[14px] border p-4 flex flex-col justify-between gap-2.5"
           style={{
             backgroundColor: 'var(--hc-card)',
             borderColor: 'var(--hc-outline)',
           }}
         >
           <div className="flex items-center justify-between gap-2">
-            <p
+            <span
               className="text-xs font-bold uppercase tracking-wider"
               style={{ color: 'var(--hc-on-muted)' }}
             >
               Active Patients
-            </p>
+            </span>
             <span
               className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider"
               style={{
@@ -431,14 +470,14 @@ export function OperationsOverviewView({
 
           {overviewQuery.isLoading ? (
             <div className="space-y-2 animate-pulse">
-              <div className="h-9 w-24 rounded bg-slate-200" />
+              <div className="h-8 w-24 rounded bg-slate-200" />
               <div className="h-2.5 w-full rounded bg-slate-200" />
             </div>
           ) : (
             <>
               <div className="flex items-baseline gap-1.5">
                 <span
-                  className="hc-font-display text-4xl font-bold leading-none"
+                  className="hc-font-display text-[28px] font-semibold leading-none tabular-nums"
                   style={{ color: 'var(--hc-on-surface)' }}
                 >
                   {activePatients}
@@ -448,83 +487,70 @@ export function OperationsOverviewView({
                 </span>
               </div>
 
-              <div className="space-y-1.5">
-                {patientCap ? (
-                  <>
+              {patientCap ? (
+                <div className="space-y-1">
+                  <div
+                    className="h-1.5 w-full overflow-hidden rounded-full"
+                    style={{ backgroundColor: 'var(--hc-surface-high)' }}
+                    role="progressbar"
+                    aria-label="Patient plan capacity"
+                    aria-valuenow={activePatients}
+                    aria-valuemin={0}
+                    aria-valuemax={patientCap}
+                  >
                     <div
-                      className="h-2 w-full overflow-hidden rounded-full"
-                      style={{ backgroundColor: 'var(--hc-surface-high)' }}
-                      role="progressbar"
-                      aria-label="Patient plan capacity"
-                      aria-valuenow={activePatients}
-                      aria-valuemin={0}
-                      aria-valuemax={patientCap}
-                    >
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{
-                          width: `${capPercent}%`,
-                          backgroundColor: capBarColor,
-                        }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
-                      <span className="hc-font-mono">{capPercent}% of cap</span>
-                      <span>{data?.patients.archived_count ?? 0} archived</span>
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-                    Unlimited active patient charts · {data?.patients.archived_count ?? 0} archived
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${capPercent}%`,
+                        backgroundColor: capBarColor,
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
+                    {capPercent}% of cap · {data?.patients.archived_count ?? 0} archived
                   </p>
-                )}
-              </div>
+                </div>
+              ) : (
+                <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                  Unlimited charts · {data?.patients.archived_count ?? 0} archived
+                </p>
+              )}
             </>
           )}
         </article>
 
         {/* KPI 4: Operational Alerts */}
         <article
-          className="lg:col-span-3 rounded-[16px] border p-5 flex flex-col justify-between gap-3"
+          className="h-full rounded-[14px] border p-4 flex flex-col justify-between gap-2.5"
           style={{
             backgroundColor: 'var(--hc-card)',
             borderColor: totalAlertsCount > 0 ? 'var(--hc-warning)' : 'var(--hc-outline)',
           }}
         >
           <div className="flex items-center justify-between gap-2">
-            <p
+            <span
               className="text-xs font-bold uppercase tracking-wider"
               style={{ color: 'var(--hc-on-muted)' }}
             >
               Operational Alerts
-            </p>
-            <span
-              className="flex h-8 w-8 items-center justify-center rounded-[10px]"
-              style={{
-                backgroundColor:
-                  totalAlertsCount > 0 ? 'var(--hc-warning-bg)' : 'var(--hc-success-bg)',
-                color:
-                  totalAlertsCount > 0 ? 'var(--hc-on-warning-bg)' : 'var(--hc-on-success-bg)',
-              }}
-            >
-              {totalAlertsCount > 0 ? (
-                <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              )}
             </span>
+            {totalAlertsCount > 0 ? (
+              <ShieldAlert className="h-4 w-4 shrink-0" style={{ color: 'var(--hc-warning)' }} aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--hc-success)' }} aria-hidden="true" />
+            )}
           </div>
 
           {overviewQuery.isLoading ? (
             <div className="space-y-2 animate-pulse">
-              <div className="h-9 w-16 rounded bg-slate-200" />
+              <div className="h-8 w-16 rounded bg-slate-200" />
               <div className="h-4 w-36 rounded bg-slate-200" />
             </div>
           ) : (
             <>
               <div className="flex items-baseline gap-2">
                 <span
-                  className="hc-font-display text-4xl font-bold leading-none"
+                  className="hc-font-display text-[28px] font-semibold leading-none tabular-nums"
                   style={{
                     color: totalAlertsCount > 0 ? 'var(--hc-warning)' : 'var(--hc-success)',
                   }}
@@ -535,46 +561,45 @@ export function OperationsOverviewView({
                   {totalAlertsCount === 1 ? 'action needed' : 'actions needed'}
                 </span>
               </div>
-
               <p className="text-xs leading-snug" style={{ color: 'var(--hc-on-muted)' }}>
                 {data?.inventory.low_stock_count ?? 0} low stock ·{' '}
                 {data?.lab_cases.overdue_count ?? 0} overdue lab ·{' '}
-                {data?.consents.patients_missing_consent_count ?? 0} missing consent ·{' '}
-                {data?.reminders.pending_count ?? 0} pending reminders
+                {data?.consents.patients_missing_consent_count ?? 0} consent
               </p>
             </>
           )}
         </article>
       </section>
 
-      {/* Main 12-Column Bento Grid: Left 7 cols + Right 5 cols */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left 7 Columns: Chairside Queue + Quick Module Jump Cards */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Today's Chairside Queue & Upcoming Schedule */}
+      {/* Main 12-Column Stitch Bento Grid */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
+        {/* Left 7 Columns: Interactive Patient Flow Board + Billing Ledger & SC/PWD Math */}
+        <div className="xl:col-span-7 flex flex-col gap-6">
+          {/* Interactive 3-Column Patient Flow Board */}
           <section
-            className="rounded-[16px] border p-5 space-y-4"
+            aria-label="Patient Flow Board"
+            className="rounded-[14px] border p-5 flex flex-col gap-4"
             style={{
               backgroundColor: 'var(--hc-card)',
               borderColor: 'var(--hc-outline)',
             }}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3
-                  className="hc-font-display text-xl font-bold"
+                <h2
+                  className="hc-font-display text-lg font-bold"
                   style={{ color: 'var(--hc-on-surface)' }}
                 >
-                  Today&apos;s Chairside Queue &amp; Upcoming Schedule
-                </h3>
+                  Patient Flow Board
+                </h2>
                 <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-                  Next active appointments and walk-in queue across all clinic chairs
+                  Drag patient cards across stages to update chair status in real time
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigateTab('schedule')}
-                className="hc-btn-primary inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold"
+                className="hc-btn-primary inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-xs font-bold"
               >
                 <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
                 Open Schedule &amp; Queue
@@ -582,179 +607,278 @@ export function OperationsOverviewView({
               </button>
             </div>
 
+            {flowError && (
+              <div
+                role="alert"
+                className="rounded-[10px] border px-3 py-2 text-xs font-semibold"
+                style={{
+                  backgroundColor: 'var(--hc-error-bg)',
+                  borderColor: 'var(--hc-error)',
+                  color: 'var(--hc-on-error-bg)',
+                }}
+              >
+                {flowError}
+              </div>
+            )}
+
             {overviewQuery.isLoading ? (
-              <div className="space-y-2.5 animate-pulse">
-                {[1, 2, 3].map((row) => (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3 animate-pulse">
+                {[1, 2, 3].map((col) => (
                   <div
-                    key={row}
-                    className="h-16 rounded-[12px]"
+                    key={col}
+                    className="h-44 rounded-[10px]"
                     style={{ backgroundColor: 'var(--hc-surface-low)' }}
                   />
                 ))}
               </div>
-            ) : data && data.today.upcoming.length > 0 ? (
-              <ul className="space-y-2.5">
-                {data.today.upcoming.map((appt) => {
-                  const statusStyle = getAppointmentStatusStyle(appt.status)
-                  return (
-                    <li
-                      key={appt.id}
-                      className="rounded-[12px] border p-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
-                      style={{
-                        backgroundColor: 'var(--hc-surface-low)',
-                        borderColor: 'var(--hc-outline)',
-                      }}
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className="hc-font-mono text-xs font-bold"
-                            style={{ color: 'var(--hc-primary)' }}
-                          >
-                            {formatTimeRange(appt.scheduled_start, appt.scheduled_end)}
-                          </span>
-                          <span
-                            className="rounded-full px-2 py-0.5 text-[11px] font-bold"
-                            style={{
-                              backgroundColor: statusStyle.bg,
-                              color: statusStyle.fg,
-                            }}
-                          >
-                            {statusStyle.label}
-                          </span>
-                          {appt.visit_type === 'walk_in' && (
-                            <span
-                              className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase"
-                              style={{
-                                backgroundColor: 'var(--hc-tertiary-container)',
-                                color: 'var(--hc-tertiary)',
-                              }}
-                            >
-                              Walk-in
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-                          <button
-                            type="button"
-                            onClick={() => onOpenPatientChart(appt.patient_id, 'odontogram')}
-                            className="font-bold hover:underline text-left"
-                            style={{ color: 'var(--hc-on-surface)' }}
-                          >
-                            {appt.patient_name ?? 'Unnamed Patient'}
-                          </button>
-                          <span style={{ color: 'var(--hc-on-muted)' }}>·</span>
-                          <span className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-                            {appt.dentist_name ?? 'Unassigned provider'}
-                            {appt.chair_label ? ` · ${appt.chair_label}` : ''}
-                          </span>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => onOpenPatientChart(appt.patient_id, 'odontogram')}
-                        className="hc-btn-secondary inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold self-start sm:self-center shrink-0"
-                      >
-                        Open Chart
-                        <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
             ) : (
-              <div
-                className="rounded-[12px] border border-dashed p-6 text-center space-y-2"
-                style={{
-                  borderColor: 'var(--hc-outline)',
-                  backgroundColor: 'var(--hc-surface-low)',
-                }}
-              >
-                <p className="text-sm font-semibold" style={{ color: 'var(--hc-on-surface)' }}>
-                  No upcoming visits queued for today
-                </p>
-                <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-                  Book a scheduled visit or check in a walk-in patient from the Schedule &amp; Queue board.
-                </p>
-              </div>
-            )}
-          </section>
-
-          {/* Quick Module Jump Cards */}
-          <section
-            className="rounded-[16px] border p-5 space-y-4"
-            style={{
-              backgroundColor: 'var(--hc-card)',
-              borderColor: 'var(--hc-outline)',
-            }}
-          >
-            <div>
-              <h3
-                className="hc-font-display text-xl font-bold"
-                style={{ color: 'var(--hc-on-surface)' }}
-              >
-                Quick Module Jump
-              </h3>
-              <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-                Launch core clinical, billing, and compliance workspaces directly
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {QUICK_JUMP_ITEMS.map((item) => {
-                const Icon = item.icon
-                return (
-                  <button
-                    key={item.tab}
-                    type="button"
-                    onClick={() => onNavigateTab(item.tab)}
-                    className="group rounded-[12px] border p-4 text-left transition-colors flex flex-col justify-between gap-3"
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3 items-stretch">
+                {stageConfigs.map((col) => (
+                  <div
+                    key={col.stage}
+                    className="rounded-[10px] border p-2.5 flex flex-col gap-2.5"
                     style={{
                       backgroundColor: 'var(--hc-surface-low)',
                       borderColor: 'var(--hc-outline)',
                     }}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 px-1">
                       <span
-                        className="flex h-8 w-8 items-center justify-center rounded-[10px]"
-                        style={{
-                          backgroundColor: 'var(--hc-primary-container)',
-                          color: 'var(--hc-on-primary-container)',
-                        }}
-                      >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <ArrowRight
-                        className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
-                        style={{ color: 'var(--hc-on-muted)' }}
-                        aria-hidden="true"
-                      />
-                    </div>
-                    <div>
-                      <p
-                        className="text-sm font-bold"
+                        className="text-[11px] font-bold uppercase tracking-wider"
                         style={{ color: 'var(--hc-on-surface)' }}
                       >
-                        {item.title}
-                      </p>
-                      <p className="mt-0.5 text-xs" style={{ color: 'var(--hc-on-muted)' }}>
-                        {item.subtitle}
-                      </p>
+                        {col.title}
+                      </span>
+                      <span
+                        className="hc-font-mono rounded-full px-2 py-0.5 text-[11px] font-bold"
+                        style={{
+                          backgroundColor: col.badgeBg,
+                          color: col.badgeFg,
+                        }}
+                      >
+                        {col.items.length}
+                      </span>
                     </div>
-                  </button>
-                )
-              })}
+
+                    <div
+                      data-stage={col.stage}
+                      onDragOver={(e) => handleDragOver(e, col.stage)}
+                      onDragLeave={() => setDragOverStage(null)}
+                      onDrop={(e) => handleDrop(e, col.stage)}
+                      className={`hc-drop-zone flex flex-1 flex-col gap-2.5 min-h-[160px] rounded-[8px] p-0.5 transition-colors ${
+                        dragOverStage === col.stage ? 'hc-drag-over' : ''
+                      }`}
+                    >
+                      {col.items.length === 0 ? (
+                        <div
+                          className="flex flex-1 items-center justify-center rounded-[8px] border border-dashed p-3 text-center text-[11px]"
+                          style={{
+                            borderColor: 'var(--hc-outline)',
+                            color: 'var(--hc-on-muted)',
+                          }}
+                        >
+                          {col.emptyLabel}
+                        </div>
+                      ) : (
+                        col.items.map((appt) => {
+                          const nextStage = getNextStage(col.stage)
+                          const allergies = appt.life_threatening_allergies ?? []
+                          return (
+                            <article
+                              key={appt.id}
+                              draggable
+                              onDragStart={(e) => handleDragStart(e, appt.id)}
+                              onDragEnd={handleDragEnd}
+                              className={`hc-patient-card rounded-[10px] border p-2.5 flex flex-col gap-1.5 shadow-sm transition-colors hover:border-[var(--hc-primary)] ${
+                                draggedApptId === appt.id ? 'hc-dragging' : ''
+                              }`}
+                              style={{
+                                backgroundColor: 'var(--hc-card)',
+                                borderColor: 'var(--hc-outline)',
+                              }}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span
+                                  className="hc-font-mono text-[11px] font-bold"
+                                  style={{ color: 'var(--hc-primary)' }}
+                                >
+                                  {formatTimeRange(appt.scheduled_start, appt.scheduled_end)}
+                                </span>
+                                <GripVertical
+                                  className="h-3.5 w-3.5 shrink-0"
+                                  style={{ color: 'var(--hc-outline-strong)' }}
+                                  aria-hidden="true"
+                                />
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => onOpenPatientChart(appt.patient_id, 'odontogram')}
+                                className="text-left text-sm font-bold leading-snug hover:underline"
+                                style={{ color: 'var(--hc-on-surface)' }}
+                              >
+                                {appt.patient_name ?? 'Unnamed Patient'}
+                              </button>
+
+                              {allergies.length > 0 && (
+                                <span
+                                  role="status"
+                                  className="inline-flex items-center gap-1 self-start rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white"
+                                >
+                                  <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                  Allergy: {allergies.join(', ')}
+                                </span>
+                              )}
+
+                              <p className="text-[11px] truncate" style={{ color: 'var(--hc-on-muted)' }}>
+                                {appt.notes || (appt.visit_type === 'walk_in' ? 'Walk-in visit' : 'Scheduled visit')}
+                              </p>
+
+                              <div
+                                className="flex flex-wrap items-center justify-between gap-1 border-t pt-1.5"
+                                style={{ borderColor: 'var(--hc-outline)' }}
+                              >
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                                  style={{
+                                    backgroundColor: 'var(--hc-surface-mid)',
+                                    color: 'var(--hc-on-muted)',
+                                  }}
+                                >
+                                  {appt.chair_label ?? 'Unassigned'}
+                                </span>
+                                <span
+                                  className="hc-font-mono truncate text-[10px]"
+                                  style={{ color: 'var(--hc-on-muted)' }}
+                                >
+                                  {appt.dentist_name ?? 'Provider'}
+                                </span>
+                              </div>
+
+                              {nextStage && (
+                                <button
+                                  type="button"
+                                  disabled={transitionMutation.isPending}
+                                  onClick={() => moveAppointmentToStage(appt.id, nextStage.target)}
+                                  className="mt-0.5 inline-flex w-full items-center justify-center gap-1 rounded-[8px] border px-2 py-1 text-[11px] font-bold transition-colors hover:bg-[var(--hc-surface-low)]"
+                                  style={{
+                                    borderColor: 'var(--hc-outline)',
+                                    color: 'var(--hc-primary)',
+                                  }}
+                                >
+                                  {nextStage.label}
+                                  <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                              )}
+                            </article>
+                          )
+                        })
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Compact Summary Card 1: Billing Ledger & SC/PWD Math */}
+          <section
+            id="billing"
+            className="rounded-[14px] border p-5 flex flex-col gap-4"
+            style={{
+              backgroundColor: 'var(--hc-card)',
+              borderColor: 'var(--hc-outline)',
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2
+                  className="hc-font-display text-lg font-bold"
+                  style={{ color: 'var(--hc-on-surface)' }}
+                >
+                  Billing Ledger &amp; SC/PWD Math
+                </h2>
+                <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                  BIR-compliant 12% VAT exemption + 20% Senior Citizen / PWD discount breakdown
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div
+                className="rounded-[10px] border p-3.5 space-y-2"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  borderColor: 'var(--hc-outline)',
+                }}
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span style={{ color: 'var(--hc-on-muted)' }}>Month Gross Billed</span>
+                  <span className="hc-font-mono font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                    {formatPhpCentavos(data?.financial.month_billed_centavos ?? 0)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span style={{ color: 'var(--hc-on-muted)' }}>Month Collected</span>
+                  <span className="hc-font-mono font-bold" style={{ color: 'var(--hc-success)' }}>
+                    {formatPhpCentavos(data?.financial.month_collected_centavos ?? 0)}
+                  </span>
+                </div>
+                <div
+                  className="flex items-center justify-between border-t pt-2 text-xs"
+                  style={{ borderColor: 'var(--hc-outline)' }}
+                >
+                  <span className="font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                    Outstanding AR
+                  </span>
+                  <span
+                    className="hc-font-mono text-sm font-bold"
+                    style={{
+                      color:
+                        (data?.financial.outstanding_ar_centavos ?? 0) > 0
+                          ? 'var(--hc-warning)'
+                          : 'var(--hc-success)',
+                    }}
+                  >
+                    {formatPhpCentavos(data?.financial.outstanding_ar_centavos ?? 0)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-col justify-between gap-3">
+                <div
+                  className="rounded-[10px] border p-3 text-xs space-y-1"
+                  style={{
+                    backgroundColor: 'var(--hc-surface-low)',
+                    borderColor: 'var(--hc-outline)',
+                  }}
+                >
+                  <p className="font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                    Today&apos;s Net Collections
+                  </p>
+                  <p className="hc-font-mono text-lg font-bold" style={{ color: 'var(--hc-primary)' }}>
+                    {formatPhpCentavos(data?.financial.today_collected_centavos ?? 0)}
+                  </p>
+                  <p className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
+                    Supports Cash, GCash, Maya, Card, Bank &amp; HMO installments.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('billing')}
+                  className="hc-btn-secondary inline-flex w-full items-center justify-center gap-1.5 rounded-[10px] px-3.5 py-2 text-xs font-bold"
+                >
+                  Record Payment &amp; Open Billing
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </section>
-        </div>
 
-        {/* Right 5 Columns: Operational Alerts Panel + Recent Immutable Audit Activity */}
-        <div className="lg:col-span-5 space-y-6">
           {/* Operational Alerts Panel */}
           <section
-            className="rounded-[16px] border p-5 space-y-3.5"
+            className="rounded-[14px] border p-5 space-y-3.5"
             style={{
               backgroundColor: 'var(--hc-card)',
               borderColor: 'var(--hc-outline)',
@@ -762,7 +886,7 @@ export function OperationsOverviewView({
           >
             <div>
               <h3
-                className="hc-font-display text-xl font-bold"
+                className="hc-font-display text-lg font-bold"
                 style={{ color: 'var(--hc-on-surface)' }}
               >
                 Operational Alerts Panel
@@ -772,12 +896,11 @@ export function OperationsOverviewView({
               </p>
             </div>
 
-            <div className="space-y-2.5">
-              {/* Alert 1: Low-Stock Inventory */}
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => onNavigateTab('inventory')}
-                className="w-full rounded-[12px] border p-3.5 text-left flex items-center justify-between gap-3 transition-colors"
+                className="w-full rounded-[10px] border p-3 text-left flex items-center justify-between gap-2.5 transition-colors"
                 style={{
                   backgroundColor:
                     (data?.inventory.low_stock_count ?? 0) > 0
@@ -789,7 +912,7 @@ export function OperationsOverviewView({
                       : 'var(--hc-outline)',
                 }}
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <Package
                     className="h-4 w-4 shrink-0"
                     style={{
@@ -801,14 +924,11 @@ export function OperationsOverviewView({
                     aria-hidden="true"
                   />
                   <div className="min-w-0">
-                    <p
-                      className="text-xs font-bold"
-                      style={{ color: 'var(--hc-on-surface)' }}
-                    >
+                    <p className="text-xs font-bold" style={{ color: 'var(--hc-on-surface)' }}>
                       Low-Stock Inventory
                     </p>
                     <p className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
-                      {data?.inventory.total_items ?? 0} tracked items in studio
+                      {data?.inventory.total_items ?? 0} tracked items
                     </p>
                   </div>
                 </div>
@@ -825,11 +945,10 @@ export function OperationsOverviewView({
                 </span>
               </button>
 
-              {/* Alert 2: Overdue Lab Cases */}
               <button
                 type="button"
                 onClick={() => onNavigateTab('inventory')}
-                className="w-full rounded-[12px] border p-3.5 text-left flex items-center justify-between gap-3 transition-colors"
+                className="w-full rounded-[10px] border p-3 text-left flex items-center justify-between gap-2.5 transition-colors"
                 style={{
                   backgroundColor:
                     (data?.lab_cases.overdue_count ?? 0) > 0
@@ -841,7 +960,7 @@ export function OperationsOverviewView({
                       : 'var(--hc-outline)',
                 }}
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <FlaskConical
                     className="h-4 w-4 shrink-0"
                     style={{
@@ -853,14 +972,11 @@ export function OperationsOverviewView({
                     aria-hidden="true"
                   />
                   <div className="min-w-0">
-                    <p
-                      className="text-xs font-bold"
-                      style={{ color: 'var(--hc-on-surface)' }}
-                    >
+                    <p className="text-xs font-bold" style={{ color: 'var(--hc-on-surface)' }}>
                       Overdue Dental Lab Cases
                     </p>
                     <p className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
-                      {data?.lab_cases.active_count ?? 0} active prosthetic / aligner cases
+                      {data?.lab_cases.active_count ?? 0} active cases
                     </p>
                   </div>
                 </div>
@@ -877,11 +993,10 @@ export function OperationsOverviewView({
                 </span>
               </button>
 
-              {/* Alert 3: Missing RA 10173 Consents */}
               <button
                 type="button"
                 onClick={() => onNavigateTab('consents')}
-                className="w-full rounded-[12px] border p-3.5 text-left flex items-center justify-between gap-3 transition-colors"
+                className="w-full rounded-[10px] border p-3 text-left flex items-center justify-between gap-2.5 transition-colors"
                 style={{
                   backgroundColor:
                     (data?.consents.patients_missing_consent_count ?? 0) > 0
@@ -893,7 +1008,7 @@ export function OperationsOverviewView({
                       : 'var(--hc-outline)',
                 }}
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <ClipboardCheck
                     className="h-4 w-4 shrink-0"
                     style={{
@@ -905,14 +1020,11 @@ export function OperationsOverviewView({
                     aria-hidden="true"
                   />
                   <div className="min-w-0">
-                    <p
-                      className="text-xs font-bold"
-                      style={{ color: 'var(--hc-on-surface)' }}
-                    >
+                    <p className="text-xs font-bold" style={{ color: 'var(--hc-on-surface)' }}>
                       Missing RA 10173 Consents
                     </p>
                     <p className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
-                      {data?.consents.total_consents ?? 0} sealed consent records on file
+                      {data?.consents.total_consents ?? 0} sealed on file
                     </p>
                   </div>
                 </div>
@@ -929,11 +1041,10 @@ export function OperationsOverviewView({
                 </span>
               </button>
 
-              {/* Alert 4: Pending & Due Reminders */}
               <button
                 type="button"
                 onClick={() => onNavigateTab('reminders')}
-                className="w-full rounded-[12px] border p-3.5 text-left flex items-center justify-between gap-3 transition-colors"
+                className="w-full rounded-[10px] border p-3 text-left flex items-center justify-between gap-2.5 transition-colors"
                 style={{
                   backgroundColor:
                     (data?.reminders.due_now_count ?? 0) > 0
@@ -945,7 +1056,7 @@ export function OperationsOverviewView({
                       : 'var(--hc-outline)',
                 }}
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <BellRing
                     className="h-4 w-4 shrink-0"
                     style={{
@@ -957,14 +1068,11 @@ export function OperationsOverviewView({
                     aria-hidden="true"
                   />
                   <div className="min-w-0">
-                    <p
-                      className="text-xs font-bold"
-                      style={{ color: 'var(--hc-on-surface)' }}
-                    >
+                    <p className="text-xs font-bold" style={{ color: 'var(--hc-on-surface)' }}>
                       Pending Patient Reminders
                     </p>
                     <p className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
-                      {data?.reminders.due_now_count ?? 0} due for immediate dispatch
+                      {data?.reminders.due_now_count ?? 0} due now
                     </p>
                   </div>
                 </div>
@@ -977,10 +1085,238 @@ export function OperationsOverviewView({
               </button>
             </div>
           </section>
+        </div>
+
+        {/* Right 5 Columns: 5-Surface FDI Odontogram + Treatment Plans + Reminders + Audit Feed */}
+        <div className="xl:col-span-5 flex flex-col gap-6">
+          {/* Compact Summary Card 2: 5-Surface FDI Odontogram */}
+          <section
+            id="odontogram"
+            className="rounded-[14px] border p-5 flex flex-col gap-4"
+            style={{
+              backgroundColor: 'var(--hc-card)',
+              borderColor: 'var(--hc-outline)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2
+                  className="hc-font-display text-lg font-bold"
+                  style={{ color: 'var(--hc-on-surface)' }}
+                >
+                  5-Surface FDI Odontogram
+                </h2>
+                <p className="truncate text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                  {featuredChartPatient
+                    ? `Active Chart: ${featuredChartPatient.patient_name ?? 'Patient'}`
+                    : 'Interactive 5-surface tooth charting & offline outbox'}
+                </p>
+              </div>
+              <span
+                className="hc-font-mono shrink-0 rounded-[8px] px-2 py-1 text-[11px]"
+                style={{
+                  backgroundColor: 'var(--hc-surface-low)',
+                  color: 'var(--hc-on-muted)',
+                }}
+              >
+                {defaultToothNotation.toUpperCase()} ISO 3950
+              </span>
+            </div>
+
+            <div
+              className="grid grid-cols-4 gap-2 rounded-[10px] border p-3"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+              }}
+            >
+              {PREVIEW_TEETH.map((tooth) => (
+                <div
+                  key={tooth.code}
+                  className="flex flex-col items-center gap-1 rounded-[8px] border p-2"
+                  style={{
+                    backgroundColor: 'var(--hc-card)',
+                    borderColor: 'var(--hc-outline)',
+                  }}
+                >
+                  <span className="hc-font-mono text-xs font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                    {tooth.code}
+                  </span>
+                  <svg
+                    viewBox="0 0 40 40"
+                    className="h-9 w-9"
+                    aria-label={`Tooth ${tooth.code} 5-surface diagram`}
+                  >
+                    <polygon
+                      points="4,4 36,4 28,12 12,12"
+                      fill="var(--hc-surface-mid)"
+                      stroke="var(--hc-outline-strong)"
+                      strokeWidth="1.2"
+                    />
+                    <polygon
+                      points="4,36 36,36 28,28 12,28"
+                      fill="var(--hc-surface-mid)"
+                      stroke="var(--hc-outline-strong)"
+                      strokeWidth="1.2"
+                    />
+                    <polygon
+                      points="4,4 12,12 12,28 4,36"
+                      fill={tooth.leftFill}
+                      stroke="var(--hc-outline-strong)"
+                      strokeWidth="1.2"
+                    />
+                    <polygon
+                      points="36,4 28,12 28,28 36,36"
+                      fill={tooth.rightFill}
+                      stroke="var(--hc-outline-strong)"
+                      strokeWidth="1.2"
+                    />
+                    <rect
+                      x="12"
+                      y="12"
+                      width="16"
+                      height="16"
+                      fill={tooth.centerFill}
+                      stroke="var(--hc-outline-strong)"
+                      strokeWidth="1.2"
+                    />
+                  </svg>
+                  <span className="truncate text-[11px]" style={{ color: tooth.labelColor }}>
+                    {tooth.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3 text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--hc-primary)' }} />
+                  Restored
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--hc-warning)' }} />
+                  In Progress
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--hc-error)' }} />
+                  Caries
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  featuredChartPatient
+                    ? onOpenPatientChart(featuredChartPatient.patient_id, 'odontogram')
+                    : onNavigateTab('odontogram')
+                }
+                className="text-xs font-bold hover:underline"
+                style={{ color: 'var(--hc-primary)' }}
+              >
+                Open Full Chart
+              </button>
+            </div>
+          </section>
+
+          {/* Compact Summary Card 3: Treatment Plans */}
+          <section
+            id="treatment-plans"
+            className="rounded-[14px] border p-5 flex flex-col gap-3"
+            style={{
+              backgroundColor: 'var(--hc-card)',
+              borderColor: 'var(--hc-outline)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                className="hc-font-display text-lg font-bold"
+                style={{ color: 'var(--hc-on-surface)' }}
+              >
+                Treatment Plans
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('treatments')}
+                className="text-xs font-bold hover:underline"
+                style={{ color: 'var(--hc-primary)' }}
+              >
+                View All Plans
+              </button>
+            </div>
+
+            <div
+              className="rounded-[10px] border p-3.5 flex items-center justify-between gap-3"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+              }}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <ClipboardList className="h-4 w-4 shrink-0" style={{ color: 'var(--hc-primary)' }} aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                    Phased Care &amp; Clinical SOAP Notes
+                  </p>
+                  <p className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
+                    {data?.lab_cases.active_count ?? 0} active prosthetic/lab cases linked to treatment plans
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('treatments')}
+                className="hc-btn-secondary shrink-0 rounded-[8px] px-2.5 py-1.5 text-xs font-bold"
+              >
+                Open
+              </button>
+            </div>
+          </section>
+
+          {/* Compact Summary Card 4: Reminders & Recall */}
+          <section
+            id="reminders"
+            className="rounded-[14px] border p-5 flex flex-col gap-3"
+            style={{
+              backgroundColor: 'var(--hc-card)',
+              borderColor: 'var(--hc-outline)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                className="hc-font-display text-lg font-bold"
+                style={{ color: 'var(--hc-on-surface)' }}
+              >
+                Reminders &amp; Recall
+              </h2>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('reminders')}
+                className="hc-btn-secondary rounded-[8px] px-2.5 py-1 text-xs font-bold"
+                style={{ color: 'var(--hc-primary)' }}
+              >
+                Manage Queue
+              </button>
+            </div>
+
+            <div
+              className="rounded-[10px] p-3.5 flex items-center justify-between gap-3"
+              style={{ backgroundColor: 'var(--hc-surface-low)' }}
+            >
+              <div>
+                <p className="text-sm font-bold" style={{ color: 'var(--hc-on-surface)' }}>
+                  {data?.reminders.pending_count ?? 0} Pending Recall Reminders
+                </p>
+                <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                  {data?.reminders.due_now_count ?? 0} due for immediate SMS/email dispatch
+                </p>
+              </div>
+              <BellRing className="h-5 w-5 shrink-0" style={{ color: 'var(--hc-warning)' }} aria-hidden="true" />
+            </div>
+          </section>
 
           {/* Recent Immutable Audit Activity */}
           <section
-            className="rounded-[16px] border p-5 space-y-4"
+            className="rounded-[14px] border p-5 space-y-3.5"
             style={{
               backgroundColor: 'var(--hc-card)',
               borderColor: 'var(--hc-outline)',
@@ -989,7 +1325,7 @@ export function OperationsOverviewView({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3
-                  className="hc-font-display text-xl font-bold"
+                  className="hc-font-display text-lg font-bold"
                   style={{ color: 'var(--hc-on-surface)' }}
                 >
                   Recent Immutable Audit Activity
@@ -1002,8 +1338,8 @@ export function OperationsOverviewView({
             </div>
 
             {overviewQuery.isLoading ? (
-              <div className="space-y-2.5 animate-pulse">
-                {[1, 2, 3, 4].map((row) => (
+              <div className="space-y-2 animate-pulse">
+                {[1, 2, 3].map((row) => (
                   <div
                     key={row}
                     className="h-12 rounded-[10px]"
@@ -1012,11 +1348,11 @@ export function OperationsOverviewView({
                 ))}
               </div>
             ) : data && data.recent_activity.length > 0 ? (
-              <ol className="space-y-2.5">
+              <ol className="space-y-2">
                 {data.recent_activity.map((event) => (
                   <li
                     key={event.id}
-                    className="rounded-[10px] border px-3.5 py-2.5 space-y-1"
+                    className="rounded-[10px] border px-3 py-2 space-y-1"
                     style={{
                       backgroundColor: 'var(--hc-surface-low)',
                       borderColor: 'var(--hc-outline)',
@@ -1041,9 +1377,7 @@ export function OperationsOverviewView({
                     </div>
                     <p className="text-xs" style={{ color: 'var(--hc-on-surface)' }}>
                       <strong className="font-semibold">{event.actor_name}</strong>{' '}
-                      <span style={{ color: 'var(--hc-on-muted)' }}>
-                        on {event.auditable_type}
-                      </span>
+                      <span style={{ color: 'var(--hc-on-muted)' }}>on {event.auditable_type}</span>
                     </p>
                   </li>
                 ))}

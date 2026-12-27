@@ -1,5 +1,5 @@
 import { Menu, Phone, X } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { type MouseEvent, useEffect, useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { withTenantPath } from '../../../lib/tenant'
 import type { ClinicSummary } from '../../../types/api'
@@ -41,6 +41,42 @@ export function LandingHeader({
   const resolvedSignupPath = signupPath ?? withTenantPath('/patient/signup', clinic.slug)
   const resolvedLoginPath = loginPath ?? withTenantPath('/login', clinic.slug)
 
+  function handleSectionLinkClick(
+    event: MouseEvent<HTMLAnchorElement>,
+    href: string,
+    closeMobileMenu = false,
+  ) {
+    if (!href.startsWith('#')) {
+      if (closeMobileMenu) setMenuOpen(false)
+      return
+    }
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth'
+
+    if (href === '#top') {
+      event.preventDefault()
+      if (closeMobileMenu) setMenuOpen(false)
+      window.scrollTo({ top: 0, behavior })
+      window.history.replaceState(null, '', '#top')
+      return
+    }
+
+    const targetId = href.slice(1)
+    const targetElement = document.getElementById(targetId)
+    if (targetElement) {
+      event.preventDefault()
+      if (closeMobileMenu) setMenuOpen(false)
+      targetElement.scrollIntoView({ behavior, block: 'start' })
+      window.history.replaceState(null, '', href)
+    } else if (closeMobileMenu) {
+      setMenuOpen(false)
+    }
+  }
+
   useEffect(() => {
     if (!menuOpen) return
 
@@ -68,6 +104,7 @@ export function LandingHeader({
         {/* Brand Identity */}
         <a
           href="#top"
+          onClick={(event) => handleSectionLinkClick(event, '#top', true)}
           className="flex min-w-0 items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clinic-primary)] focus-visible:ring-offset-2"
         >
           {logoSrc ? (
@@ -104,6 +141,7 @@ export function LandingHeader({
               <a
                 key={item.href}
                 href={item.href}
+                onClick={(event) => handleSectionLinkClick(event, item.href)}
                 className="rounded-md px-1 py-1 text-[14px] font-medium text-[#3E4948] transition-colors duration-150 ease-out hover:text-[#181C1C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clinic-primary)] focus-visible:ring-offset-2"
               >
                 {item.label}
@@ -147,14 +185,14 @@ export function LandingHeader({
       {menuOpen ? (
         <div
           id={mobileNavId}
-          className="border-t border-[#BEC9C8] bg-white px-5 pb-6 pt-4 shadow-md lg:hidden"
+          className="dc-drawer-enter border-t border-[#BEC9C8] bg-white px-5 pb-6 pt-4 shadow-md lg:hidden"
         >
           <nav aria-label="Mobile clinic navigation" className="flex flex-col gap-1">
             {navLinks.map((item) => (
               <a
                 key={item.href}
                 href={item.href}
-                onClick={() => setMenuOpen(false)}
+                onClick={(event) => handleSectionLinkClick(event, item.href, true)}
                 className="flex min-h-[44px] items-center rounded-xl px-3 py-2.5 text-[15px] font-medium text-[#181C1C] transition-colors duration-150 hover:bg-[#F1F4F3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clinic-primary)]"
               >
                 {item.label}

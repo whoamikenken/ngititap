@@ -43,6 +43,7 @@ class ClinicLandingConfig extends Model
         'clinic_hours_json',
         'contact_info_json',
         'show_doctors_section',
+        'custom_sections_json',
     ];
 
     /**
@@ -56,6 +57,7 @@ class ClinicLandingConfig extends Model
             'clinic_hours_json' => 'array',
             'contact_info_json' => 'array',
             'show_doctors_section' => 'boolean',
+            'custom_sections_json' => 'array',
         ];
     }
 }

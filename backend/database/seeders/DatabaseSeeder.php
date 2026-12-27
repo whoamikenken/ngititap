@@ -9,13 +9,17 @@ use App\Models\AuditLog;
 use App\Models\Clinic;
 use App\Models\ClinicLandingConfig;
 use App\Models\ClinicMembership;
+use App\Models\HmoClaim;
+use App\Models\InAppNotification;
 use App\Models\InventoryItem;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\LabCase;
 use App\Models\Patient;
+use App\Models\PatientCarePacket;
 use App\Models\PatientConsent;
 use App\Models\Payment;
+use App\Models\SterilizationLog;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -845,6 +849,206 @@ class DatabaseSeeder extends Seeder
                     'notes' => 'Initial installment payment (SC/PWD discounted)',
                 ],
             );
+
+            // 5. Seed sample HMO claims for SmileCare
+            if (Schema::hasTable('hmo_claims')) {
+                HmoClaim::withTrashed()->updateOrCreate(
+                    [
+                        'clinic_id' => $smilecare->id,
+                        'loa_number' => 'LOA-MAXI-2026-0041',
+                    ],
+                    [
+                        'patient_id' => $clarissa->id,
+                        'invoice_id' => $paidInvoice->id,
+                        'hmo_provider' => 'Maxicare',
+                        'claim_amount_centavos' => 250_000,
+                        'approved_amount_centavos' => 250_000,
+                        'status' => HmoClaim::STATUS_APPROVED,
+                        'submitted_at' => now()->subDays(2),
+                        'settled_at' => null,
+                        'notes' => 'Approved composite restoration #16 LOA.',
+                        'deleted_at' => null,
+                    ],
+                );
+
+                HmoClaim::withTrashed()->updateOrCreate(
+                    [
+                        'clinic_id' => $smilecare->id,
+                        'loa_number' => 'LOA-INTL-2026-0088',
+                    ],
+                    [
+                        'patient_id' => $mateo->id,
+                        'invoice_id' => $partialScPwdInvoice->id,
+                        'hmo_provider' => 'Intellicare',
+                        'claim_amount_centavos' => 150_000,
+                        'approved_amount_centavos' => 0,
+                        'status' => HmoClaim::STATUS_SUBMITTED,
+                        'submitted_at' => now()->subDay(),
+                        'settled_at' => null,
+                        'notes' => 'Pediatric sealant claim awaiting adjudication.',
+                        'deleted_at' => null,
+                    ],
+                );
+            }
+        }
+
+        // 6. Seed sample autoclave sterilization logs for SmileCare
+        if (Schema::hasTable('sterilization_logs')) {
+            SterilizationLog::withTrashed()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'cycle_number' => 'AC-2026-0142',
+                ],
+                [
+                    'autoclave_unit' => 'Midmark M11 UltraClave #1',
+                    'temperature_c' => 134.0,
+                    'pressure_psi' => 30.0,
+                    'duration_minutes' => 18,
+                    'spore_test_result' => SterilizationLog::SPORE_PASS,
+                    'operator_user_id' => $owner->id,
+                    'completed_at' => now()->subHours(3),
+                    'notes' => 'Morning handpiece & surgical cassette load — biological indicator passed.',
+                    'deleted_at' => null,
+                ],
+            );
+
+            SterilizationLog::withTrashed()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'cycle_number' => 'AC-2026-0143',
+                ],
+                [
+                    'autoclave_unit' => 'Midmark M11 UltraClave #1',
+                    'temperature_c' => 121.0,
+                    'pressure_psi' => 15.0,
+                    'duration_minutes' => 30,
+                    'spore_test_result' => SterilizationLog::SPORE_PENDING,
+                    'operator_user_id' => $associate->id,
+                    'completed_at' => now()->subHour(),
+                    'notes' => 'Afternoon orthodontic pliers & mirror pouches — spore strip incubating.',
+                    'deleted_at' => null,
+                ],
+            );
+        }
+
+        // 7. Seed sample Post-Procedure Care & Rx packet for Clarissa Mendoza (patient@smilecare.com)
+        if ($clarissa !== null && Schema::hasTable('patient_care_packets')) {
+            PatientCarePacket::withTrashed()->updateOrCreate(
+                [
+                    'clinic_id' => $smilecare->id,
+                    'patient_id' => $clarissa->id,
+                    'procedure_title' => 'Crown Prep & Temp Crown (#16)',
+                ],
+                [
+                    'dentist_user_id' => $associate->id,
+                    'tooth_fdi' => 16,
+                    'medications_json' => [
+                        [
+                            'name' => 'Amoxicillin 500mg',
+                            'dosage' => '500mg Capsule',
+                            'frequency' => 'Every 8 hours (3x daily)',
+                            'duration' => '7 days',
+                            'notes' => 'Complete the full course even if symptoms improve. Alert clinic immediately if rash occurs.',
+                        ],
+                        [
+                            'name' => 'Ibuprofen 400mg',
+                            'dosage' => '400mg Tablet',
+                            'frequency' => 'Every 6–8 hours as needed for pain',
+                            'duration' => '3 days (PRN)',
+                            'notes' => 'Take after meals to avoid gastric irritation.',
+                        ],
+                    ],
+                    'care_instructions_json' => [
+                        [
+                            'title' => 'Protect the Temporary Crown',
+                            'detail' => 'Chew on the opposite side and avoid sticky, chewy, or hard foods (caramel, gum, chicharon, nuts) until the permanent zirconia crown is cemented.',
+                            'is_warning' => false,
+                        ],
+                        [
+                            'title' => 'Gentle Brushing & Flossing Technique',
+                            'detail' => 'Brush gently around Tooth #16. When flossing, slide the floss out sideways rather than pulling upward so you do not dislodge the temporary crown.',
+                            'is_warning' => false,
+                        ],
+                        [
+                            'title' => 'Warm Saltwater Rinses',
+                            'detail' => 'Rinse gently with warm saltwater (1/2 tsp salt in 1 glass warm water) 2–3 times daily to soothe the gums around the margin.',
+                            'is_warning' => false,
+                        ],
+                        [
+                            'title' => 'When to Contact the Clinic Immediately',
+                            'detail' => 'Call SmileCare Dental Studio if the temporary crown loosens or comes off, if your bite feels uneven, or if you experience severe swelling or fever.',
+                            'is_warning' => true,
+                        ],
+                    ],
+                    'acknowledged_at' => null,
+                    'notes' => 'Permanent zirconia crown #16 scheduled for cementation in 7 days.',
+                    'deleted_at' => null,
+                ],
+            );
+        }
+
+        // 8. Seed sample In-App Notifications for patient@smilecare.com (2 unread) & dentist@smilecare.com (3 unread)
+        if (Schema::hasTable('in_app_notifications')) {
+            $patientNotifications = [
+                [
+                    'title' => 'Post-Procedure Care & Rx Ready',
+                    'body' => 'Dr. Marco Alvarez shared your Crown Prep & Temp Crown (#16) care checklist and prescriptions.',
+                    'category' => InAppNotification::CATEGORY_CARE_RX,
+                ],
+                [
+                    'title' => 'Upcoming Dental Visit Reminder',
+                    'body' => 'Your follow-up visit at SmileCare Dental Studio is confirmed. Please arrive 10 minutes early.',
+                    'category' => InAppNotification::CATEGORY_APPOINTMENT,
+                ],
+            ];
+
+            foreach ($patientNotifications as $item) {
+                InAppNotification::query()->updateOrCreate(
+                    [
+                        'clinic_id' => $smilecare->id,
+                        'user_id' => $patientUser->id,
+                        'title' => $item['title'],
+                    ],
+                    [
+                        'body' => $item['body'],
+                        'category' => $item['category'],
+                        'read_at' => null,
+                    ],
+                );
+            }
+
+            $dentistNotifications = [
+                [
+                    'title' => 'Patient Checked In — Chair 2',
+                    'body' => 'Clarissa Mendoza has checked in at reception for her scheduled restorative visit.',
+                    'category' => InAppNotification::CATEGORY_QUEUE,
+                ],
+                [
+                    'title' => 'RA 10173 Digital Consent Signed',
+                    'body' => 'Clarissa Mendoza completed and sealed her updated Data Privacy & Treatment Consent form.',
+                    'category' => InAppNotification::CATEGORY_CONSENT,
+                ],
+                [
+                    'title' => 'Lab Case Update — Zirconia Crown #16',
+                    'body' => 'Precision Dental Lab Makati marked Zirconia Crown #16 (Shade A2) as in production.',
+                    'category' => InAppNotification::CATEGORY_SYSTEM,
+                ],
+            ];
+
+            foreach ($dentistNotifications as $item) {
+                InAppNotification::query()->updateOrCreate(
+                    [
+                        'clinic_id' => $smilecare->id,
+                        'user_id' => $associate->id,
+                        'title' => $item['title'],
+                    ],
+                    [
+                        'body' => $item['body'],
+                        'category' => $item['category'],
+                        'read_at' => null,
+                    ],
+                );
+            }
         }
     }
 }

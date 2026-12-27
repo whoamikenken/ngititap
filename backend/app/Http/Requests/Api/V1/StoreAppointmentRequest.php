@@ -82,6 +82,7 @@ class StoreAppointmentRequest extends FormRequest
                 'required',
                 'string',
                 Rule::in([
+                    Appointment::STATUS_PENDING_APPROVAL,
                     Appointment::STATUS_SCHEDULED,
                     Appointment::STATUS_CHECKED_IN,
                 ]),

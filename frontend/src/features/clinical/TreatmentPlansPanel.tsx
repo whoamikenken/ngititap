@@ -3,7 +3,9 @@ import {
   Archive,
   CheckCircle2,
   ClipboardList,
+  FileSignature,
   Lock,
+  Pill,
   Plus,
   Trash2,
   X,
@@ -11,6 +13,7 @@ import {
 import { type FormEvent, useState } from 'react'
 import {
   ApiRequestError,
+  apiRequest,
   approveTreatmentPlan,
   archiveTreatmentItem,
   archiveTreatmentPlan,
@@ -29,6 +32,11 @@ import type {
   TreatmentPlanStatus,
 } from '../../types/api'
 import { formatPhpCentavos, parsePesoInputToCentavos } from '../billing/billingMath'
+import {
+  type CarePacketInstruction,
+  type CarePacketMedication,
+  createPatientCarePacket,
+} from '../patients/portal/types'
 import { canMutateTreatmentPlans } from './clinicalRbac'
 
 const PLAN_STATUS_LABELS: Record<TreatmentPlanStatus, string> = {
@@ -65,12 +73,78 @@ interface DraftPlanItemRow {
   pesoEstimate: string
 }
 
+interface DraftCareMedRow {
+  key: string
+  name: string
+  dosage: string
+  frequency: string
+  duration: string
+  notes: string
+}
+
+interface DraftCareInstructionRow {
+  key: string
+  title: string
+  detail: string
+  isWarning: boolean
+}
+
+function makeDraftCareMedRow(): DraftCareMedRow {
+  return {
+    key: `med-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: '',
+    dosage: '',
+    frequency: '',
+    duration: '',
+    notes: '',
+  }
+}
+
+function makeDraftCareInstructionRow(): DraftCareInstructionRow {
+  return {
+    key: `inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    title: '',
+    detail: '',
+    isWarning: false,
+  }
+}
+
 interface TreatmentPlansPanelProps {
   token: string
   clinicSlug: string
   patientId: string
   role: ClinicRole
   compact?: boolean
+}
+
+function inferProcedureConsentType(plan: TreatmentPlanRecord): string {
+  const haystack = [plan.title, ...plan.items.map((item) => item.description)]
+    .join(' ')
+    .toLowerCase()
+  if (haystack.includes('crown') || haystack.includes('bridge') || haystack.includes('veneer')) {
+    return 'crown_prep'
+  }
+  if (haystack.includes('extract') || haystack.includes('surg') || haystack.includes('impact')) {
+    return 'surgical_extraction'
+  }
+  if (haystack.includes('ortho') || haystack.includes('brace') || haystack.includes('aligner')) {
+    return 'orthodontics'
+  }
+  if (
+    haystack.includes('prophylaxis') ||
+    haystack.includes('cleaning') ||
+    haystack.includes('scaling')
+  ) {
+    return 'oral_prophylaxis'
+  }
+  if (
+    haystack.includes('composite') ||
+    haystack.includes('filling') ||
+    haystack.includes('restor')
+  ) {
+    return 'composite_restoration'
+  }
+  return 'custom'
 }
 
 function makeDraftRow(phaseNumber = 1): DraftPlanItemRow {
@@ -109,6 +183,18 @@ export function TreatmentPlansPanel({
 
   const [notice, setNotice] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [sendingConsentPlanId, setSendingConsentPlanId] = useState<string | null>(null)
+  const [sentConsentPlanIds, setSentConsentPlanIds] = useState<Record<string, boolean>>({})
+
+  const [showCareRxModal, setShowCareRxModal] = useState(false)
+  const [careProcedureTitle, setCareProcedureTitle] = useState('')
+  const [careToothFdi, setCareToothFdi] = useState('')
+  const [careNotes, setCareNotes] = useState('')
+  const [careMeds, setCareMeds] = useState<DraftCareMedRow[]>([makeDraftCareMedRow()])
+  const [careInstructions, setCareInstructions] = useState<DraftCareInstructionRow[]>([
+    makeDraftCareInstructionRow(),
+  ])
+  const [careModalError, setCareModalError] = useState<string | null>(null)
 
   const queryKey = ['clinic', clinicSlug, 'patients', patientId, 'treatment-plans'] as const
 
@@ -255,6 +341,109 @@ export function TreatmentPlansPanel({
     },
   })
 
+  const sendConsentMutation = useMutation({
+    mutationFn: (plan: TreatmentPlanRecord) => {
+      setSendingConsentPlanId(plan.id)
+      const consentType = inferProcedureConsentType(plan)
+      return apiRequest<{ message?: string }>(
+        `/api/v1/patients/${encodeURIComponent(patientId)}/consents`,
+        {
+          method: 'POST',
+          token,
+          clinicSlug,
+          body: {
+            ra_10173_privacy_consent: true,
+            consent_type: consentType,
+            procedure_title: plan.title,
+          },
+        },
+      )
+    },
+    onSuccess: (res, plan) => {
+      setErrorMsg(null)
+      setSentConsentPlanIds((prev) => ({ ...prev, [plan.id]: true }))
+      setNotice(
+        res.message
+          ? `${res.message} (${plan.title})`
+          : `Procedure-specific consent created for "${plan.title}".`,
+      )
+      queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'consents'] })
+    },
+    onError: (err) => {
+      setNotice(null)
+      setErrorMsg(
+        err instanceof ApiRequestError
+          ? err.message
+          : 'Failed to send procedure-specific consent.',
+      )
+    },
+    onSettled: () => {
+      setSendingConsentPlanId(null)
+    },
+  })
+
+  const issueCareRxMutation = useMutation({
+    mutationFn: () => {
+      const medications_json: CarePacketMedication[] = careMeds
+        .filter((row) => row.name.trim().length > 0)
+        .map((row) => ({
+          name: row.name.trim(),
+          dosage: row.dosage.trim() || 'As directed',
+          frequency: row.frequency.trim() || 'As directed',
+          duration: row.duration.trim() || 'As needed',
+          notes: row.notes.trim() || null,
+        }))
+
+      const care_instructions_json: CarePacketInstruction[] = careInstructions
+        .filter((row) => row.title.trim().length > 0 || row.detail.trim().length > 0)
+        .map((row) => ({
+          title: row.title.trim() || 'Post-Op Instruction',
+          detail: row.detail.trim() || row.title.trim(),
+          is_warning: row.isWarning,
+        }))
+
+      const parsedTooth = careToothFdi.trim() ? Number.parseInt(careToothFdi.trim(), 10) : null
+
+      return createPatientCarePacket(token, clinicSlug, patientId, {
+        procedure_title: careProcedureTitle.trim(),
+        tooth_fdi: Number.isNaN(parsedTooth ?? Number.NaN) ? null : parsedTooth,
+        medications_json,
+        care_instructions_json,
+        notes: careNotes.trim() || null,
+      })
+    },
+    onSuccess: (res) => {
+      const issuedTitle = res.care_packet?.procedure_title ?? careProcedureTitle.trim()
+      setCareModalError(null)
+      setErrorMsg(null)
+      setNotice(`Issued Post-Procedure Care & Rx packet "${issuedTitle}".`)
+      setShowCareRxModal(false)
+      setCareProcedureTitle('')
+      setCareToothFdi('')
+      setCareNotes('')
+      setCareMeds([makeDraftCareMedRow()])
+      setCareInstructions([makeDraftCareInstructionRow()])
+      void queryClient.invalidateQueries({
+        queryKey: ['clinic', clinicSlug, 'patients', patientId, 'care-packets'],
+      })
+      void queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'notifications'] })
+    },
+    onError: (err) => {
+      setCareModalError(
+        err instanceof ApiRequestError
+          ? err.message
+          : 'Failed to issue post-procedure care & Rx packet.',
+      )
+    },
+  })
+
+  function handleIssueCareRxSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!careProcedureTitle.trim()) return
+    setCareModalError(null)
+    issueCareRxMutation.mutate()
+  }
+
   function handleCreatePlanSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!title.trim()) return
@@ -293,26 +482,43 @@ export function TreatmentPlansPanel({
         </div>
 
         {canMutate ? (
-          <button
-            type="button"
-            onClick={() => {
-              setShowBuilder((v) => !v)
-              setErrorMsg(null)
-            }}
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-          >
-            {showBuilder ? (
-              <>
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                Cancel
-              </>
-            ) : (
-              <>
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                New Treatment Plan
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowCareRxModal(true)
+                setCareModalError(null)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-90"
+              style={{
+                backgroundColor: 'var(--hc-primary)',
+                color: 'var(--hc-on-primary)',
+              }}
+            >
+              <Pill className="h-3.5 w-3.5" aria-hidden="true" />
+              Issue Care &amp; Rx
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowBuilder((v) => !v)
+                setErrorMsg(null)
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+            >
+              {showBuilder ? (
+                <>
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  Cancel
+                </>
+              ) : (
+                <>
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  New Treatment Plan
+                </>
+              )}
+            </button>
+          </div>
         ) : (
           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">
             <Lock className="h-3 w-3" aria-hidden="true" />
@@ -322,7 +528,10 @@ export function TreatmentPlansPanel({
       </div>
 
       {notice && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+        <div
+          role="status"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
+        >
           {notice}
         </div>
       )}
@@ -555,6 +764,9 @@ export function TreatmentPlansPanel({
               onSubmitAddItem={() => addItemMutation.mutate(plan.id)}
               isSubmittingAddItem={addItemMutation.isPending}
               onApprove={() => approveMutation.mutate(plan.id)}
+              onSendConsent={() => sendConsentMutation.mutate(plan)}
+              isSendingConsent={sendingConsentPlanId === plan.id && sendConsentMutation.isPending}
+              consentSent={Boolean(sentConsentPlanIds[plan.id])}
               onChangePlanStatus={(status) => statusMutation.mutate({ planId: plan.id, status })}
               onArchivePlan={() => archivePlanMutation.mutate(plan.id)}
               onChangeItemStatus={(itemId, status) =>
@@ -563,6 +775,422 @@ export function TreatmentPlansPanel({
               onArchiveItem={(itemId) => archiveItemMutation.mutate({ planId: plan.id, itemId })}
             />
           ))}
+        </div>
+      )}
+
+      {/* Issue Post-Procedure Care & Rx Modal */}
+      {showCareRxModal && canMutate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="issue-care-rx-title"
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border p-5 shadow-xl space-y-4"
+            style={{
+              backgroundColor: 'var(--hc-card)',
+              borderColor: 'var(--hc-outline)',
+              color: 'var(--hc-on-surface)',
+            }}
+          >
+            <div
+              className="flex items-center justify-between gap-2 border-b pb-3"
+              style={{ borderColor: 'var(--hc-outline)' }}
+            >
+              <div>
+                <h3
+                  id="issue-care-rx-title"
+                  className="hc-font-display text-lg font-bold"
+                  style={{ color: 'var(--hc-on-surface)' }}
+                >
+                  Issue Post-Procedure Care &amp; Rx
+                </h3>
+                <p className="text-xs" style={{ color: 'var(--hc-on-muted)' }}>
+                  Send e-prescription medications and recovery checklist directly to the patient
+                  portal.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Care & Rx modal"
+                onClick={() => setShowCareRxModal(false)}
+                className="rounded-full p-1.5 transition-opacity hover:opacity-80"
+                style={{ color: 'var(--hc-on-muted)' }}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {careModalError && (
+              <div
+                role="alert"
+                className="rounded-xl px-3 py-2 text-xs font-medium"
+                style={{
+                  backgroundColor: 'var(--hc-error-bg)',
+                  color: 'var(--hc-on-error-bg)',
+                }}
+              >
+                {careModalError}
+              </div>
+            )}
+
+            <form onSubmit={handleIssueCareRxSubmit} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-4">
+                <div className="sm:col-span-3">
+                  <label
+                    htmlFor="care_procedure_title"
+                    className="block text-xs font-semibold"
+                    style={{ color: 'var(--hc-on-surface)' }}
+                  >
+                    Procedure Title *
+                  </label>
+                  <input
+                    id="care_procedure_title"
+                    type="text"
+                    required
+                    placeholder="e.g., Crown Prep & Temp Crown (#16)"
+                    value={careProcedureTitle}
+                    onChange={(e) => setCareProcedureTitle(e.target.value)}
+                    className="mt-1 w-full rounded-lg border px-3 py-2 text-xs"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="care_tooth_fdi"
+                    className="block text-xs font-semibold"
+                    style={{ color: 'var(--hc-on-surface)' }}
+                  >
+                    FDI Tooth #
+                  </label>
+                  <input
+                    id="care_tooth_fdi"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="16"
+                    value={careToothFdi}
+                    onChange={(e) => setCareToothFdi(e.target.value)}
+                    className="hc-font-mono mt-1 w-full rounded-lg border px-3 py-2 text-xs"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Prescribed Medications */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="text-xs font-bold uppercase tracking-wider"
+                    style={{ color: 'var(--hc-primary)' }}
+                  >
+                    Prescribed Medications (Rx)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCareMeds((prev) => [...prev, makeDraftCareMedRow()])}
+                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                    Add Medication
+                  </button>
+                </div>
+
+                {careMeds.map((row, idx) => (
+                  <div
+                    key={row.key}
+                    className="grid gap-2 rounded-xl border p-3 sm:grid-cols-12"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                    }}
+                  >
+                    <input
+                      type="text"
+                      placeholder="Medication name (e.g., Mefenamic Acid)"
+                      aria-label={`Medication name ${idx + 1}`}
+                      value={row.name}
+                      onChange={(e) =>
+                        setCareMeds((prev) =>
+                          prev.map((m) => (m.key === row.key ? { ...m, name: e.target.value } : m)),
+                        )
+                      }
+                      className="rounded-lg border px-2.5 py-1.5 text-xs sm:col-span-4"
+                      style={{
+                        backgroundColor: 'var(--hc-card)',
+                        borderColor: 'var(--hc-outline)',
+                        color: 'var(--hc-on-surface)',
+                      }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Dosage (500 mg)"
+                      aria-label={`Medication dosage ${idx + 1}`}
+                      value={row.dosage}
+                      onChange={(e) =>
+                        setCareMeds((prev) =>
+                          prev.map((m) =>
+                            m.key === row.key ? { ...m, dosage: e.target.value } : m,
+                          ),
+                        )
+                      }
+                      className="hc-font-mono rounded-lg border px-2.5 py-1.5 text-xs sm:col-span-2"
+                      style={{
+                        backgroundColor: 'var(--hc-card)',
+                        borderColor: 'var(--hc-outline)',
+                        color: 'var(--hc-on-surface)',
+                      }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Frequency (Every 8 hrs)"
+                      aria-label={`Medication frequency ${idx + 1}`}
+                      value={row.frequency}
+                      onChange={(e) =>
+                        setCareMeds((prev) =>
+                          prev.map((m) =>
+                            m.key === row.key ? { ...m, frequency: e.target.value } : m,
+                          ),
+                        )
+                      }
+                      className="rounded-lg border px-2.5 py-1.5 text-xs sm:col-span-3"
+                      style={{
+                        backgroundColor: 'var(--hc-card)',
+                        borderColor: 'var(--hc-outline)',
+                        color: 'var(--hc-on-surface)',
+                      }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Duration (3 days)"
+                      aria-label={`Medication duration ${idx + 1}`}
+                      value={row.duration}
+                      onChange={(e) =>
+                        setCareMeds((prev) =>
+                          prev.map((m) =>
+                            m.key === row.key ? { ...m, duration: e.target.value } : m,
+                          ),
+                        )
+                      }
+                      className="hc-font-mono rounded-lg border px-2.5 py-1.5 text-xs sm:col-span-2"
+                      style={{
+                        backgroundColor: 'var(--hc-card)',
+                        borderColor: 'var(--hc-outline)',
+                        color: 'var(--hc-on-surface)',
+                      }}
+                    />
+                    <div className="flex items-center justify-end sm:col-span-1">
+                      {careMeds.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label={`Remove medication ${idx + 1}`}
+                          onClick={() =>
+                            setCareMeds((prev) => prev.filter((m) => m.key !== row.key))
+                          }
+                          className="rounded p-1 hover:opacity-80"
+                          style={{ color: 'var(--hc-error)' }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Optional note (e.g., Take after meals)"
+                      aria-label={`Medication note ${idx + 1}`}
+                      value={row.notes}
+                      onChange={(e) =>
+                        setCareMeds((prev) =>
+                          prev.map((m) =>
+                            m.key === row.key ? { ...m, notes: e.target.value } : m,
+                          ),
+                        )
+                      }
+                      className="rounded-lg border px-2.5 py-1.5 text-xs sm:col-span-12"
+                      style={{
+                        backgroundColor: 'var(--hc-card)',
+                        borderColor: 'var(--hc-outline)',
+                        color: 'var(--hc-on-surface)',
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {/* Post-Care Instructions */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="text-xs font-bold uppercase tracking-wider"
+                    style={{ color: 'var(--hc-primary)' }}
+                  >
+                    Post-Care Checklist
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCareInstructions((prev) => [...prev, makeDraftCareInstructionRow()])
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                      color: 'var(--hc-on-surface)',
+                    }}
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                    Add Instruction
+                  </button>
+                </div>
+
+                {careInstructions.map((row, idx) => (
+                  <div
+                    key={row.key}
+                    className="space-y-2 rounded-xl border p-3"
+                    style={{
+                      backgroundColor: 'var(--hc-surface-low)',
+                      borderColor: 'var(--hc-outline)',
+                    }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        placeholder="Heading (e.g., Recommended or Avoid for 48 Hours)"
+                        aria-label={`Instruction title ${idx + 1}`}
+                        value={row.title}
+                        onChange={(e) =>
+                          setCareInstructions((prev) =>
+                            prev.map((item) =>
+                              item.key === row.key ? { ...item, title: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        className="flex-1 rounded-lg border px-2.5 py-1.5 text-xs"
+                        style={{
+                          backgroundColor: 'var(--hc-card)',
+                          borderColor: 'var(--hc-outline)',
+                          color: 'var(--hc-on-surface)',
+                        }}
+                      />
+                      <label className="inline-flex items-center gap-1.5 text-xs font-medium">
+                        <input
+                          type="checkbox"
+                          checked={row.isWarning}
+                          onChange={(e) =>
+                            setCareInstructions((prev) =>
+                              prev.map((item) =>
+                                item.key === row.key
+                                  ? { ...item, isWarning: e.target.checked }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        <span>Red-flag / Warning</span>
+                      </label>
+                      {careInstructions.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label={`Remove instruction ${idx + 1}`}
+                          onClick={() =>
+                            setCareInstructions((prev) => prev.filter((item) => item.key !== row.key))
+                          }
+                          className="rounded p-1 hover:opacity-80"
+                          style={{ color: 'var(--hc-error)' }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    <textarea
+                      rows={2}
+                      placeholder="Care guidance detail…"
+                      aria-label={`Instruction detail ${idx + 1}`}
+                      value={row.detail}
+                      onChange={(e) =>
+                        setCareInstructions((prev) =>
+                          prev.map((item) =>
+                            item.key === row.key ? { ...item, detail: e.target.value } : item,
+                          ),
+                        )
+                      }
+                      className="w-full rounded-lg border px-2.5 py-1.5 text-xs"
+                      style={{
+                        backgroundColor: 'var(--hc-card)',
+                        borderColor: 'var(--hc-outline)',
+                        color: 'var(--hc-on-surface)',
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="care_packet_notes"
+                  className="block text-xs font-semibold"
+                  style={{ color: 'var(--hc-on-surface)' }}
+                >
+                  Follow-Up Notes
+                </label>
+                <textarea
+                  id="care_packet_notes"
+                  rows={2}
+                  placeholder="Optional follow-up schedule or clinic hotline reminder"
+                  value={careNotes}
+                  onChange={(e) => setCareNotes(e.target.value)}
+                  className="mt-1 w-full rounded-lg border px-3 py-2 text-xs"
+                  style={{
+                    backgroundColor: 'var(--hc-surface-low)',
+                    borderColor: 'var(--hc-outline)',
+                    color: 'var(--hc-on-surface)',
+                  }}
+                />
+              </div>
+
+              <div
+                className="flex items-center justify-end gap-2 border-t pt-3"
+                style={{ borderColor: 'var(--hc-outline)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setShowCareRxModal(false)}
+                  className="rounded-lg border px-3.5 py-2 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--hc-surface-low)',
+                    borderColor: 'var(--hc-outline)',
+                    color: 'var(--hc-on-surface)',
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={issueCareRxMutation.isPending}
+                  className="rounded-lg px-4 py-2 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-60"
+                  style={{
+                    backgroundColor: 'var(--hc-primary)',
+                    color: 'var(--hc-on-primary)',
+                  }}
+                >
+                  {issueCareRxMutation.isPending ? 'Issuing…' : 'Issue Care & Rx Packet'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>
@@ -588,6 +1216,9 @@ interface TreatmentPlanCardProps {
   onSubmitAddItem: () => void
   isSubmittingAddItem: boolean
   onApprove: () => void
+  onSendConsent: () => void
+  isSendingConsent: boolean
+  consentSent: boolean
   onChangePlanStatus: (status: TreatmentPlanStatus) => void
   onArchivePlan: () => void
   onChangeItemStatus: (itemId: string, status: TreatmentItemStatus) => void
@@ -613,6 +1244,9 @@ function TreatmentPlanCard({
   onSubmitAddItem,
   isSubmittingAddItem,
   onApprove,
+  onSendConsent,
+  isSendingConsent,
+  consentSent,
   onChangePlanStatus,
   onArchivePlan,
   onChangeItemStatus,
@@ -665,6 +1299,16 @@ function TreatmentPlanCard({
               Approve
             </button>
           )}
+
+          <button
+            type="button"
+            disabled={isSendingConsent}
+            onClick={onSendConsent}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--hc-outline)] bg-[var(--hc-primary-container)] px-2.5 py-1 text-xs font-semibold text-[var(--hc-on-primary-container)] hover:opacity-90 disabled:opacity-50"
+          >
+            <FileSignature className="h-3.5 w-3.5" aria-hidden="true" />
+            {isSendingConsent ? 'Sending…' : consentSent ? 'Consent Sent ✓' : 'Send Consent'}
+          </button>
 
           {canMutate && (
             <>

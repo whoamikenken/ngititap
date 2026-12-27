@@ -1,4 +1,7 @@
-import { apiRequest } from '../../lib/api'
+import { ApiRequestError, apiRequest } from '../../lib/api'
+import type { ApiErrorPayload } from '../../types/api'
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 
 export type StaffRole = 'owner' | 'associate_dentist' | 'hygienist' | 'receptionist'
 
@@ -37,6 +40,7 @@ export interface StaffRosterMember {
   specialty: string | null
   commission_rate_bps: number
   chair_assignment: string | null
+  avatar_url?: string | null
   availability_json: AvailabilitySlot[]
   user: {
     id: string
@@ -64,6 +68,7 @@ export interface ClinicDentistRecord {
   specialty: string | null
   prc_license_number: string | null
   chair_assignment: string | null
+  avatar_url?: string | null
   availability_json: AvailabilitySlot[]
 }
 
@@ -181,4 +186,47 @@ export function percentInputToBps(input: string): number {
 
 export function isPractitionerRole(role: StaffRole): boolean {
   return role === 'owner' || role === 'associate_dentist' || role === 'hygienist'
+}
+
+export interface UploadStaffAvatarResponse {
+  message: string
+  avatar_url: string
+  staff: StaffRosterMember
+}
+
+export async function uploadStaffAvatar(
+  token: string,
+  clinicSlug: string,
+  membershipId: string,
+  file: File,
+): Promise<UploadStaffAvatarResponse> {
+  const formData = new FormData()
+  formData.append('avatar', file)
+
+  const response = await fetch(
+    `${API_BASE}/api/v1/clinic/staff/${encodeURIComponent(membershipId)}/avatar`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+        'X-Clinic-Slug': clinicSlug,
+      },
+      body: formData,
+      cache: 'no-store',
+    },
+  )
+
+  const data = (await response.json().catch(() => ({}))) as UploadStaffAvatarResponse &
+    ApiErrorPayload
+
+  if (!response.ok) {
+    throw new ApiRequestError(
+      data.message ?? `Avatar upload failed with status ${response.status}`,
+      response.status,
+      data.errors ?? {},
+    )
+  }
+
+  return data
 }

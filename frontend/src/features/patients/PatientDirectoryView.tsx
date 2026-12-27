@@ -74,9 +74,26 @@ export function PatientDirectoryView({
   const [allergiesCsv, setAllergiesCsv] = useState('')
   const [medicalNotes, setMedicalNotes] = useState('')
 
-  // Inline allergy/notes editor for selected patient
+  // Inline demographics, allergy & notes editor for selected patient
+  const [editFirstName, setEditFirstName] = useState<string | null>(null)
+  const [editLastName, setEditLastName] = useState<string | null>(null)
+  const [editPhone, setEditPhone] = useState<string | null>(null)
+  const [editEmail, setEditEmail] = useState<string | null>(null)
+  const [editBirthdate, setEditBirthdate] = useState<string | null>(null)
+  const [editMedicalNotes, setEditMedicalNotes] = useState<string | null>(null)
   const [editAllergiesCsv, setEditAllergiesCsv] = useState<string | null>(null)
   const [editGuardian, setEditGuardian] = useState<string | null>(null)
+
+  function clearEditDrafts() {
+    setEditFirstName(null)
+    setEditLastName(null)
+    setEditPhone(null)
+    setEditEmail(null)
+    setEditBirthdate(null)
+    setEditMedicalNotes(null)
+    setEditAllergiesCsv(null)
+    setEditGuardian(null)
+  }
 
   const canArchive = role === 'owner' || role === 'associate_dentist'
   const canViewSoapNotes = canAccessClinicalSoapNotes(role)
@@ -256,16 +273,31 @@ export function PatientDirectoryView({
         .map((s) => s.trim())
         .filter(Boolean)
       const guardian = (editGuardian ?? patient.guardian_name ?? '').trim() || null
+      const existingNotes =
+        typeof patient.medical_history_json?.notes === 'string'
+          ? patient.medical_history_json.notes
+          : ''
+      const nextNotes = (editMedicalNotes ?? existingNotes).trim()
+      const nextMedicalHistory: Record<string, unknown> = {
+        ...(patient.medical_history_json ?? {}),
+        ...(nextNotes ? { notes: nextNotes } : { notes: null }),
+      }
+
       return updatePatient(token, clinicSlug, patient.id, {
+        first_name: (editFirstName ?? patient.first_name).trim(),
+        last_name: (editLastName ?? patient.last_name).trim(),
+        phone: (editPhone ?? patient.phone).trim(),
+        email: (editEmail ?? patient.email ?? '').trim() || null,
+        birthdate: (editBirthdate ?? patient.birthdate ?? '').trim() || undefined,
         life_threatening_allergies: allergies,
         guardian_name: guardian,
+        medical_history_json: nextMedicalHistory,
       })
     },
     onSuccess: (res) => {
       setActionError(null)
       setActionNotice(`Updated chart for ${res.patient.first_name} ${res.patient.last_name}.`)
-      setEditAllergiesCsv(null)
-      setEditGuardian(null)
+      clearEditDrafts()
       queryClient.invalidateQueries({ queryKey: ['clinic', clinicSlug, 'patients'] })
     },
     onError: (err) => {
@@ -510,8 +542,7 @@ export function PatientDirectoryView({
                     type="button"
                     onClick={() => {
                       setSelectedId(patient.id)
-                      setEditAllergiesCsv(null)
-                      setEditGuardian(null)
+                      clearEditDrafts()
                     }}
                     className={`w-full px-4 py-3.5 text-left transition flex flex-col gap-1.5 ${
                       isSelected ? 'bg-slate-900 text-white' : 'hover:bg-slate-50 text-slate-900'
@@ -736,12 +767,89 @@ export function PatientDirectoryView({
                     </div>
                   )}
 
-                  {/* Quick Allergy & Guardian Update (active charts only) */}
+                  {/* Quick Demographics, Allergy & Guardian Update (active charts only) */}
                   {!selectedPatient.deleted_at && (
                     <div className="space-y-3 border-t border-slate-200 pt-4">
                       <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
                         Quick Chart Update
                       </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label
+                            htmlFor="edit_first_name"
+                            className="block text-xs font-medium text-slate-700"
+                          >
+                            First Name
+                          </label>
+                          <input
+                            id="edit_first_name"
+                            type="text"
+                            value={editFirstName ?? selectedPatient.first_name}
+                            onChange={(e) => setEditFirstName(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="edit_last_name"
+                            className="block text-xs font-medium text-slate-700"
+                          >
+                            Last Name
+                          </label>
+                          <input
+                            id="edit_last_name"
+                            type="text"
+                            value={editLastName ?? selectedPatient.last_name}
+                            onChange={(e) => setEditLastName(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="edit_phone"
+                            className="block text-xs font-medium text-slate-700"
+                          >
+                            Phone
+                          </label>
+                          <input
+                            id="edit_phone"
+                            type="tel"
+                            value={editPhone ?? selectedPatient.phone}
+                            onChange={(e) => setEditPhone(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="edit_birthdate"
+                            className="block text-xs font-medium text-slate-700"
+                          >
+                            Birthdate
+                          </label>
+                          <input
+                            id="edit_birthdate"
+                            type="date"
+                            value={editBirthdate ?? selectedPatient.birthdate ?? ''}
+                            onChange={(e) => setEditBirthdate(e.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="edit_email"
+                          className="block text-xs font-medium text-slate-700"
+                        >
+                          Email
+                        </label>
+                        <input
+                          id="edit_email"
+                          type="email"
+                          value={editEmail ?? selectedPatient.email ?? ''}
+                          onChange={(e) => setEditEmail(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
                       <div>
                         <label
                           htmlFor="edit_allergies"
@@ -771,6 +879,26 @@ export function PatientDirectoryView({
                           type="text"
                           value={editGuardian ?? selectedPatient.guardian_name ?? ''}
                           onChange={(e) => setEditGuardian(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="edit_medical_notes"
+                          className="block text-xs font-medium text-slate-700"
+                        >
+                          Medical History Notes
+                        </label>
+                        <textarea
+                          id="edit_medical_notes"
+                          rows={2}
+                          value={
+                            editMedicalNotes ??
+                            (typeof selectedPatient.medical_history_json?.notes === 'string'
+                              ? selectedPatient.medical_history_json.notes
+                              : '')
+                          }
+                          onChange={(e) => setEditMedicalNotes(e.target.value)}
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                         />
                       </div>

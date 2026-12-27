@@ -1,11 +1,23 @@
-import { useState, type FormEvent } from 'react'
-import { AlertCircle, CheckCircle2, ExternalLink, ShieldCheck, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eraser,
+  ExternalLink,
+  PenTool,
+  ShieldCheck,
+  Tablet,
+  X,
+} from 'lucide-react'
 import { ApiRequestError } from '../../lib/api'
 import type { PatientRecord } from '../../types/api'
-import type {
-  CaptureConsentPayload,
-  MissingConsentPatientRecord,
-  SignedConsentRecord,
+import {
+  CONSENT_TYPE_OPTIONS,
+  getConsentTypeLabel,
+  type CaptureConsentPayload,
+  type ConsentType,
+  type MissingConsentPatientRecord,
+  type SignedConsentRecord,
 } from './consentsApi'
 
 function extractErrorMessage(err: unknown): string {
@@ -20,6 +32,7 @@ function extractErrorMessage(err: unknown): string {
 interface ChairsideConsentModalProps {
   isOpen: boolean
   clinicName: string
+  kioskMode?: boolean
   preselectedPatient: MissingConsentPatientRecord | null
   patients: PatientRecord[]
   isLoadingPatients: boolean
@@ -31,6 +44,7 @@ interface ChairsideConsentModalProps {
 export function ChairsideConsentModal({
   isOpen,
   clinicName,
+  kioskMode = false,
   preselectedPatient,
   patients,
   isLoadingPatients,
@@ -39,6 +53,8 @@ export function ChairsideConsentModal({
   onSubmit,
 }: ChairsideConsentModalProps) {
   const [selectedPatientId, setSelectedPatientId] = useState(preselectedPatient?.id ?? '')
+  const [consentType, setConsentType] = useState<ConsentType>('ra10173_privacy')
+  const [procedureTitle, setProcedureTitle] = useState(CONSENT_TYPE_OPTIONS[0].defaultTitle)
   const [consentVersion, setConsentVersion] = useState('ra10173-v1.0')
   const [allergiesText, setAllergiesText] = useState(
     preselectedPatient?.life_threatening_allergies.join(', ') ?? '',
@@ -47,9 +63,35 @@ export function ChairsideConsentModal({
   const [error, setError] = useState<string | null>(null)
   const [sealedConsent, setSealedConsent] = useState<SignedConsentRecord | null>(null)
 
+  // HTML5 Canvas E-Signature Pad state
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const isDrawingRef = useRef(false)
+  const [hasSignature, setHasSignature] = useState(false)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 2.5
+    ctx.strokeStyle = '#00288E'
+  }, [isOpen, kioskMode, sealedConsent])
+
   if (!isOpen) return null
 
   const activePatientId = preselectedPatient ? preselectedPatient.id : selectedPatientId
+  const activeTypeConfig =
+    CONSENT_TYPE_OPTIONS.find((opt) => opt.value === consentType) ?? CONSENT_TYPE_OPTIONS[0]
+
+  function handleConsentTypeChange(nextType: ConsentType) {
+    setConsentType(nextType)
+    const cfg = CONSENT_TYPE_OPTIONS.find((opt) => opt.value === nextType)
+    if (cfg) {
+      setProcedureTitle(cfg.defaultTitle)
+    }
+  }
 
   function handlePatientChange(nextId: string) {
     setSelectedPatientId(nextId)
@@ -59,6 +101,60 @@ export function ChairsideConsentModal({
     } else {
       setAllergiesText('')
     }
+  }
+
+  function getCanvasCoords(event: PointerEvent<HTMLCanvasElement>): { x: number; y: number } {
+    const canvas = canvasRef.current
+    if (!canvas) return { x: 0, y: 0 }
+    const rect = canvas.getBoundingClientRect()
+    const scaleX = canvas.width / (rect.width || 1)
+    const scaleY = canvas.height / (rect.height || 1)
+    return {
+      x: (event.clientX - rect.left) * scaleX,
+      y: (event.clientY - rect.top) * scaleY,
+    }
+  }
+
+  function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    canvas.setPointerCapture(event.pointerId)
+    const { x, y } = getCanvasCoords(event)
+    isDrawingRef.current = true
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    // Draw a subtle dot for single-tap marks
+    ctx.lineTo(x + 0.1, y + 0.1)
+    ctx.stroke()
+    setHasSignature(true)
+  }
+
+  function handlePointerMove(event: PointerEvent<HTMLCanvasElement>) {
+    if (!isDrawingRef.current) return
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    const { x, y } = getCanvasCoords(event)
+    ctx.lineTo(x, y)
+    ctx.stroke()
+  }
+
+  function handlePointerUp(event: PointerEvent<HTMLCanvasElement>) {
+    if (!isDrawingRef.current) return
+    isDrawingRef.current = false
+    const canvas = canvasRef.current
+    if (canvas && canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId)
+    }
+  }
+
+  function clearSignature() {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    setHasSignature(false)
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -79,28 +175,53 @@ export function ChairsideConsentModal({
       .map((item) => item.trim())
       .filter((item) => item.length > 0)
 
+    let signatureDataUrl: string | null = null
+    if (hasSignature && canvasRef.current) {
+      signatureDataUrl = canvasRef.current.toDataURL('image/png')
+    }
+
+    const payload: CaptureConsentPayload = {
+      ra_10173_privacy_consent: true,
+      consent_version: consentVersion.trim() || 'ra10173-v1.0',
+      life_threatening_allergies: parsedAllergies,
+    }
+    if (consentType !== 'ra10173_privacy') {
+      payload.consent_type = consentType
+      payload.procedure_title = procedureTitle.trim() || activeTypeConfig.defaultTitle
+    }
+    if (signatureDataUrl) {
+      payload.signature_data_url = signatureDataUrl
+    }
+
     try {
-      const created = await onSubmit(activePatientId, {
-        ra_10173_privacy_consent: true,
-        consent_version: consentVersion.trim() || 'ra10173-v1.0',
-        life_threatening_allergies: parsedAllergies,
-      })
+      const created = await onSubmit(activePatientId, payload)
       setSealedConsent(created)
     } catch (err) {
       setError(extractErrorMessage(err))
     }
   }
 
+  const wrapperClass = kioskMode
+    ? 'fixed inset-0 z-50 flex flex-col overflow-y-auto p-4 sm:p-8'
+    : 'fixed inset-0 z-50 flex items-center justify-center p-4'
+
+  const cardClass = kioskMode
+    ? 'mx-auto w-full max-w-3xl rounded-[20px] border p-6 sm:p-8 space-y-6 shadow-2xl my-auto'
+    : 'w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-5 shadow-xl'
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(23, 19, 15, 0.56)' }}
+      className={wrapperClass}
+      style={{
+        backgroundColor: kioskMode ? 'var(--hc-surface)' : 'rgba(23, 19, 15, 0.56)',
+      }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="chairside-consent-modal-title"
+      data-kiosk-mode={kioskMode ? 'true' : 'false'}
     >
       <div
-        className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[16px] border p-5 sm:p-6 space-y-5 shadow-xl"
+        className={cardClass}
         style={{
           backgroundColor: 'var(--hc-card)',
           borderColor: 'var(--hc-outline)',
@@ -109,20 +230,30 @@ export function ChairsideConsentModal({
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
-              Chairside Tablet Capture
+            <p
+              className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider"
+              style={{ color: kioskMode ? 'var(--hc-primary)' : 'var(--hc-on-muted)' }}
+            >
+              {kioskMode && <Tablet className="h-3.5 w-3.5" aria-hidden="true" />}
+              {kioskMode ? `Tablet Kiosk Mode · ${clinicName}` : 'Chairside Tablet Capture'}
             </p>
-            <h3 id="chairside-consent-modal-title" className="hc-font-display text-2xl font-bold">
-              Digital Consent &amp; Allergy Confirmation
+            <h3
+              id="chairside-consent-modal-title"
+              className={`hc-font-display font-bold ${kioskMode ? 'text-3xl mt-1' : 'text-2xl'}`}
+            >
+              {kioskMode
+                ? 'Patient Digital Consent & E-Signature'
+                : 'Digital Consent & Allergy Confirmation'}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Chairside Consent dialog"
-            className="hc-btn-secondary inline-flex h-8 w-8 items-center justify-center rounded-full"
+            aria-label={kioskMode ? 'Exit Tablet Kiosk Mode' : 'Close Chairside Consent dialog'}
+            className="hc-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold shrink-0"
           >
             <X className="h-4 w-4" aria-hidden="true" />
+            {kioskMode && <span>Exit Kiosk</span>}
           </button>
         </div>
 
@@ -141,8 +272,9 @@ export function ChairsideConsentModal({
                 <span>Consent Recorded &amp; Sealed PDF Generated</span>
               </div>
               <p className="text-xs leading-relaxed">
-                Version <span className="hc-font-mono font-bold">{sealedConsent.consent_version}</span>{' '}
-                has been archived with timestamp and SHA-256 digest under RA 10173 &amp; RA 9484.
+                <strong>{getConsentTypeLabel(sealedConsent.consent_type)}</strong> (
+                <span className="hc-font-mono font-bold">{sealedConsent.consent_version}</span>) has
+                been archived with timestamp and SHA-256 digest under RA 10173 &amp; RA 9484.
               </p>
               {sealedConsent.sealed_pdf_sha256 && (
                 <p className="hc-font-mono text-[11px] break-all opacity-90">
@@ -197,7 +329,10 @@ export function ChairsideConsentModal({
                   borderColor: 'var(--hc-outline)',
                 }}
               >
-                <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--hc-on-muted)' }}>
+                <p
+                  className="text-[11px] font-bold uppercase tracking-wider"
+                  style={{ color: 'var(--hc-on-muted)' }}
+                >
                   Selected Patient
                 </p>
                 <p className="font-bold text-sm mt-0.5">
@@ -205,7 +340,9 @@ export function ChairsideConsentModal({
                 </p>
                 <p className="hc-font-mono text-xs mt-0.5" style={{ color: 'var(--hc-on-muted)' }}>
                   {preselectedPatient.phone}
-                  {preselectedPatient.guardian_name ? ` · Guardian: ${preselectedPatient.guardian_name}` : ''}
+                  {preselectedPatient.guardian_name
+                    ? ` · Guardian: ${preselectedPatient.guardian_name}`
+                    : ''}
                 </p>
               </div>
             ) : (
@@ -238,6 +375,73 @@ export function ChairsideConsentModal({
               </div>
             )}
 
+            {/* Procedure-Specific Consent Type Selector */}
+            <div className="space-y-2">
+              <label htmlFor="consent-type-select" className="block text-xs font-bold">
+                Consent Type / Procedure Template
+              </label>
+              <div
+                className="flex flex-wrap gap-1.5"
+                role="group"
+                aria-label="Procedure consent type"
+              >
+                {CONSENT_TYPE_OPTIONS.map((opt) => {
+                  const active = consentType === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleConsentTypeChange(opt.value)}
+                      className="rounded-full border px-3 py-1.5 text-xs font-bold transition-colors"
+                      style={{
+                        backgroundColor: active ? 'var(--hc-primary)' : 'var(--hc-surface-low)',
+                        color: active ? 'var(--hc-on-primary)' : 'var(--hc-on-surface)',
+                        borderColor: active ? 'var(--hc-primary)' : 'var(--hc-outline)',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <select
+                id="consent-type-select"
+                aria-label="Consent type selector"
+                value={consentType}
+                onChange={(e) => handleConsentTypeChange(e.target.value as ConsentType)}
+                className="sr-only"
+              >
+                {CONSENT_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {consentType !== 'ra10173_privacy' && (
+              <div>
+                <label htmlFor="consent-procedure-title" className="block text-xs font-bold mb-1">
+                  Procedure Title / Tooth Reference
+                </label>
+                <input
+                  id="consent-procedure-title"
+                  type="text"
+                  maxLength={200}
+                  value={procedureTitle}
+                  onChange={(e) => setProcedureTitle(e.target.value)}
+                  placeholder="e.g. Crown Prep (#16) Informed Consent"
+                  className="w-full rounded-[10px] border px-3 py-2 text-sm"
+                  style={{
+                    backgroundColor: 'var(--hc-surface-low)',
+                    borderColor: 'var(--hc-outline)',
+                    color: 'var(--hc-on-surface)',
+                  }}
+                />
+              </div>
+            )}
+
             <div
               className="rounded-[12px] border p-4 space-y-2.5"
               style={{
@@ -245,20 +449,24 @@ export function ChairsideConsentModal({
                 borderColor: 'var(--hc-primary)',
               }}
             >
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--hc-primary)' }}>
+              <div
+                className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider"
+                style={{ color: 'var(--hc-primary)' }}
+              >
                 <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Philippine RA 10173 &amp; RA 9484 Notice</span>
+                <span>
+                  {activeTypeConfig.label} · Philippine RA 10173 &amp; RA 9484 Notice
+                </span>
               </div>
-              <p className="text-xs leading-relaxed" style={{ color: 'var(--hc-on-surface)' }}>
-                In compliance with the <strong>Data Privacy Act of 2012 (Republic Act No. 10173)</strong>{' '}
-                and the <strong>Philippine Dental Act of 2007 (Republic Act No. 9484)</strong>,{' '}
-                <strong>{clinicName}</strong> collects and processes personal, medical, allergy,
-                odontogram, and radiographic records strictly for dental diagnosis, treatment,
-                billing, and statutory 10-year clinical retention.
+              <p
+                className={`leading-relaxed ${kioskMode ? 'text-sm' : 'text-xs'}`}
+                style={{ color: 'var(--hc-on-surface)' }}
+              >
+                {activeTypeConfig.declaration}
               </p>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--hc-on-muted)' }}>
-                Submitting this form generates an immutable, timestamped sealed PDF stored privately
-                with cryptographic SHA-256 verification.
+                <strong>{clinicName}</strong> archives this signed declaration as an immutable,
+                timestamped sealed PDF with SHA-256 verification under RA 10173 &amp; RA 9484.
               </p>
             </div>
 
@@ -302,6 +510,55 @@ export function ChairsideConsentModal({
               </div>
             </div>
 
+            {/* Interactive HTML5 Canvas E-Signature Pad */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                  <PenTool className="h-3.5 w-3.5" style={{ color: 'var(--hc-primary)' }} aria-hidden="true" />
+                  Patient / Guardian E-Signature Pad
+                </span>
+                <button
+                  type="button"
+                  onClick={clearSignature}
+                  disabled={!hasSignature}
+                  className="hc-btn-secondary inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold disabled:opacity-40"
+                >
+                  <Eraser className="h-3 w-3" aria-hidden="true" />
+                  Clear
+                </button>
+              </div>
+              <div
+                className="relative overflow-hidden rounded-[12px] border border-dashed"
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  borderColor: hasSignature ? 'var(--hc-primary)' : 'var(--hc-outline)',
+                }}
+              >
+                <canvas
+                  ref={canvasRef}
+                  width={600}
+                  height={kioskMode ? 180 : 130}
+                  aria-label="Digital signature capture pad"
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerLeave={handlePointerUp}
+                  className="block w-full touch-none cursor-crosshair"
+                  style={{ height: kioskMode ? '180px' : '130px' }}
+                />
+                {!hasSignature && (
+                  <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-slate-400">
+                    Sign here using mouse, stylus, or finger (Tablet / Mouse)
+                  </p>
+                )}
+              </div>
+              <p className="text-[11px]" style={{ color: 'var(--hc-on-muted)' }}>
+                {hasSignature
+                  ? 'E-signature captured and ready to embed in the sealed RA 10173 PDF.'
+                  : 'Optional: Draw patient signature above before recording consent.'}
+              </p>
+            </div>
+
             <label
               htmlFor="ra-10173-checkbox"
               className="flex items-start gap-2.5 rounded-[10px] border p-3 cursor-pointer"
@@ -317,9 +574,10 @@ export function ChairsideConsentModal({
                 onChange={(e) => setAcceptedPrivacyNotice(e.target.checked)}
                 className="mt-0.5 h-4 w-4 shrink-0"
               />
-              <span className="text-xs leading-relaxed">
+              <span className={`leading-relaxed ${kioskMode ? 'text-sm' : 'text-xs'}`}>
                 I confirm that the patient (or legal guardian) has reviewed and explicitly consents
-                to the <strong>RA 10173 Data Privacy Notice</strong> and{' '}
+                to the <strong>{activeTypeConfig.label}</strong> declaration,{' '}
+                <strong>RA 10173 Data Privacy Notice</strong>, and{' '}
                 <strong>RA 9484 10-year dental record retention</strong> policy of {clinicName}.
               </span>
             </label>
@@ -335,9 +593,13 @@ export function ChairsideConsentModal({
               <button
                 type="submit"
                 disabled={isSubmitting || !acceptedPrivacyNotice}
-                className="hc-btn-primary rounded-full px-5 py-2 text-xs font-bold disabled:opacity-50"
+                className="hc-btn-primary rounded-full px-5 py-2.5 text-xs font-bold disabled:opacity-50"
               >
-                {isSubmitting ? 'Sealing PDF...' : 'Record & Seal Consent PDF'}
+                {isSubmitting
+                  ? 'Sealing PDF...'
+                  : hasSignature
+                    ? 'Record E-Signature & Seal PDF'
+                    : 'Record & Seal Consent PDF'}
               </button>
             </div>
           </form>

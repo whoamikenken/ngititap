@@ -306,7 +306,7 @@ export function PediatricCareTemplate({
       <LandingHeader
         clinic={clinic}
         monogram={monogram}
-        logoSrc="/landing-assets/pediatric/logo.webp"
+        logoSrc={clinic.logo_url || '/landing-assets/pediatric/logo.webp'}
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}
@@ -930,7 +930,7 @@ export function PediatricCareTemplate({
       <LandingFooter
         clinic={clinic}
         monogram={monogram}
-        logoSrc="/landing-assets/pediatric/logo.webp"
+        logoSrc={clinic.logo_url || '/landing-assets/pediatric/logo.webp'}
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}

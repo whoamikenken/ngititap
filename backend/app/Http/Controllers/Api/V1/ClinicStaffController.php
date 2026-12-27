@@ -14,6 +14,7 @@ use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -143,6 +144,7 @@ class ClinicStaffController extends Controller
                     'prc_license_number' => $membership->prc_license_number,
                     'chair_assignment' => $membership->chair_assignment,
                     'availability_json' => array_values($membership->availability_json ?? []),
+                    'avatar_url' => $membership->avatar_url,
                 ])
                 ->values(),
             'meta' => [
@@ -439,6 +441,69 @@ class ClinicStaffController extends Controller
     }
 
     /**
+     * POST /api/v1/clinic/staff/{membershipId}/avatar
+     * Owner (or the staff member themselves) uploads a validated practitioner profile photo (JPEG/PNG/WebP, max 2 MB).
+     */
+    public function uploadAvatar(Request $request, string $membershipId): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $actor = $request->user();
+
+        abort_if($clinic === null || $actor === null, Response::HTTP_UNAUTHORIZED);
+
+        $membership = ClinicMembership::query()
+            ->with('user:id,name,email,phone')
+            ->whereIn('role', ClinicMembership::STAFF_ROLES)
+            ->find($membershipId);
+
+        if ($membership === null) {
+            return response()->json(['message' => 'Staff membership not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        $isOwner = ClinicMembership::isActiveOwnerForUser($actor->id);
+        $isSelf = $membership->user_id === $actor->id && $membership->is_active;
+
+        if (! $isOwner && ! $isSelf) {
+            return response()->json([
+                'message' => 'Only clinic owners or the staff member themselves may upload a practitioner avatar.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $request->validate([
+            'avatar' => ['required', 'file', 'mimes:jpeg,jpg,png,webp', 'max:2048'],
+        ]);
+
+        $file = $request->file('avatar');
+        $ext = strtolower((string) ($file->guessExtension() ?: $file->getClientOriginalExtension() ?: 'png'));
+        $path = sprintf('avatars/%s/%s-%s.%s', $clinic->id, $membership->id, Str::random(10), $ext);
+
+        Storage::disk('public')->put($path, $file->getContent(), ['visibility' => 'public']);
+        $avatarUrl = Storage::disk('public')->url($path);
+
+        $membership->avatar_url = $avatarUrl;
+        $membership->save();
+
+        AuditLog::query()->create([
+            'clinic_id' => $clinic->id,
+            'actor_user_id' => $actor->id,
+            'action' => 'staff.avatar_updated',
+            'auditable_type' => ClinicMembership::class,
+            'auditable_id' => $membership->id,
+            'metadata_json' => [
+                'target_user_id' => $membership->user_id,
+                'avatar_path' => $path,
+            ],
+            'ip_address' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'message' => 'Practitioner avatar uploaded successfully.',
+            'avatar_url' => $avatarUrl,
+            'staff' => $this->serializeMembership($membership),
+        ]);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function serializeMembership(ClinicMembership $membership): array
@@ -454,6 +519,7 @@ class ClinicStaffController extends Controller
             'commission_rate_bps' => (int) ($membership->commission_rate_bps ?? 0),
             'chair_assignment' => $membership->chair_assignment,
             'availability_json' => array_values($membership->availability_json ?? []),
+            'avatar_url' => $membership->avatar_url,
             'user' => $membership->user !== null ? [
                 'id' => $membership->user->id,
                 'name' => $membership->user->name,

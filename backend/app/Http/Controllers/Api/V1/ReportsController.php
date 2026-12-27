@@ -9,6 +9,7 @@ use App\Models\Appointment;
 use App\Models\ClinicMembership;
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Services\PhilippineBillingCalculator;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,6 +32,7 @@ class ReportsController extends Controller
 
     public function __construct(
         private readonly TenantContext $tenantContext,
+        private readonly PhilippineBillingCalculator $calculator,
     ) {}
 
     /**
@@ -200,6 +202,125 @@ class ReportsController extends Controller
             ],
             'data' => $computed['rows'],
             'totals' => $computed['totals'],
+        ]);
+    }
+
+    /**
+     * GET /api/v1/reports/bir-or-summary
+     * Staff-only BIR Official Receipt (OR) summary breakdown (VATable, VAT-exempt SC/PWD, 12% VAT, Non-VAT).
+     */
+    public function birOrSummary(Request $request): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        $isStaff = ClinicMembership::query()
+            ->where('user_id', $user->id)
+            ->whereIn('role', ClinicMembership::STAFF_ROLES)
+            ->where('is_active', true)
+            ->exists();
+
+        if (! $isStaff) {
+            return response()->json([
+                'message' => 'Only clinic staff may view the BIR Official Receipt summary.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $period = $this->resolvePeriod($request);
+        if ($period instanceof JsonResponse) {
+            return $period;
+        }
+
+        [$fromStr, $toStr, $periodStart, $periodEndExclusive] = $period;
+
+        $invoices = Invoice::query()
+            ->with('patient')
+            ->where('status', '!=', Invoice::STATUS_VOIDED)
+            ->whereNotNull('official_receipt_number')
+            ->where('official_receipt_issued_at', '>=', $periodStart)
+            ->where('official_receipt_issued_at', '<', $periodEndExclusive)
+            ->orderBy('official_receipt_issued_at')
+            ->orderBy('official_receipt_number')
+            ->get();
+
+        $vatableSalesCentavos = 0;
+        $vatExemptSalesCentavos = 0;
+        $vatCentavos = 0;
+        $nonVatSalesCentavos = 0;
+        $scPwdDiscountCentavos = 0;
+        $grossReceiptsCentavos = 0;
+
+        $receipts = $invoices->map(function (Invoice $invoice) use (
+            &$vatableSalesCentavos,
+            &$vatExemptSalesCentavos,
+            &$vatCentavos,
+            &$nonVatSalesCentavos,
+            &$scPwdDiscountCentavos,
+            &$grossReceiptsCentavos,
+        ): array {
+            $breakdown = $this->calculator->calculate(
+                subtotalCentavos: $invoice->subtotal_centavos,
+                taxStatus: $invoice->tax_status_snapshot,
+                isSeniorOrPwd: $invoice->is_senior_or_pwd,
+            );
+
+            if ($invoice->tax_status_snapshot === Invoice::TAX_STATUS_NON_VAT) {
+                $nonVatSalesCentavos += $invoice->total_centavos;
+            } else {
+                $vatableSalesCentavos += $breakdown->vatableSalesCentavos;
+                $vatExemptSalesCentavos += $breakdown->vatExemptSalesCentavos;
+                $vatCentavos += $invoice->vat_centavos;
+            }
+
+            if ($invoice->is_senior_or_pwd) {
+                $scPwdDiscountCentavos += $invoice->discount_centavos;
+            }
+
+            $grossReceiptsCentavos += $invoice->total_centavos;
+
+            return [
+                'id' => $invoice->id,
+                'invoice_number' => $invoice->invoice_number,
+                'official_receipt_number' => $invoice->official_receipt_number,
+                'official_receipt_issued_at' => $invoice->official_receipt_issued_at?->toIso8601String(),
+                'patient_id' => $invoice->patient_id,
+                'patient_name' => $invoice->patient !== null
+                    ? trim($invoice->patient->first_name.' '.$invoice->patient->last_name)
+                    : null,
+                'tax_status_snapshot' => $invoice->tax_status_snapshot,
+                'is_senior_or_pwd' => $invoice->is_senior_or_pwd,
+                'senior_pwd_id_number' => $invoice->senior_pwd_id_number,
+                'vatable_sales_centavos' => $breakdown->vatableSalesCentavos,
+                'vat_exempt_sales_centavos' => $breakdown->vatExemptSalesCentavos,
+                'vat_centavos' => $invoice->vat_centavos,
+                'discount_centavos' => $invoice->discount_centavos,
+                'total_centavos' => $invoice->total_centavos,
+                'status' => $invoice->status,
+            ];
+        })->values();
+
+        return response()->json([
+            'period' => [
+                'from' => $fromStr,
+                'to' => $toStr,
+            ],
+            'clinic' => [
+                'id' => $clinic->id,
+                'name' => $clinic->name,
+                'tax_status' => $clinic->tax_status,
+            ],
+            'summary' => [
+                'total_or_count' => $invoices->count(),
+                'vatable_sales_centavos' => $vatableSalesCentavos,
+                'vat_exempt_sales_centavos' => $vatExemptSalesCentavos,
+                'vat_centavos' => $vatCentavos,
+                'non_vat_sales_centavos' => $nonVatSalesCentavos,
+                'sc_pwd_discount_centavos' => $scPwdDiscountCentavos,
+                'gross_receipts_centavos' => $grossReceiptsCentavos,
+            ],
+            'receipts' => $receipts,
         ]);
     }
 

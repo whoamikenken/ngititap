@@ -1,0 +1,86 @@
+name: E2E Production Smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      root_domain:
+        description: 'Production root domain for clinic subdomains (e.g. ngititap.live)'
+        required: true
+        default: 'ngititap.live'
+        type: string
+      e2e_owner_email:
+        description: 'Optional override for owner demo email (falls back to E2E_OWNER_EMAIL secret)'
+        required: false
+        default: ''
+        type: string
+      e2e_dentist_email:
+        description: 'Optional override for dentist demo email (falls back to E2E_DENTIST_EMAIL secret)'
+        required: false
+        default: ''
+        type: string
+      e2e_patient_email:
+        description: 'Optional override for patient demo email (falls back to E2E_PATIENT_EMAIL secret)'
+        required: false
+        default: ''
+        type: string
+      e2e_receptionist_email:
+        description: 'Optional override for receptionist demo email (falls back to E2E_RECEPTIONIST_EMAIL secret)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-prod-smoke-${{ inputs.root_domain }}
+  cancel-in-progress: true
+
+jobs:
+  prod-smoke:
+    name: Production Read-Only Smoke (@prod-smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies & Playwright Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run read-only production smoke suite
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_ROOT_DOMAIN: ${{ inputs.root_domain }}
+          PLAYWRIGHT_READONLY: 'true'
+          E2E_OWNER_EMAIL: ${{ inputs.e2e_owner_email || secrets.E2E_OWNER_EMAIL }}
+          E2E_OWNER_PASSWORD: ${{ secrets.E2E_OWNER_PASSWORD }}
+          E2E_DENTIST_EMAIL: ${{ inputs.e2e_dentist_email || secrets.E2E_DENTIST_EMAIL }}
+          E2E_DENTIST_PASSWORD: ${{ secrets.E2E_DENTIST_PASSWORD }}
+          E2E_PATIENT_EMAIL: ${{ inputs.e2e_patient_email || secrets.E2E_PATIENT_EMAIL }}
+          E2E_PATIENT_PASSWORD: ${{ secrets.E2E_PATIENT_PASSWORD }}
+          E2E_RECEPTIONIST_EMAIL: ${{ inputs.e2e_receptionist_email || secrets.E2E_RECEPTIONIST_EMAIL }}
+          E2E_RECEPTIONIST_PASSWORD: ${{ secrets.E2E_RECEPTIONIST_PASSWORD }}
+        run: npm run test:e2e:prod
+
+      - name: Upload Playwright smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-prod-smoke-report
+          if-no-files-found: warn
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7

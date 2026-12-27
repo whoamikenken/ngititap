@@ -4,6 +4,7 @@ import type { PatientRecord } from '../../../types/api'
 export type PatientPortalTab =
   | 'home'
   | 'treatments'
+  | 'care_rx'
   | 'files'
   | 'book'
   | 'profile'
@@ -211,6 +212,61 @@ export interface RenewPatientConsentPayload {
   medical_history_updates?: Record<string, unknown>
 }
 
+export interface CarePacketMedication {
+  name: string
+  dosage: string
+  frequency: string
+  duration: string
+  notes?: string | null
+}
+
+export interface CarePacketInstruction {
+  title: string
+  detail: string
+  is_warning?: boolean
+}
+
+export interface PatientCarePacketRecord {
+  id: string
+  clinic_id: string
+  patient_id: string
+  dentist_user_id: string | null
+  dentist_name?: string | null
+  prescribed_by_name?: string | null
+  dentist?: {
+    id: string
+    name: string
+    prc_license_number?: string | null
+  } | null
+  procedure_title: string
+  tooth_fdi: number | null
+  medications_json?: CarePacketMedication[]
+  medications?: CarePacketMedication[]
+  care_instructions_json?: CarePacketInstruction[]
+  care_instructions?: CarePacketInstruction[]
+  acknowledged_at: string | null
+  notes: string | null
+  created_at: string | null
+  updated_at?: string | null
+}
+
+export interface PatientCarePacketsResponse {
+  data: PatientCarePacketRecord[]
+  meta?: {
+    patient_id?: string
+    total?: number
+    unacknowledged_count?: number
+  }
+}
+
+export interface CreateCarePacketPayload {
+  procedure_title: string
+  tooth_fdi?: number | null
+  medications_json: CarePacketMedication[]
+  care_instructions_json: CarePacketInstruction[]
+  notes?: string | null
+}
+
 export function fetchPatientPortalAppointments(
   token: string,
   clinicSlug: string,
@@ -321,6 +377,58 @@ export function renewPatientPortalConsent(
     consent: PatientSelfConsentRecord
     patient: PatientRecord
   }>('/api/v1/patient/me/consents', {
+    method: 'POST',
+    body: payload,
+    token,
+    clinicSlug,
+  })
+}
+
+export function fetchPatientPortalCarePackets(
+  token: string,
+  clinicSlug: string,
+): Promise<PatientCarePacketsResponse> {
+  return apiRequest<PatientCarePacketsResponse>('/api/v1/patient/me/care-packets', {
+    token,
+    clinicSlug,
+  })
+}
+
+export function acknowledgePatientCarePacket(
+  token: string,
+  clinicSlug: string,
+  packetId: string,
+): Promise<{
+  message?: string
+  care_packet?: PatientCarePacketRecord
+  data?: PatientCarePacketRecord
+}> {
+  return apiRequest<{
+    message?: string
+    care_packet?: PatientCarePacketRecord
+    data?: PatientCarePacketRecord
+  }>(`/api/v1/patient/me/care-packets/${encodeURIComponent(packetId)}/acknowledge`, {
+    method: 'POST',
+    token,
+    clinicSlug,
+  })
+}
+
+export function createPatientCarePacket(
+  token: string,
+  clinicSlug: string,
+  patientId: string,
+  payload: CreateCarePacketPayload,
+): Promise<{
+  message?: string
+  care_packet?: PatientCarePacketRecord
+  data?: PatientCarePacketRecord
+}> {
+  return apiRequest<{
+    message?: string
+    care_packet?: PatientCarePacketRecord
+    data?: PatientCarePacketRecord
+  }>(`/api/v1/patients/${encodeURIComponent(patientId)}/care-packets`, {
     method: 'POST',
     body: payload,
     token,

@@ -375,6 +375,77 @@ class ReminderController extends Controller
     }
 
     /**
+     * POST /api/v1/reminders/dispatch-pending
+     * Bulk-queues pending reminders (due now by default, or all pending when include_future=true) and dispatches jobs.
+     */
+    public function dispatchPending(Request $request): JsonResponse
+    {
+        $clinic = $this->tenantContext->clinic();
+        $user = $request->user();
+        abort_if($clinic === null || $user === null, Response::HTTP_UNAUTHORIZED);
+
+        if (! $this->hasRole($user, self::STAFF_ROLES)) {
+            return response()->json([
+                'message' => 'Only clinic staff may bulk-dispatch patient reminders.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
+        $validated = $request->validate([
+            'channel' => ['sometimes', 'nullable', 'string', 'in:sms,email'],
+            'include_future' => ['sometimes', 'boolean'],
+        ]);
+
+        $query = Reminder::query()
+            ->where('status', Reminder::STATUS_PENDING)
+            ->lockForUpdate();
+
+        if (! empty($validated['channel'])) {
+            $query->where('channel', $validated['channel']);
+        }
+
+        if (! ($validated['include_future'] ?? false)) {
+            $query->where('scheduled_for', '<=', now());
+        }
+
+        $reminders = $query->orderBy('scheduled_for')->limit(100)->get();
+        $dispatchedIds = [];
+
+        foreach ($reminders as $reminder) {
+            $reminder->status = Reminder::STATUS_QUEUED;
+            $reminder->failure_reason = null;
+            $reminder->save();
+            $dispatchedIds[] = $reminder->id;
+
+            SendPatientReminderJob::dispatch($clinic->id, $reminder->id, $user->id);
+        }
+
+        if ($dispatchedIds !== []) {
+            AuditLog::query()->create([
+                'clinic_id' => $clinic->id,
+                'actor_user_id' => $user->id,
+                'action' => 'reminder.bulk_dispatched',
+                'auditable_type' => Reminder::class,
+                'auditable_id' => $dispatchedIds[0],
+                'metadata_json' => [
+                    'dispatched_count' => count($dispatchedIds),
+                    'channel_filter' => $validated['channel'] ?? null,
+                    'include_future' => (bool) ($validated['include_future'] ?? false),
+                    'reminder_ids' => $dispatchedIds,
+                ],
+                'ip_address' => $request->ip(),
+            ]);
+        }
+
+        return response()->json([
+            'message' => count($dispatchedIds) > 0
+                ? sprintf('%d pending reminder(s) queued for delivery.', count($dispatchedIds))
+                : 'No pending reminders due for dispatch.',
+            'dispatched_count' => count($dispatchedIds),
+            'reminder_ids' => $dispatchedIds,
+        ], Response::HTTP_ACCEPTED);
+    }
+
+    /**
      * @param  list<string>  $roles
      */
     private function hasRole(User $user, array $roles): bool

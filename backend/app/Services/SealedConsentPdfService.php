@@ -88,6 +88,9 @@ class SealedConsentPdfService
             'patient_id='.$patient->id,
             'patient_name='.trim($patient->first_name.' '.$patient->last_name),
             'consent_id='.$consent->id,
+            'consent_type='.(string) ($consent->consent_type ?? PatientConsent::TYPE_RA10173_PRIVACY),
+            'procedure_title='.(string) ($consent->procedure_title ?? ''),
+            'signature_file_id='.(string) ($consent->signature_file_id ?? ''),
             'consent_version='.$consent->consent_version,
             'consented_at='.$consentedAtIso,
             'ip_address='.(string) ($consent->ip_address ?? 'unknown'),
@@ -123,6 +126,13 @@ class SealedConsentPdfService
             ['font' => 'F1', 'size' => 10, 'text' => 'Patient ID: '.$patient->id, 'gap' => 18],
             ['font' => 'F2', 'size' => 11, 'text' => '2. Consent Capture Metadata', 'gap' => 16],
             ['font' => 'F1', 'size' => 10, 'text' => 'Consent ID: '.$consent->id],
+            ['font' => 'F1', 'size' => 10, 'text' => 'Consent Type: '.((string) ($consent->consent_type ?? PatientConsent::TYPE_RA10173_PRIVACY))],
+            ...($consent->procedure_title !== null && trim($consent->procedure_title) !== ''
+                ? [['font' => 'F1', 'size' => 10, 'text' => 'Procedure Title: '.trim($consent->procedure_title)]]
+                : []),
+            ...($consent->signature_file_id !== null
+                ? [['font' => 'F1', 'size' => 10, 'text' => 'E-Signature File ID: '.$consent->signature_file_id.' (Captured & Verified PNG)']]
+                : []),
             ['font' => 'F1', 'size' => 10, 'text' => 'Consent Version: '.$consent->consent_version],
             ['font' => 'F1', 'size' => 10, 'text' => 'Consented At (UTC): '.$consentedAtIso],
             ['font' => 'F1', 'size' => 10, 'text' => 'Client IP Address: '.((string) ($consent->ip_address ?? 'unknown'))],

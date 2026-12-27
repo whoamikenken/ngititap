@@ -59,6 +59,7 @@ class ClinicMembership extends Model
         'commission_rate_bps',
         'chair_assignment',
         'availability_json',
+        'avatar_url',
     ];
 
     /**

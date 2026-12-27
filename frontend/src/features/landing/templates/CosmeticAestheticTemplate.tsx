@@ -200,7 +200,7 @@ export function CosmeticAestheticTemplate({
       <LandingHeader
         clinic={clinic}
         monogram={monogram}
-        logoSrc="/landing-assets/cosmetic/logo.webp"
+        logoSrc={clinic.logo_url || '/landing-assets/cosmetic/logo.webp'}
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}
@@ -758,7 +758,7 @@ export function CosmeticAestheticTemplate({
       <LandingFooter
         clinic={clinic}
         monogram={monogram}
-        logoSrc="/landing-assets/cosmetic/logo.webp"
+        logoSrc={clinic.logo_url || '/landing-assets/cosmetic/logo.webp'}
         signupPath={signupPath}
         loginPath={loginPath}
         navLinks={navLinks}

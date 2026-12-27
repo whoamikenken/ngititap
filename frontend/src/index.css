@@ -66,6 +66,31 @@
 }
 
 /* Zone 1 Dental Care Design System tonal surface & safe tenant color bridge */
+html:has(.dc-landing-scope),
+html:has([data-landing-template]) {
+  scroll-behavior: smooth;
+}
+
+.dc-landing-scope [id],
+[data-landing-template] [id] {
+  scroll-margin-top: 5.5rem;
+}
+
+@keyframes dc-drawer-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dc-drawer-enter {
+  animation: dc-drawer-slide-down 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
 .dc-landing-scope {
   --dc-bg: #f7faf9;
   --dc-surface: #f7faf9;
@@ -120,6 +145,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html,
   .dc-landing-scope *,
   .dc-landing-scope *::before,
   .dc-landing-scope *::after,
@@ -140,6 +166,7 @@
 .hc-workspace-scope {
   --hc-bg: #FFF8F5;
   --hc-surface: #FFF8F5;
+  --hc-sidebar: #FFFFFF;
   --hc-card: #FFFFFF;
   --hc-surface-low: #FCF2EB;
   --hc-surface-mid: #F6ECE6;
@@ -192,6 +219,7 @@
 .hc-workspace-scope[data-workspace-theme="dark"] {
   --hc-bg: #17130F;
   --hc-surface: #17130F;
+  --hc-sidebar: #110D0A;
   --hc-card: #1F1B17;
   --hc-surface-low: #231F1B;
   --hc-surface-mid: #2E2925;
@@ -299,6 +327,46 @@
 .hc-workspace-scope .hc-pill-tab[data-active="false"]:hover {
   background-color: var(--hc-surface-mid);
   color: var(--hc-on-surface);
+}
+
+.hc-workspace-scope .hc-sidebar-item {
+  border-radius: var(--hc-radius-default);
+  transition:
+    background-color var(--hc-motion-state) var(--hc-ease-state),
+    color var(--hc-motion-state) var(--hc-ease-state);
+}
+
+.hc-workspace-scope .hc-sidebar-item[data-active="true"] {
+  background-color: var(--hc-primary);
+  color: var(--hc-on-primary);
+}
+
+.hc-workspace-scope .hc-sidebar-item[data-active="false"] {
+  background-color: transparent;
+  color: var(--hc-on-muted);
+}
+
+.hc-workspace-scope .hc-sidebar-item[data-active="false"]:hover {
+  background-color: var(--hc-surface-low);
+  color: var(--hc-on-surface);
+}
+
+.hc-workspace-scope .hc-patient-card[draggable="true"] {
+  cursor: grab;
+}
+
+.hc-workspace-scope .hc-patient-card[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.hc-workspace-scope .hc-patient-card.hc-dragging {
+  opacity: 0.55;
+}
+
+.hc-workspace-scope .hc-drop-zone.hc-drag-over {
+  outline: 2px dashed var(--hc-primary);
+  outline-offset: -2px;
+  background-color: var(--hc-secondary-container);
 }
 
 .hc-workspace-scope .hc-scrollbar-none {

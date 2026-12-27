@@ -12,6 +12,7 @@ use App\Models\ClinicMembership;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
 class ClinicLandingController extends Controller
@@ -42,6 +43,7 @@ class ClinicLandingController extends Controller
                         'name' => $clinic->name,
                         'default_tooth_notation' => $clinic->default_tooth_notation,
                         'plan_tier' => $clinic->plan_tier,
+                        'logo_url' => $clinic->publicLogoUrl(),
                     ],
                     'landing' => [
                         'theme_tokens' => $this->sanitizeThemeTokens($config?->theme_tokens),
@@ -52,6 +54,7 @@ class ClinicLandingController extends Controller
                         'clinic_hours' => $config?->clinic_hours_json ?? [],
                         'contact_info' => $config?->contact_info_json ?? [],
                         'show_doctors_section' => (bool) ($config?->show_doctors_section ?? true),
+                        'custom_sections' => $this->sanitizeCustomSections($config?->custom_sections_json),
                         'updated_at' => $config?->updated_at?->toIso8601String(),
                     ],
                 ];
@@ -59,6 +62,32 @@ class ClinicLandingController extends Controller
         );
 
         return response()->json($payload);
+    }
+
+    /**
+     * GET /api/v1/clinics/{slug}/logo
+     * Public tenant-scoped logo endpoint used for clinic brand headers and browser tab favicons.
+     */
+    public function logo(): Response
+    {
+        $clinic = $this->tenantContext->clinic();
+        abort_if($clinic === null, Response::HTTP_NOT_FOUND, 'Clinic not found.');
+
+        $logoPath = $clinic->logo_path;
+        $disk = Storage::disk('public');
+
+        if (! is_string($logoPath) || $logoPath === '' || ! $disk->exists($logoPath)) {
+            abort(Response::HTTP_NOT_FOUND, 'Clinic logo not found.');
+        }
+
+        $mimeType = $disk->mimeType($logoPath) ?: 'image/png';
+        $contents = $disk->get($logoPath);
+
+        return response($contents, Response::HTTP_OK, [
+            'Content-Type' => $mimeType,
+            'Cache-Control' => 'public, max-age=86400',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /**
@@ -110,6 +139,10 @@ class ClinicLandingController extends Controller
             ));
         }
 
+        if (array_key_exists('custom_sections_json', $validated)) {
+            $validated['custom_sections_json'] = $this->sanitizeCustomSections($validated['custom_sections_json']);
+        }
+
         $config->fill($validated);
         $config->save();
 
@@ -138,6 +171,7 @@ class ClinicLandingController extends Controller
                 'clinic_hours' => $config->clinic_hours_json,
                 'contact_info' => $config->contact_info_json,
                 'show_doctors_section' => $config->show_doctors_section,
+                'custom_sections' => $this->sanitizeCustomSections($config->custom_sections_json),
                 'updated_at' => $config->updated_at?->toIso8601String(),
             ],
         ]);
@@ -171,5 +205,41 @@ class ClinicLandingController extends Controller
         }
 
         return $fallback;
+    }
+
+    /**
+     * Strip HTML/script tags from custom landing sections (plain text only).
+     *
+     * @return list<array{id: string, title: string, body: string, badge: ?string}>
+     */
+    public static function sanitizeCustomSections(mixed $raw): array
+    {
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $clean = [];
+        foreach (array_slice($raw, 0, 12) as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $id = trim(strip_tags((string) ($item['id'] ?? '')));
+            $title = trim(strip_tags((string) ($item['title'] ?? '')));
+            $body = trim(strip_tags((string) ($item['body'] ?? '')));
+            $badgeRaw = isset($item['badge']) ? trim(strip_tags((string) $item['badge'])) : '';
+
+            if ($id === '' || $title === '' || $body === '') {
+                continue;
+            }
+
+            $clean[] = [
+                'id' => $id,
+                'title' => $title,
+                'body' => $body,
+                'badge' => $badgeRaw !== '' ? $badgeRaw : null,
+            ];
+        }
+
+        return $clean;
     }
 }

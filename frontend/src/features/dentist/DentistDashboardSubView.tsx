@@ -62,7 +62,7 @@ export function DentistDashboardSubView({
   })
 
   const commissionsQuery = useQuery({
-    queryKey: ['dentist', clinicSlug, 'my-commissions', monthRange.from, monthRange.to],
+    queryKey: ['dentist', clinicSlug, 'my-commissions', currentUserId, monthRange.from, monthRange.to],
     queryFn: () => fetchMyCommissions(token, clinicSlug, monthRange),
     enabled: Boolean(token && clinicSlug),
   })
@@ -81,9 +81,26 @@ export function DentistDashboardSubView({
   const nextAppt = myToday?.next_appointment ?? null
   const practitioner = commissionsQuery.data?.practitioner ?? null
   const todayQueue = todayQueueQuery.data?.data ?? []
+  const dashboardError =
+    overviewQuery.error ?? commissionsQuery.error ?? todayQueueQuery.error ?? null
 
   return (
     <div className="space-y-6">
+      {dashboardError && (
+        <div
+          role="alert"
+          className="rounded-[12px] border px-4 py-3 text-xs font-bold"
+          style={{
+            backgroundColor: 'var(--hc-error-bg)',
+            color: 'var(--hc-on-error-bg)',
+            borderColor: 'var(--hc-outline)',
+          }}
+        >
+          {dashboardError instanceof Error
+            ? dashboardError.message
+            : 'Unable to load chairside dashboard data.'}
+        </div>
+      )}
       {/* Editorial Greeting Banner */}
       <section
         className="rounded-[16px] border p-5 sm:p-6 space-y-4"
@@ -258,13 +275,18 @@ export function DentistDashboardSubView({
         </div>
 
         {nextAppt ? (
-          <div
-            className="rounded-[14px] border p-4 sm:p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
-            style={{
-              backgroundColor: 'var(--hc-surface-low)',
-              borderColor: 'var(--hc-outline)',
-            }}
-          >
+          <div className="space-y-3">
+            {nextAppt.life_threatening_allergies &&
+              nextAppt.life_threatening_allergies.length > 0 && (
+                <AllergyAlertBanner allergies={nextAppt.life_threatening_allergies} compact />
+              )}
+            <div
+              className="rounded-[14px] border p-4 sm:p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
+              style={{
+                backgroundColor: 'var(--hc-surface-low)',
+                borderColor: 'var(--hc-outline)',
+              }}
+            >
             <div className="min-w-0 space-y-1.5">
               <p
                 className="hc-font-display text-2xl font-bold truncate"
@@ -311,6 +333,7 @@ export function DentistDashboardSubView({
                 Patient History
                 <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </button>
+            </div>
             </div>
           </div>
         ) : (

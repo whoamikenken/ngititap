@@ -23,7 +23,7 @@ interface ToothSurfaceDiagramProps {
   onSelect: (toothFdi: number, surface: OdontogramSurface) => void
 }
 
-const DEFAULT_SURFACE_FILL = '#FFFFFF'
+const DEFAULT_SURFACE_FILL = 'var(--hc-card, #FFFFFF)'
 
 /**
  * Interactive 5-Surface Dental Tooth SVG Glyph.
@@ -55,7 +55,9 @@ export function ToothSurfaceDiagram({
     isToothSelected && selectedSurface === surface
 
   const strokeFor = (surface: Exclude<OdontogramSurface, 'whole'>): string =>
-    isSurfaceSelected(surface) ? 'var(--hc-primary, #00288E)' : '#64748B'
+    isSurfaceSelected(surface)
+      ? 'var(--hc-primary, #00288E)'
+      : 'var(--hc-outline-strong, #64748B)'
 
   const strokeWidthFor = (surface: Exclude<OdontogramSurface, 'whole'>): number =>
     isSurfaceSelected(surface) ? 5 : 2

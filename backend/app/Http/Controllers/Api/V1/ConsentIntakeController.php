@@ -76,7 +76,13 @@ class ConsentIntakeController extends Controller
                 ->with([
                     'patient' => static fn ($q) => $q->withTrashed(),
                     'sealedPdfFile',
+                    'signatureFile',
                 ]);
+
+            $consentTypeFilter = trim((string) $request->query('consent_type', ''));
+            if ($consentTypeFilter !== '' && in_array($consentTypeFilter, PatientConsent::CONSENT_TYPES, true)) {
+                $consentsQuery->where('consent_type', $consentTypeFilter);
+            }
 
             if ($search !== '') {
                 $like = '%'.$search.'%';
@@ -173,14 +179,79 @@ class ConsentIntakeController extends Controller
             ? trim($data['consent_version'])
             : self::DEFAULT_CONSENT_VERSION;
 
+        $consentType = isset($data['consent_type']) && is_string($data['consent_type'])
+            ? $data['consent_type']
+            : PatientConsent::TYPE_RA10173_PRIVACY;
+
+        $procedureTitle = isset($data['procedure_title']) && is_string($data['procedure_title']) && trim($data['procedure_title']) !== ''
+            ? trim($data['procedure_title'])
+            : null;
+
+        $signatureBytes = null;
+        if (! empty($data['signature_data_url']) && is_string($data['signature_data_url'])) {
+            $rawDataUrl = trim($data['signature_data_url']);
+            if (! preg_match('/^data:image\/png;base64,([A-Za-z0-9+\/=]+)$/', $rawDataUrl, $matches)) {
+                return response()->json([
+                    'message' => 'Invalid e-signature format. Expected a base64-encoded PNG data URL.',
+                    'errors' => [
+                        'signature_data_url' => ['Signature must be a valid base64 PNG data URL (data:image/png;base64,...).'],
+                    ],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $decoded = base64_decode($matches[1], true);
+            if ($decoded === false || strlen($decoded) < 8 || substr($decoded, 0, 8) !== "\x89PNG\r\n\x1a\n") {
+                return response()->json([
+                    'message' => 'Invalid PNG signature payload.',
+                    'errors' => [
+                        'signature_data_url' => ['Decoded signature payload is not a valid PNG image.'],
+                    ],
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $signatureBytes = $decoded;
+        }
+
         $consent = PatientConsent::query()->create([
             'clinic_id' => $clinic->id,
             'patient_id' => $patient->id,
             'consent_version' => $consentVersion,
+            'consent_type' => $consentType,
+            'procedure_title' => $procedureTitle,
             'consented_at' => now(),
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent(),
         ]);
+
+        $signatureFile = null;
+        if ($signatureBytes !== null) {
+            $sigStorageKey = sprintf(
+                'clinics/%s/patients/%s/consents/%s-signature.png',
+                $clinic->id,
+                $patient->id,
+                $consent->id,
+            );
+            Storage::disk('s3')->put($sigStorageKey, $signatureBytes, [
+                'visibility' => 'private',
+                'ContentType' => 'image/png',
+            ]);
+
+            $signatureFile = PatientFile::query()->create([
+                'clinic_id' => $clinic->id,
+                'patient_id' => $patient->id,
+                'uploaded_by_user_id' => $user->id,
+                'category' => PatientFile::CATEGORY_CONSENT_SIGNATURE,
+                'original_filename' => sprintf('consent-signature-%s.png', $consent->id),
+                'storage_key' => $sigStorageKey,
+                'mime_type' => 'image/png',
+                'size_bytes' => strlen($signatureBytes),
+                'sha256_hash' => hash('sha256', $signatureBytes),
+                'notes' => sprintf('Patient e-signature for %s consent.', $consentType),
+            ]);
+
+            $consent->signature_file_id = $signatureFile->id;
+            $consent->save();
+        }
 
         $sealedPdfFile = $this->sealedConsentPdfService->generateAndStore(
             clinic: $clinic,
@@ -198,6 +269,9 @@ class ConsentIntakeController extends Controller
             'metadata_json' => [
                 'patient_id' => $patient->id,
                 'consent_version' => $consent->consent_version,
+                'consent_type' => $consent->consent_type,
+                'procedure_title' => $consent->procedure_title,
+                'signature_file_id' => $signatureFile?->id,
                 'sealed_pdf_file_id' => $sealedPdfFile->id,
                 'sealed_pdf_sha256' => $sealedPdfFile->sha256_hash,
                 'updated_patient_fields' => $updatedPatientFields,
@@ -207,6 +281,7 @@ class ConsentIntakeController extends Controller
 
         $consent->setRelation('patient', $patient);
         $consent->setRelation('sealedPdfFile', $sealedPdfFile);
+        $consent->setRelation('signatureFile', $signatureFile);
 
         $expiresAt = now()->addSeconds(PatientFile::SIGNED_URL_TTL_SECONDS);
 
@@ -246,11 +321,16 @@ class ConsentIntakeController extends Controller
         $file = $consent->relationLoaded('sealedPdfFile') ? $consent->sealedPdfFile : null;
         $signedUrl = $this->mintSignedUrl($file, $expiresAt);
 
+        $sigFile = $consent->relationLoaded('signatureFile') ? $consent->signatureFile : null;
+        $sigSignedUrl = $this->mintSignedUrl($sigFile, $expiresAt);
+
         return [
             'id' => $consent->id,
             'clinic_id' => $consent->clinic_id,
             'patient_id' => $consent->patient_id,
             'consent_version' => $consent->consent_version,
+            'consent_type' => $consent->consent_type ?? PatientConsent::TYPE_RA10173_PRIVACY,
+            'procedure_title' => $consent->procedure_title,
             'consented_at' => $consent->consented_at?->toIso8601String(),
             'ip_address' => $consent->ip_address,
             'user_agent' => $consent->user_agent,
@@ -258,6 +338,8 @@ class ConsentIntakeController extends Controller
             'sealed_pdf_url' => $signedUrl,
             'sealed_pdf_expires_at' => $signedUrl !== null ? $expiresAt->toIso8601String() : null,
             'sealed_pdf_sha256' => $file?->sha256_hash,
+            'signature_file_id' => $consent->signature_file_id,
+            'signature_url' => $sigSignedUrl,
             'created_at' => $consent->created_at?->toIso8601String(),
             'patient' => $consent->relationLoaded('patient') && $consent->patient !== null
                 ? [

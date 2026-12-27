@@ -46,6 +46,8 @@ class Clinic extends Model
         'plan_tier',
         'trial_ends_at',
         'patient_cap',
+        'logo_path',
+        'logo_updated_at',
     ];
 
     /**
@@ -56,6 +58,7 @@ class Clinic extends Model
         return [
             'trial_ends_at' => 'datetime',
             'patient_cap' => 'integer',
+            'logo_updated_at' => 'datetime',
         ];
     }
 
@@ -77,5 +80,16 @@ class Clinic extends Model
     public function landingCacheKey(): string
     {
         return sprintf('clinic:%s:landing', $this->id);
+    }
+
+    public function publicLogoUrl(): ?string
+    {
+        if (! is_string($this->logo_path) || trim($this->logo_path) === '') {
+            return null;
+        }
+
+        $version = $this->logo_updated_at?->timestamp ?? $this->updated_at?->timestamp ?? 1;
+
+        return sprintf('/api/v1/clinics/%s/logo?v=%d', rawurlencode($this->slug), $version);
     }
 }
