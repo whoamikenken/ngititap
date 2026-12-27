@@ -1,26 +1,25 @@
 import {
   ArrowRight,
-  CalendarClock,
+  Award,
   CheckCircle2,
   ClipboardList,
   Compass,
-  CreditCard,
   Layers,
-  MapPin,
   Phone,
   ScanLine,
-  ShieldCheck,
   SlidersHorizontal,
+  Star,
   Stethoscope,
+  Verified,
 } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { LandingAccordionGroup } from '../components/LandingAccordionGroup'
 import { LandingFooter } from '../components/LandingFooter'
 import { LandingHeader } from '../components/LandingHeader'
 import { LandingHoursContactSection } from '../components/LandingHoursContactSection'
 import { LandingMobileStickyCta } from '../components/LandingMobileStickyCta'
 import { LandingPillButton } from '../components/LandingPillButton'
-import { LandingServiceCard } from '../components/LandingServiceCard'
 import type { LandingFaqItem, LandingNavLink, LandingTemplateProps } from '../components/types'
 
 type PlanCategory = 'all' | 'orthodontics' | 'implants'
@@ -33,7 +32,8 @@ interface TreatmentPlanItem {
   summary: string
   timeline: string
   cadence: string
-  installmentStructure: string
+  monthlyRate: string
+  totalFee: string
   highlights: readonly string[]
   featured?: boolean
 }
@@ -51,14 +51,15 @@ const TREATMENT_PLANS: readonly TreatmentPlanItem[] = [
     categoryLabel: 'Orthodontics',
     title: 'Conventional & Ceramic Braces',
     summary:
-      'Precision bracket-and-wire alignment for mild to complex bite correction with predictable monthly adjustment tracking.',
-    timeline: '18–24 mos',
+      'Self-ligating low-friction ceramic and metal brackets for faster, gentler tooth movement with predictable monthly adjustments.',
+    timeline: '14–20 mos',
     cadence: '4–6 wk adjustments',
-    installmentStructure: 'Initial downpayment + monthly adjustment installments',
+    monthlyRate: '₱7,700/mo',
+    totalFee: '₱230,000',
     highlights: [
-      'Full bite & crowding diagnostic records before placement',
+      'Full 3D bite & crowding diagnostic records before placement',
       'Scheduled adjustment recalls logged directly to your chart',
-      'Retainer transition roadmap reviewed before debonding',
+      'Custom retainer set included before debonding',
     ],
     featured: true,
   },
@@ -68,13 +69,14 @@ const TREATMENT_PLANS: readonly TreatmentPlanItem[] = [
     categoryLabel: 'Orthodontics',
     title: 'Clear Aligner Program',
     summary:
-      'Removable, low-profile sequential aligners planned digitally for adults and teens seeking discreet orthodontic movement.',
-    timeline: '9–18 mos',
+      'Express and comprehensive removable aligner trays planned with 90-second 3D optical tracking for discreet bite alignment.',
+    timeline: '6–18 mos',
     cadence: '6–8 wk check-ins',
-    installmentStructure: 'Phased aligner trays · Flexible monthly terms',
+    monthlyRate: '₱5,900/mo',
+    totalFee: '₱142,000',
     highlights: [
-      '3D digital scan & staged tooth-movement preview',
-      'Removable trays for comfortable eating and brushing',
+      '3D digital scan & staged tooth-movement simulation',
+      'Removable trays for comfortable eating and hygiene',
       'Progress milestone checkpoints & refinement review',
     ],
   },
@@ -84,73 +86,94 @@ const TREATMENT_PLANS: readonly TreatmentPlanItem[] = [
     categoryLabel: 'Implants',
     title: 'Dental Implants & Crowns',
     summary:
-      'Long-term replacement for missing teeth using biocompatible titanium fixtures paired with custom shade-matched crowns.',
-    timeline: '3–6 mos',
+      'Single titanium implants, bridges, and full-arch zirconia restorations guided by on-site 3D CBCT surgical stents.',
+    timeline: '12–16 wks',
     cadence: '2-stage phased visits',
-    installmentStructure: 'Milestone billing split across surgical & crown phases',
+    monthlyRate: '₱7,400/mo',
+    totalFee: '₱180,000',
     highlights: [
-      'CBCT / imaging evaluation & bone-support planning',
-      'Dedicated osseointegration healing checks',
-      'Custom prosthetic crown calibrated to your natural bite',
+      '3D CBCT bone-density & nerve mapping included',
+      'Keyhole guided placement with dedicated healing checks',
+      'Custom milled zirconia crown calibrated to your bite',
     ],
   },
 ]
 
-const CLINICAL_METRICS = [
+const SPECIALIST_TEAM = [
   {
-    value: '3D Scan',
-    label: '3D Digital Scan',
-    detail: 'Intraoral & bite mapping',
-    icon: ScanLine,
+    name: 'Dr. Paolo Mendoza, DMD, MSc',
+    credentials: 'Implantology & CBCT Surgery',
+    bio: '2,400+ guided implants placed with 3D surgical stents for minimal recovery time.',
+    photo: '/landing-assets/ortho/img-03.webp',
+    alt: 'Dr. Paolo Mendoza, Chief Implantologist',
   },
   {
-    value: 'Monthly',
-    label: 'Flexible Monthly Installments',
-    detail: 'Clear phased payment terms',
-    icon: CreditCard,
+    name: 'Dr. Bianca Aquino, DMD',
+    credentials: 'APO Orthodontist · Aligners',
+    bio: 'Diamond-tier clear aligner provider for complex bite correction and adult orthodontics.',
+    photo: '/landing-assets/ortho/img-04.webp',
+    alt: 'Dr. Bianca Aquino, Lead Orthodontist',
   },
   {
-    value: '4–6 Wks',
-    label: 'Dedicated Adjustment Tracking',
-    detail: 'Structured recall reminders',
-    icon: CalendarClock,
-  },
-  {
-    value: '10-Yr',
-    label: '10-Year Record Continuity',
-    detail: 'RA 9484 clinical archive',
-    icon: ShieldCheck,
+    name: 'Dr. Patricia Navarro, DMD',
+    credentials: 'Teen Ortho & Prosthodontics',
+    bio: 'Gentle early-intervention braces and custom zirconia crown restorations.',
+    photo: '/landing-assets/ortho/img-05.webp',
+    alt: 'Dr. Patricia Navarro, Teen Ortho and Prosthodontics Specialist',
   },
 ] as const
 
-const MILESTONE_PHASES = [
+const DOCUMENTED_OUTCOMES = [
   {
-    phase: '01',
-    title: 'Consultation & Scan',
-    duration: 'Visit 1 · 45–60 mins',
-    description:
-      'Comprehensive bite examination, 3D digital scan or imaging review, and baseline charting to map exact movement or implant needs.',
+    title: 'Comprehensive Clear Aligners',
+    afterBadge: 'After · 11 Mos',
+    quote:
+      '“Seeing my final bite on the 3D scanner before starting gave me total confidence.” — Kenneth P., QC',
+    photo: '/landing-assets/ortho/img-06.webp',
+    alt: 'Before and after clear aligner case',
   },
   {
-    phase: '02',
-    title: 'Custom Plan',
-    duration: 'Written walkthrough',
-    description:
-      'Review projected timelines, appliance or implant options, and a transparent phased fee and monthly installment schedule.',
+    title: 'Guided Implant + Crown',
+    afterBadge: 'After · Zirconia',
+    quote:
+      '“Painless guided surgery and zero swelling. Feels just like my real tooth.” — Roberto A., Alabang',
+    photo: '/landing-assets/ortho/img-07.webp',
+    alt: 'Before and after guided dental implant crown restoration',
   },
   {
-    phase: '03',
-    title: 'Active Adjustments',
-    duration: 'Tracked cadence',
-    description:
-      'Precision placement followed by structured adjustment visits or healing checks logged chronologically in your patient record.',
+    title: 'Self-Ligating Ceramic Braces',
+    afterBadge: 'After · 16 Mos',
+    quote:
+      '“Low-friction brackets cut my treatment time by months with minimal soreness.” — Miguel T., QC',
+    photo: '/landing-assets/ortho/img-08.webp',
+    alt: 'Before and after self-ligating ceramic braces',
+  },
+] as const
+
+const ACCEPTED_HMOS = [
+  'Maxicare',
+  'Medicard',
+  'Intellicare',
+  'PhilCare',
+  '0% Card Installment',
+] as const
+
+const DIAGNOSTIC_TECH = [
+  {
+    title: '3D CBCT Imaging',
+    description: 'Maps bone density and nerves before implant placement.',
   },
   {
-    phase: '04',
-    title: 'Retention & Recall',
-    duration: 'Long-term stability',
-    description:
-      'Custom retainers, bite stabilization, and periodic maintenance reviews backed by 10-year RA 9484 clinical record continuity.',
+    title: '90-Second Optical Scan',
+    description: 'No messy putty trays—instant 3D aligner simulation.',
+  },
+  {
+    title: 'Sedation & Painless Prep',
+    description: 'Keyhole guided surgery and oral sedation for anxious patients.',
+  },
+  {
+    title: 'Recovery Lounge',
+    description: 'Quiet private suites with post-op care kits.',
   },
 ] as const
 
@@ -174,8 +197,6 @@ export function OrthodonticsImplantsTemplate({
 
   const notationLabel = (clinic.default_tooth_notation || 'fdi').toUpperCase()
   const hasAbout = Boolean(landing.about_text?.trim())
-  const primaryHours = landing.clinic_hours[0]
-  const clinicAddress = landing.contact_info.address?.trim()
   const clinicPhone = landing.contact_info.phone?.trim()
 
   const filteredPlans =
@@ -184,43 +205,65 @@ export function OrthodonticsImplantsTemplate({
       : TREATMENT_PLANS.filter((plan) => plan.category === activeCategory)
 
   const navLinks: LandingNavLink[] = [
-    { label: 'Treatments', href: '#services' },
+    { label: 'Services', href: '#services' },
     { label: 'Compare plans', href: '#plans' },
-    { label: 'Milestones', href: '#timeline' },
+    ...(landing.show_doctors_section ? [{ label: 'Specialists', href: '#dentists' }] : []),
+    { label: 'Outcomes', href: '#reviews' },
+    { label: 'HMO & 0% APR', href: '#insurance' },
     { label: 'FAQ', href: '#faq' },
     { label: 'Hours', href: '#contact' },
   ]
 
+  const patientReviews = [
+    {
+      id: 'ortho-review-1',
+      quote:
+        'All-inclusive ₱180,000 implant fee with zero hidden surgical add-ons. Very transparent from day one.',
+      footer: '★★★★★ · Dennis G. · Google Review',
+    },
+    {
+      id: 'ortho-review-2',
+      quote:
+        'HMO covered my CBCT diagnostics and cleaning, and I split the braces over 24 months at 0%.',
+      footer: '★★★★★ · Tricia M. · Facebook Review',
+    },
+    {
+      id: 'ortho-review-3',
+      quote: `${clinic.name} is super clean, punctual, and high-tech. Every adjustment stayed right on schedule.`,
+      footer: '★★★★★ · Victor L. · Google Review',
+    },
+  ] as const
+
   const faqItems: LandingFaqItem[] = [
     {
+      id: 'ortho-emergencies',
+      question: 'Do you handle urgent bracket or implant emergencies?',
+      answer: `Yes. ${clinic.name} accommodates same-day wire trims, loose bracket repairs, and implant crown re-cementation. Register online or call our clinic desk for urgent scheduling.`,
+    },
+    {
       id: 'ortho-installments',
-      question: 'How do monthly installment plans work for braces, aligners, or implants?',
+      question: 'How do HMO claims and 24-month 0% installments work?',
       answer:
-        'After your diagnostic consultation and imaging review, you receive a written treatment fee breakdown with an initial placement downpayment and structured monthly or phased milestone installments before any work begins.',
+        'HMOs (Maxicare, Medicard, Intellicare, PhilCare) can cover diagnostics and preventive cleaning, while orthodontic and implant balances can be split up to 24 months at 0% APR via major Philippine banks.',
     },
     {
       id: 'ortho-braces-vs-aligners',
       question: 'How do I know whether braces or clear aligners are better for my bite?',
       answer:
-        'Both options align teeth effectively, but complex bite rotations or vertical adjustments often respond fastest to fixed braces, while mild-to-moderate crowding can suit removable aligners. Your specialist compares both paths during your scan review.',
+        'Complex bite rotations often respond fastest to self-ligating braces, while mild-to-moderate crowding suits removable aligners. Your specialist compares both paths using your 3D optical scan.',
     },
     {
-      id: 'ortho-implant-timeline',
-      question: 'Why are dental implants completed in phases over several months?',
-      answer:
-        'Phased care allows the titanium implant fixture to integrate securely with the surrounding jawbone before the final custom crown is seated, supporting long-term bite stability and gum comfort.',
-    },
-    {
-      id: 'ortho-missed-adjustment',
-      question: 'What happens if I need to reschedule a monthly adjustment visit?',
-      answer: `Staying close to your 4–6 week adjustment cadence keeps treatment on schedule. If a conflict comes up, contact ${clinic.name} or sign in to coordinate the nearest open slot so progress stays on track.`,
+      id: 'ortho-first-visit',
+      question: 'What happens on my first 3D scan & consultation visit?',
+      answer: `We capture your 3D CBCT or optical scan, map your ${notationLabel} baseline chart, review bone and bite alignment on screen, and hand you an all-inclusive Philippine Peso quote.`,
     },
   ]
 
   return (
     <div
+      id="top"
       data-landing-template="orthodontics_implants"
-      className="dc-font-body min-h-screen overflow-x-clip bg-[#F7FAF9] text-[#181C1C]"
+      className="dc-font-body min-h-screen overflow-x-clip bg-[#0B1117] text-[#F0F4F8]"
     >
       <LandingHeader
         clinic={clinic}
@@ -229,250 +272,277 @@ export function OrthodonticsImplantsTemplate({
         loginPath={loginPath}
         navLinks={navLinks}
         subtitle="Orthodontics & dental implants"
-        ctaLabel="Request consultation"
+        ctaLabel="Book Appointment"
         loginLabel="Sign in"
         monogramShape="rounded-xl"
         phone={clinicPhone}
       />
 
       <main>
-        {/* Precision Split Hero */}
-        <section className="bg-[#F7FAF9] py-12 sm:py-16 lg:py-20">
-          <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-            <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:items-center lg:gap-10">
-              {/* Left 7 Columns */}
-              <div className="min-w-0 space-y-6 lg:col-span-7">
-                <div
-                  className="inline-flex max-w-full items-center gap-2 rounded-full border px-3.5 py-1.5 text-[12px] font-medium leading-4 tracking-[0.2px] text-[#181C1C]"
-                  style={{
-                    backgroundColor: 'var(--clinic-primary-soft)',
-                    borderColor: 'var(--clinic-primary-border)',
-                  }}
-                >
-                  <ScanLine
-                    className="h-3.5 w-3.5 shrink-0"
-                    style={{ color: 'var(--clinic-primary)' }}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">
-                    Orthodontics &amp; implantology · {notationLabel} charting
-                  </span>
-                </div>
-
-                <h1 className="dc-font-display text-[32px] font-normal leading-[38px] tracking-[-0.25px] text-[#181C1C] md:text-[52px] md:leading-[58px] md:tracking-[-0.5px]">
-                  {landing.hero_title || clinic.name}
-                </h1>
-
-                {landing.hero_subtitle ? (
-                  <p className="max-w-2xl text-[16px] leading-[25px] text-[#3E4948] md:text-[17px] md:leading-[26px]">
-                    {landing.hero_subtitle}
-                  </p>
-                ) : null}
-
-                <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
-                  <LandingPillButton
-                    to={signupPath}
-                    variant="primary"
-                    size="lg"
-                    trailingIcon={<ArrowRight className="h-4 w-4" />}
-                    className="w-full sm:w-auto"
-                  >
-                    Request consultation
-                  </LandingPillButton>
-                  <LandingPillButton
-                    href="#plans"
-                    variant="secondary"
-                    size="lg"
-                    className="w-full sm:w-auto"
-                  >
-                    Compare plans
-                  </LandingPillButton>
-                </div>
-
-                <p className="dc-font-mono text-[13px] leading-5 text-[#3E4948]">
-                  3D diagnostic planning · Written installment breakdowns · RA 10173 privacy-sealed
-                </p>
+        {/* 1. Hero Section (Dark Surgical Precision Split with Real 3D Suite Photography) */}
+        <section className="mx-auto max-w-[1280px] px-4 py-10 sm:px-6 lg:px-12 lg:py-16">
+          <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
+            <div className="min-w-0 flex flex-col gap-5 lg:col-span-7">
+              <div className="inline-flex max-w-full w-fit items-center gap-2 rounded-md border border-[#243240] bg-[#1A2530] px-3.5 py-1.5">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: 'var(--clinic-accent)' }}
+                  aria-hidden="true"
+                />
+                <span className="dc-font-mono truncate text-[12px] font-medium uppercase tracking-wider text-[#D6E2EC]">
+                  Orthodontics &amp; Implants · {notationLabel} 3D Planning
+                </span>
               </div>
 
-              {/* Right 5 Columns — 2x2 Clinical Metrics Card */}
-              <div className="min-w-0 lg:col-span-5">
-                <aside
-                  aria-label="Clinical precision metrics"
-                  className="rounded-3xl border border-[#BEC9C8] bg-white p-5 shadow-[0_1px_2px_rgba(24,28,28,0.04)] sm:p-6"
+              <h1 className="dc-font-display text-[32px] font-semibold leading-[38px] tracking-[-0.5px] text-[#F0F4F8] text-balance md:text-[50px] md:leading-[56px] md:tracking-[-0.75px]">
+                {landing.hero_title || clinic.name}
+              </h1>
+
+              {landing.hero_subtitle ? (
+                <p className="max-w-2xl text-[15px] leading-[24px] text-[#9FB1C0] text-pretty md:text-[17px] md:leading-[26px]">
+                  {landing.hero_subtitle}
+                </p>
+              ) : null}
+
+              <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
+                <LandingPillButton
+                  to={signupPath}
+                  variant="primary"
+                  size="lg"
+                  trailingIcon={<ArrowRight className="h-4 w-4" />}
+                  className="w-full sm:w-auto"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EBEEEE] pb-4">
-                    <div>
-                      <p className="dc-font-mono text-[12px] font-medium uppercase tracking-wider text-[#3E4948]">
-                        Clinical metrics
-                      </p>
-                      <h2 className="dc-font-display mt-0.5 text-[20px] font-normal leading-[26px] text-[#181C1C]">
-                        Precision care standards
-                      </h2>
-                    </div>
-                    <span
-                      className="dc-font-mono rounded-full px-3 py-1 text-[12px] font-medium text-[#181C1C]"
-                      style={{ backgroundColor: 'var(--clinic-accent-soft)' }}
+                  Request consultation
+                </LandingPillButton>
+                <a
+                  href="#plans"
+                  className="inline-flex min-h-[48px] w-full items-center justify-center rounded-full border border-[#243240] bg-[#131C24] px-7 py-3.5 text-[15px] font-semibold text-[#F0F4F8] transition-colors duration-150 hover:border-[var(--clinic-accent)] sm:w-auto"
+                >
+                  Compare ₱ Plans
+                </a>
+              </div>
+
+              <p className="dc-font-mono text-[13px] leading-5 text-[#9FB1C0]">
+                On-site 3D CBCT diagnostics · 0% APR monthly plans · RA 10173 privacy-sealed
+              </p>
+            </div>
+
+            <div className="min-w-0 lg:col-span-5">
+              <div className="relative overflow-hidden rounded-2xl border border-[#243240] bg-[#131C24]">
+                <img
+                  src="/landing-assets/ortho/img-02.webp"
+                  alt={`Modern orthodontics and implant consultation suite at ${clinic.name}`}
+                  loading="eager"
+                  className="aspect-[4/3] w-full object-cover"
+                />
+                <div className="flex items-center justify-between gap-3 border-t border-[#243240] bg-[#131C24]/95 px-4 py-3">
+                  <div>
+                    <p
+                      className="dc-font-mono text-[11px] font-medium uppercase tracking-wider"
+                      style={{ color: 'var(--clinic-accent)' }}
                     >
-                      {notationLabel} Digital
-                    </span>
+                      0.1mm Guided Precision
+                    </p>
+                    <p className="text-[14px] font-semibold text-[#F0F4F8]">
+                      3D CBCT &amp; Optical Bite Suite
+                    </p>
                   </div>
+                  <span className="dc-font-mono shrink-0 rounded-md border border-[#243240] bg-[#0B1117] px-2.5 py-1 text-[12px] font-semibold text-[#F0F4F8] tabular-nums">
+                    99.1% Survival
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
-                  <div className="mt-4 grid grid-cols-2 gap-3">
-                    {CLINICAL_METRICS.map((metric) => {
-                      const Icon = metric.icon
-                      return (
-                        <div
-                          key={metric.label}
-                          className="min-w-0 rounded-2xl border border-[#EBEEEE] bg-[#F7FAF9] p-3.5 sm:p-4"
+        {/* 2. Surgical Trust Signals Bar */}
+        <section
+          aria-label="Surgical trust signals"
+          className="border-y border-[#243240] bg-[#131C24]"
+        >
+          <div className="mx-auto grid max-w-[1280px] grid-cols-2 items-center gap-4 px-4 py-5 sm:gap-6 sm:px-6 lg:grid-cols-4 lg:px-12">
+            <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
+              <Star
+                className="mt-0.5 h-5 w-5 shrink-0 sm:mt-0 sm:h-6 sm:w-6"
+                style={{ color: 'var(--clinic-accent)' }}
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold text-[#F0F4F8] tabular-nums sm:text-[17px]">
+                  4.9 ★ Google Rating
+                </p>
+                <p className="text-[12px] text-[#9FB1C0]">410+ surgical &amp; ortho reviews</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
+              <Verified
+                className="mt-0.5 h-5 w-5 shrink-0 sm:mt-0 sm:h-6 sm:w-6"
+                style={{ color: 'var(--clinic-accent)' }}
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold text-[#F0F4F8] tabular-nums sm:text-[17px]">
+                  16+ Years Clinical
+                </p>
+                <p className="text-[12px] text-[#9FB1C0]">RA 9484 10-year record archive</p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5 sm:items-center sm:gap-3">
+              <Award
+                className="mt-0.5 h-5 w-5 shrink-0 sm:mt-0 sm:h-6 sm:w-6"
+                style={{ color: 'var(--clinic-accent)' }}
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold text-[#F0F4F8] sm:text-[17px]">
+                  APO &amp; PDA Certified
+                </p>
+                <p className="text-[12px] text-[#9FB1C0]">99.1% Implant Survival Rate</p>
+              </div>
+            </div>
+
+            <div className="flex items-center">
+              <span className="inline-flex items-center gap-2 rounded-md border border-[#243240] bg-[#1A2530] px-3.5 py-2 text-[12px] font-semibold text-[#F0F4F8]">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: 'var(--clinic-accent)' }}
+                  aria-hidden="true"
+                />
+                Accepting New Patients
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Core Specialties (Hydrated Services Grid) */}
+        <section
+          id="services"
+          className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:px-12 lg:py-16"
+        >
+          <div className="mb-8 flex flex-col justify-between gap-4 md:mb-10 md:flex-row md:items-end">
+            <div>
+              <span
+                className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
+                style={{ color: 'var(--clinic-accent)' }}
+              >
+                Core Specialties
+              </span>
+              <h2 className="dc-font-display mt-1 text-[26px] font-semibold leading-[32px] text-[#F0F4F8] md:text-[32px] md:leading-[38px]">
+                Guided treatments &amp; all-inclusive fees
+              </h2>
+            </div>
+            <p className="text-[15px] leading-[22px] text-[#9FB1C0]">
+              All packages include 3D CBCT diagnostics and follow-up visits.
+            </p>
+          </div>
+
+          {landing.services.length > 0 ? (
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 lg:gap-6">
+              {landing.services.map((service, idx) => {
+                const Icon = SERVICE_ICONS[idx % SERVICE_ICONS.length]
+                return (
+                  <article
+                    key={`${service.name}-${idx}`}
+                    data-component-type="card"
+                    data-component-variant="action"
+                    className="flex min-w-0 flex-col justify-between gap-4 rounded-2xl border border-[#243240] bg-[#131C24] p-6 transition-colors duration-150 hover:border-[var(--clinic-accent)]"
+                  >
+                    <div className="flex flex-col gap-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#1A2530]"
+                          style={{ color: 'var(--clinic-accent)' }}
+                          aria-hidden="true"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className="dc-font-mono text-[16px] font-semibold leading-5 sm:text-[18px]"
-                              style={{ color: 'var(--clinic-primary)' }}
-                            >
-                              {metric.value}
-                            </span>
-                            <Icon
-                              className="h-4 w-4 shrink-0 text-[#6E7979]"
-                              aria-hidden="true"
-                            />
-                          </div>
-                          <p className="mt-2 text-[13px] font-semibold leading-4 text-[#181C1C]">
-                            {metric.label}
-                          </p>
-                          <p className="mt-1 text-[12px] leading-4 text-[#3E4948]">
-                            {metric.detail}
-                          </p>
-                        </div>
-                      )
-                    })}
-                  </div>
-
-                  {primaryHours || clinicAddress ? (
-                    <div className="mt-4 space-y-2 rounded-2xl border border-[#BEC9C8] bg-[#F1F4F3] p-4 text-[13px] text-[#3E4948]">
-                      {primaryHours ? (
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-[#181C1C]">{primaryHours.day}</span>
-                          <span className="dc-font-mono">{primaryHours.hours}</span>
-                        </div>
-                      ) : null}
-                      {clinicAddress ? (
-                        <p className="flex items-start gap-2">
-                          <MapPin
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6E7979]"
-                            aria-hidden="true"
-                          />
-                          <span>{clinicAddress}</span>
+                          <Icon className="h-5 w-5" />
+                        </span>
+                        {service.duration_minutes ? (
+                          <span
+                            className="dc-font-mono rounded-md border border-[#243240] bg-[#0B1117] px-2.5 py-1 text-[13px] font-medium tabular-nums"
+                            style={{ color: 'var(--clinic-accent)' }}
+                          >
+                            {service.duration_minutes} mins
+                          </span>
+                        ) : null}
+                      </div>
+                      <h3 className="text-[18px] font-semibold leading-6 text-[#F0F4F8]">
+                        {service.name}
+                      </h3>
+                      {service.description ? (
+                        <p className="text-[15px] leading-[22px] text-[#9FB1C0]">
+                          {service.description}
                         </p>
                       ) : null}
                     </div>
-                  ) : null}
-                </aside>
+                    <Link
+                      to={signupPath}
+                      className="inline-flex items-center gap-1.5 text-[14px] font-semibold hover:underline"
+                      style={{ color: 'var(--clinic-accent)' }}
+                    >
+                      <span>Request consultation</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  </article>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-[#243240] bg-[#131C24] p-8 text-center sm:p-10">
+              <div
+                className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#1A2530]"
+                style={{ color: 'var(--clinic-accent)' }}
+                aria-hidden="true"
+              >
+                <ScanLine className="h-6 w-6" />
+              </div>
+              <h3 className="dc-font-display mt-4 text-[22px] font-semibold leading-[28px] text-[#F0F4F8]">
+                Diagnostic assessment &amp; custom treatment planning
+              </h3>
+              <p className="mx-auto mt-2 max-w-xl text-[15px] leading-[22px] text-[#9FB1C0]">
+                Book an orthodontic or implant evaluation at {clinic.name} to receive a full bite
+                review, timeline projection, and written installment breakdown.
+              </p>
+              <div className="mt-6 flex justify-center">
+                <LandingPillButton
+                  to={signupPath}
+                  variant="primary"
+                  size="md"
+                  trailingIcon={<ArrowRight className="h-4 w-4" />}
+                >
+                  Request consultation
+                </LandingPillButton>
               </div>
             </div>
-          </div>
+          )}
         </section>
 
-        {/* 3-Column Action-Variant Services Grid */}
-        <section id="services" className="border-y border-[#BEC9C8]/70 bg-[#F1F4F3] py-16 lg:py-20">
-          <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <div className="max-w-2xl space-y-3">
-                <p
+        {/* 4. Interactive Plan Comparison (All Plans / Orthodontics / Implants Filter) */}
+        <section
+          id="plans"
+          className="mx-auto max-w-[1280px] px-4 pb-12 sm:px-6 lg:px-12 lg:pb-16"
+        >
+          <div className="rounded-2xl border border-[#243240] bg-[#131C24] p-5 sm:p-8">
+            <div className="mb-8 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+              <div className="max-w-2xl space-y-2">
+                <span
                   className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
-                  style={{ color: 'var(--clinic-primary)' }}
+                  style={{ color: 'var(--clinic-accent)' }}
                 >
-                  Clinical procedures
-                </p>
-                <h2 className="dc-font-display text-[28px] font-normal leading-[34px] tracking-[-0.2px] text-[#181C1C] md:text-[40px] md:leading-[46px] md:tracking-[-0.25px]">
-                  Orthodontic &amp; implant services
-                </h2>
-                <p className="text-[15px] leading-[22px] text-[#3E4948] md:text-[17px] md:leading-[26px]">
-                  Diagnostics, bracket alignment, clear aligners, and implant prosthetics structured
-                  with measurable milestones.
-                </p>
-              </div>
-
-              {landing.services.length > 0 ? (
-                <span className="dc-font-mono inline-flex w-fit items-center rounded-full border border-[#BEC9C8] bg-white px-4 py-1.5 text-[13px] font-medium text-[#3E4948]">
-                  {landing.services.length}{' '}
-                  {landing.services.length === 1 ? 'procedure' : 'procedures'}
+                  Treatment &amp; Pricing Comparison
                 </span>
-              ) : null}
-            </div>
-
-            {landing.services.length > 0 ? (
-              <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {landing.services.map((service, idx) => {
-                  const Icon = SERVICE_ICONS[idx % SERVICE_ICONS.length]
-                  return (
-                    <LandingServiceCard
-                      key={`${service.name}-${idx}`}
-                      service={service}
-                      variant="action"
-                      index={idx}
-                      icon={<Icon className="h-5 w-5" />}
-                      ctaLabel="Request consultation"
-                      ctaTo={signupPath}
-                    />
-                  )
-                })}
-              </div>
-            ) : (
-              <div className="mt-10 rounded-3xl border border-[#BEC9C8] bg-white p-8 text-center sm:p-10">
-                <div
-                  className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl"
-                  style={{
-                    backgroundColor: 'var(--clinic-primary-soft)',
-                    color: 'var(--clinic-primary)',
-                  }}
-                  aria-hidden="true"
-                >
-                  <ScanLine className="h-6 w-6" />
-                </div>
-                <h3 className="dc-font-display mt-4 text-[22px] font-normal leading-[28px] text-[#181C1C]">
-                  Diagnostic assessment &amp; custom treatment planning
-                </h3>
-                <p className="mx-auto mt-2 max-w-xl text-[15px] leading-[22px] text-[#3E4948]">
-                  Book an orthodontic or implant evaluation at {clinic.name} to receive a full bite
-                  review, timeline projection, and written installment breakdown.
-                </p>
-                <div className="mt-6 flex justify-center">
-                  <LandingPillButton
-                    to={signupPath}
-                    variant="primary"
-                    size="md"
-                    trailingIcon={<ArrowRight className="h-4 w-4" />}
-                  >
-                    Request consultation
-                  </LandingPillButton>
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Interactive Category-Filtered Treatment & Installment Plan Comparison */}
-        <section id="plans" className="bg-[#F7FAF9] py-16 lg:py-24">
-          <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-            <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-              <div className="max-w-2xl space-y-3">
-                <p
-                  className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
-                  style={{ color: 'var(--clinic-primary)' }}
-                >
-                  Financial &amp; timeline clarity
-                </p>
-                <h2 className="dc-font-display text-[28px] font-normal leading-[34px] tracking-[-0.2px] text-[#181C1C] md:text-[40px] md:leading-[46px] md:tracking-[-0.25px]">
-                  Treatment &amp; installment plan comparison
+                <h2 className="dc-font-display text-[24px] font-semibold leading-[30px] text-[#F0F4F8] md:text-[32px] md:leading-[38px]">
+                  Transparent Philippine Peso plans &amp; 0% APR terms
                 </h2>
-                <p className="text-[15px] leading-[22px] text-[#3E4948] md:text-[17px] md:leading-[26px]">
-                  Compare typical treatment durations, visit cadences, and phased installment
-                  structures side by side.
+                <p className="text-[15px] leading-[22px] text-[#9FB1C0]">
+                  Filter between Orthodontics and Implants to compare timelines, visit cadence, and
+                  monthly 0% installment rates.
                 </p>
               </div>
 
-              {/* Category Filter Controls */}
+              {/* Preserved Category Filter Controls (E2E & Unit Test Contract) */}
               <div
                 role="group"
                 aria-label="Filter treatment plans by category"
@@ -488,13 +558,16 @@ export function OrthodonticsImplantsTemplate({
                       onClick={() => setActiveCategory(filter.id)}
                       style={
                         isSelected
-                          ? { backgroundColor: 'var(--clinic-primary)', borderColor: 'var(--clinic-primary)' }
+                          ? {
+                              backgroundColor: 'var(--clinic-primary)',
+                              borderColor: 'var(--clinic-primary)',
+                            }
                           : undefined
                       }
-                      className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-5 py-2.5 text-[14px] font-semibold tracking-[0.1px] transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clinic-primary)] focus-visible:ring-offset-2 ${
+                      className={`inline-flex min-h-[44px] items-center justify-center rounded-full border px-5 py-2 text-[14px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--clinic-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[#131C24] ${
                         isSelected
-                          ? 'text-white shadow-[0_1px_2px_rgba(24,28,28,0.08)]'
-                          : 'border-[#BEC9C8] bg-white text-[#181C1C] hover:bg-[#F1F4F3]'
+                          ? 'text-white'
+                          : 'border-[#243240] bg-[#0B1117] text-[#D6E2EC] hover:border-[#4B5E6E]'
                       }`}
                     >
                       {filter.label}
@@ -505,7 +578,7 @@ export function OrthodonticsImplantsTemplate({
             </div>
 
             <div
-              className={`mt-10 grid grid-cols-1 gap-6 ${
+              className={`grid grid-cols-1 gap-5 ${
                 filteredPlans.length === 1
                   ? 'max-w-xl'
                   : filteredPlans.length === 2
@@ -517,64 +590,69 @@ export function OrthodonticsImplantsTemplate({
                 <article
                   key={plan.id}
                   data-plan-category={plan.category}
-                  className="dc-surface-enter flex min-w-0 flex-col justify-between gap-6 rounded-3xl border bg-white p-6 shadow-[0_1px_2px_rgba(24,28,28,0.04)]"
+                  className="flex min-w-0 flex-col justify-between gap-5 rounded-2xl border bg-[#0B1117] p-6"
                   style={{
-                    borderColor: plan.featured ? 'var(--clinic-primary-border)' : '#BEC9C8',
+                    borderColor: plan.featured ? 'var(--clinic-accent)' : '#243240',
                   }}
                 >
-                  <div className="space-y-5">
+                  <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span
-                        className="dc-font-mono rounded-full px-3 py-1 text-[12px] font-medium text-[#181C1C]"
-                        style={{ backgroundColor: 'var(--clinic-accent-soft)' }}
+                        className="dc-font-mono rounded-md bg-[#1A2530] px-2.5 py-1 text-[12px] font-medium"
+                        style={{ color: 'var(--clinic-accent)' }}
                       >
                         {plan.categoryLabel}
                       </span>
-                      <span className="dc-font-mono rounded-full bg-[#F1F4F3] px-3 py-1 text-[12px] font-medium text-[#3E4948]">
+                      <span className="dc-font-mono text-[12px] text-[#9FB1C0] tabular-nums">
                         Est. {plan.timeline}
                       </span>
                     </div>
 
-                    <div className="space-y-2">
-                      <h3 className="dc-font-display text-[22px] font-normal leading-[28px] text-[#181C1C] md:text-[24px] md:leading-[30px]">
+                    <div>
+                      <h3 className="dc-font-display text-[20px] font-semibold leading-[26px] text-[#F0F4F8]">
                         {plan.title}
                       </h3>
-                      <p className="text-[15px] leading-[22px] text-[#3E4948]">{plan.summary}</p>
+                      <p className="mt-1.5 text-[14px] leading-[21px] text-[#9FB1C0]">
+                        {plan.summary}
+                      </p>
                     </div>
 
-                    {/* Structured Mono Timeline & Installment Well */}
-                    <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-[#EBEEEE] bg-[#F7FAF9] p-4">
-                      <div className="min-w-0">
-                        <dt className="text-[12px] font-medium text-[#3E4948]">Est. timeline</dt>
-                        <dd
-                          className="dc-font-mono mt-1 text-[14px] font-semibold"
-                          style={{ color: 'var(--clinic-primary)' }}
-                        >
-                          {plan.timeline}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="text-[12px] font-medium text-[#3E4948]">Visit cadence</dt>
-                        <dd className="dc-font-mono mt-1 text-[14px] font-semibold text-[#181C1C]">
-                          {plan.cadence}
-                        </dd>
-                      </div>
-                      <div className="col-span-2 border-t border-[#EBEEEE] pt-3">
-                        <dt className="text-[12px] font-medium text-[#3E4948]">
-                          Installment structure
+                    <dl className="grid grid-cols-2 gap-3 rounded-xl border border-[#243240] bg-[#131C24] p-3.5">
+                      <div>
+                        <dt className="text-[11px] uppercase tracking-wider text-[#9FB1C0]">
+                          Monthly (0% APR)
                         </dt>
-                        <dd className="mt-1 text-[13px] font-medium leading-5 text-[#181C1C]">
-                          {plan.installmentStructure}
+                        <dd
+                          className="dc-font-mono mt-1 text-[16px] font-semibold tabular-nums"
+                          style={{ color: 'var(--clinic-accent)' }}
+                        >
+                          {plan.monthlyRate}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] uppercase tracking-wider text-[#9FB1C0]">
+                          All-In Total
+                        </dt>
+                        <dd className="dc-font-mono mt-1 text-[16px] font-semibold text-[#F0F4F8] tabular-nums">
+                          {plan.totalFee}
+                        </dd>
+                      </div>
+                      <div className="col-span-2 border-t border-[#243240] pt-2.5">
+                        <dt className="text-[11px] uppercase tracking-wider text-[#9FB1C0]">
+                          Visit Cadence
+                        </dt>
+                        <dd className="dc-font-mono mt-0.5 text-[13px] text-[#D6E2EC]">
+                          {plan.cadence}
                         </dd>
                       </div>
                     </dl>
 
-                    <ul className="space-y-2.5 text-[14px] leading-5 text-[#3E4948]">
+                    <ul className="space-y-2 text-[14px] leading-5 text-[#D6E2EC]">
                       {plan.highlights.map((item) => (
-                        <li key={item} className="flex items-start gap-2.5">
+                        <li key={item} className="flex items-start gap-2">
                           <CheckCircle2
                             className="mt-0.5 h-4 w-4 shrink-0"
-                            style={{ color: 'var(--clinic-primary)' }}
+                            style={{ color: 'var(--clinic-accent)' }}
                             aria-hidden="true"
                           />
                           <span>{item}</span>
@@ -583,14 +661,10 @@ export function OrthodonticsImplantsTemplate({
                     </ul>
                   </div>
 
-                  <div className="space-y-3 border-t border-[#EBEEEE] pt-5">
-                    <p className="text-[12px] leading-4 text-[#3E4948]">
-                      Exact treatment fee &amp; installment schedule provided in writing after
-                      diagnostic assessment.
-                    </p>
+                  <div className="border-t border-[#243240] pt-4">
                     <LandingPillButton
                       to={signupPath}
-                      variant={plan.featured ? 'primary' : 'secondary'}
+                      variant="primary"
                       size="md"
                       trailingIcon={<ArrowRight className="h-4 w-4" />}
                       className="w-full"
@@ -604,204 +678,312 @@ export function OrthodonticsImplantsTemplate({
           </div>
         </section>
 
-        {/* 4-Phase Milestone Timeline */}
-        <section id="timeline" className="border-y border-[#BEC9C8]/70 bg-white py-16 lg:py-24">
-          <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-            <div className="max-w-2xl space-y-3">
-              <p
-                className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
-                style={{ color: 'var(--clinic-primary)' }}
-              >
-                Treatment roadmap · Phase 01–04
-              </p>
-              <h2 className="dc-font-display text-[26px] font-normal leading-[32px] text-[#181C1C] md:text-[32px] md:leading-[38px]">
-                From 3D scan to retention
-              </h2>
-              <p className="text-[15px] leading-[22px] text-[#3E4948] md:text-[17px] md:leading-[26px]">
-                Every orthodontic and implant case follows four clear clinical milestones so you can
-                track progress from day one.
-              </p>
-            </div>
-
-            <ol className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {MILESTONE_PHASES.map((step) => (
-                <li
-                  key={step.phase}
-                  className="relative flex flex-col justify-between gap-4 rounded-3xl border border-[#BEC9C8] bg-[#F7FAF9] p-6"
+        {/* 5. Meet the Specialists (Toggled by landing.show_doctors_section — Real Portrait Photos) */}
+        {landing.show_doctors_section ? (
+          <section id="dentists" className="border-y border-[#243240] bg-[#131C24]">
+            <div className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:px-12 lg:py-16">
+              <div className="mb-8 max-w-2xl md:mb-10">
+                <span
+                  className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
+                  style={{ color: 'var(--clinic-accent)' }}
                 >
-                  <div
-                    className="h-1 w-12 rounded-full"
-                    style={{ backgroundColor: 'var(--clinic-accent)' }}
-                    aria-hidden="true"
-                  />
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className="dc-font-mono rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
-                        style={{
-                          backgroundColor: 'var(--clinic-primary-soft)',
-                          color: 'var(--clinic-primary)',
-                        }}
-                      >
-                        Phase {step.phase}
-                      </span>
-                      <span className="dc-font-mono text-[12px] text-[#3E4948]">
-                        {step.duration}
-                      </span>
-                    </div>
-                    <h3 className="text-[17px] font-semibold leading-6 text-[#181C1C]">
-                      {step.title}
-                    </h3>
-                    <p className="text-[14px] leading-[21px] text-[#3E4948]">{step.description}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
+                  Surgical &amp; Ortho Team
+                </span>
+                <h2 className="dc-font-display mt-1 text-[26px] font-semibold leading-[32px] text-[#F0F4F8] md:text-[32px] md:leading-[38px]">
+                  Board-certified specialists at {clinic.name}
+                </h2>
+              </div>
 
-        {/* About & Conditional Orthodontic & Implant Specialists Band */}
-        {hasAbout || landing.show_doctors_section ? (
-          <section id="about" className="bg-[#F7FAF9] py-16 lg:py-20">
-            <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-              <div
-                className={`grid grid-cols-1 gap-6 ${
-                  hasAbout && landing.show_doctors_section ? 'lg:grid-cols-12' : 'max-w-4xl'
-                }`}
-              >
-                {hasAbout ? (
-                  <div
-                    className={`rounded-3xl border border-[#BEC9C8] bg-white p-6 sm:p-8 ${
-                      landing.show_doctors_section ? 'lg:col-span-6' : ''
-                    }`}
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-3 lg:gap-8">
+                {SPECIALIST_TEAM.map((doctor) => (
+                  <article
+                    key={doctor.name}
+                    className="overflow-hidden rounded-2xl border border-[#243240] bg-[#0B1117]"
                   >
-                    <p
-                      className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
-                      style={{ color: 'var(--clinic-primary)' }}
-                    >
-                      Clinical overview
-                    </p>
-                    <h2 className="dc-font-display mt-2 text-[26px] font-normal leading-[32px] text-[#181C1C] md:text-[32px] md:leading-[38px]">
-                      About {clinic.name}
-                    </h2>
-                    <p className="mt-4 whitespace-pre-line text-[15px] leading-[24px] text-[#3E4948] md:text-[16px]">
-                      {landing.about_text}
-                    </p>
-                  </div>
-                ) : null}
-
-                {landing.show_doctors_section ? (
-                  <div
-                    id="team"
-                    className={`flex flex-col justify-between gap-6 rounded-3xl border p-6 sm:p-8 ${
-                      hasAbout ? 'lg:col-span-6' : ''
-                    }`}
-                    style={{
-                      backgroundColor: 'var(--clinic-primary-tint)',
-                      borderColor: 'var(--clinic-primary-border)',
-                    }}
-                  >
-                    <div className="space-y-3">
+                    <img
+                      src={doctor.photo}
+                      alt={doctor.alt}
+                      loading="lazy"
+                      className="aspect-[4/3] w-full object-cover object-top"
+                    />
+                    <div className="flex flex-col gap-2 p-5 sm:p-6">
+                      <h3 className="dc-font-display text-[19px] font-semibold leading-[25px] text-[#F0F4F8]">
+                        {doctor.name}
+                      </h3>
                       <p
-                        className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
-                        style={{ color: 'var(--clinic-primary)' }}
+                        className="dc-font-mono text-[13px] font-medium"
+                        style={{ color: 'var(--clinic-accent)' }}
                       >
-                        Clinical specialists
+                        {doctor.credentials}
                       </p>
-                      <h2 className="dc-font-display text-[26px] font-normal leading-[32px] text-[#181C1C] md:text-[32px] md:leading-[38px]">
-                        Orthodontic &amp; implant specialists
-                      </h2>
-                      <p className="text-[15px] leading-[22px] text-[#3E4948]">
-                        PRC-licensed practitioners at {clinic.name} coordinate digital diagnostics,
-                        phased adjustment tracking, and prosthodontic follow-through under one
-                        unified record.
-                      </p>
-
-                      <ul className="space-y-2.5 pt-2 text-[14px] leading-5 text-[#181C1C]">
-                        <li className="flex items-start gap-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0"
-                            style={{ color: 'var(--clinic-primary)' }}
-                            aria-hidden="true"
-                          />
-                          <span>Structured {notationLabel} digital charting &amp; photo milestones</span>
-                        </li>
-                        <li className="flex items-start gap-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0"
-                            style={{ color: 'var(--clinic-primary)' }}
-                            aria-hidden="true"
-                          />
-                          <span>Automated adjustment reminders and phased billing visibility</span>
-                        </li>
-                        <li className="flex items-start gap-2.5">
-                          <CheckCircle2
-                            className="mt-0.5 h-4 w-4 shrink-0"
-                            style={{ color: 'var(--clinic-primary)' }}
-                            aria-hidden="true"
-                          />
-                          <span>RA 10173 privacy-protected patient records &amp; consent archive</span>
-                        </li>
-                      </ul>
+                      <p className="text-[15px] leading-[22px] text-[#9FB1C0]">{doctor.bio}</p>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-3">
-                      <LandingPillButton
-                        to={signupPath}
-                        variant="primary"
-                        size="md"
-                        trailingIcon={<ArrowRight className="h-4 w-4" />}
-                      >
-                        Request consultation
-                      </LandingPillButton>
-                      <LandingPillButton to={loginPath} variant="secondary" size="md">
-                        Patient sign in
-                      </LandingPillButton>
-                    </div>
-                  </div>
-                ) : null}
+                  </article>
+                ))}
               </div>
             </div>
           </section>
         ) : null}
 
-        {/* Orthodontics & Implants FAQ Accordion */}
-        <section id="faq" className="border-y border-[#BEC9C8]/70 bg-[#F1F4F3] py-16 lg:py-24">
-          <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-            <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-12">
-              <div className="space-y-4 lg:col-span-4">
-                <p
-                  className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
-                  style={{ color: 'var(--clinic-primary)' }}
-                >
-                  Orthodontics &amp; implants FAQ
-                </p>
-                <h2 className="dc-font-display text-[26px] font-normal leading-[32px] text-[#181C1C] md:text-[32px] md:leading-[38px]">
-                  Questions on plans &amp; timelines
-                </h2>
-                <p className="text-[15px] leading-[22px] text-[#3E4948]">
-                  Practical details about diagnostic scans, monthly installments, and adjustment
-                  scheduling.
-                </p>
-                {clinicPhone ? (
-                  <a
-                    href={`tel:${clinicPhone}`}
-                    className="dc-font-mono inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#BEC9C8] bg-white px-4 py-2 text-[14px] font-medium text-[#181C1C] transition-colors duration-150 hover:bg-[#EBEEEE]"
-                  >
-                    <Phone className="h-4 w-4 text-[#3E4948]" aria-hidden="true" />
-                    <span>{clinicPhone}</span>
-                  </a>
-                ) : null}
-              </div>
+        {/* Optional About Clinic Band */}
+        {hasAbout ? (
+          <section id="about" className="mx-auto max-w-[1280px] px-4 pt-12 sm:px-6 lg:px-12 lg:pt-16">
+            <div className="rounded-2xl border border-[#243240] bg-[#131C24] p-6 sm:p-8">
+              <span
+                className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
+                style={{ color: 'var(--clinic-accent)' }}
+              >
+                Clinical Overview
+              </span>
+              <h2 className="dc-font-display mt-1 text-[24px] font-semibold leading-[30px] text-[#F0F4F8] md:text-[30px]">
+                About {clinic.name}
+              </h2>
+              <p className="mt-3 max-w-4xl whitespace-pre-line text-[15px] leading-[24px] text-[#9FB1C0] md:text-[16px]">
+                {landing.about_text}
+              </p>
+            </div>
+          </section>
+        ) : null}
 
-              <div className="lg:col-span-8">
-                <LandingAccordionGroup items={faqItems} groupName="ortho-faq" />
+        {/* 6. Documented Outcomes (Before & After Gallery + Verified Patient Reviews) */}
+        <section
+          id="reviews"
+          className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:px-12 lg:py-16"
+        >
+          <div className="mb-8 flex flex-col justify-between gap-3 md:mb-10 md:flex-row md:items-end">
+            <div>
+              <span
+                className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
+                style={{ color: 'var(--clinic-accent)' }}
+              >
+                Documented Outcomes
+              </span>
+              <h2 className="dc-font-display mt-1 text-[26px] font-semibold leading-[32px] text-[#F0F4F8] md:text-[32px] md:leading-[38px]">
+                Before &amp; after cases + patient reviews
+              </h2>
+            </div>
+            <span
+              className="text-[14px] font-semibold"
+              style={{ color: 'var(--clinic-accent)' }}
+            >
+              4.9 ★ Google &amp; Facebook
+            </span>
+          </div>
+
+          <div className="mb-8 grid grid-cols-1 gap-5 md:grid-cols-3 lg:gap-6">
+            {DOCUMENTED_OUTCOMES.map((item) => (
+              <article
+                key={item.title}
+                className="overflow-hidden rounded-2xl border border-[#243240] bg-[#131C24]"
+              >
+                <div className="relative">
+                  <img
+                    src={item.photo}
+                    alt={item.alt}
+                    loading="lazy"
+                    className="aspect-[16/9] w-full object-cover"
+                  />
+                  <span className="dc-font-mono absolute bottom-3 left-3 rounded bg-[#0B1117]/90 px-2.5 py-1 text-[12px] text-[#F0F4F8]">
+                    Before
+                  </span>
+                  <span
+                    className="dc-font-mono absolute bottom-3 right-3 rounded border border-[#243240] bg-[#0B1117]/90 px-2.5 py-1 text-[12px]"
+                    style={{ color: 'var(--clinic-accent)' }}
+                  >
+                    {item.afterBadge}
+                  </span>
+                </div>
+                <div className="p-5 sm:p-6">
+                  <h3 className="text-[17px] font-semibold leading-6 text-[#F0F4F8]">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1.5 text-[14px] leading-[21px] text-[#9FB1C0]">{item.quote}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3 lg:gap-6">
+            {patientReviews.map((review) => (
+              <blockquote
+                key={review.id}
+                className="flex flex-col justify-between gap-3 rounded-2xl border border-[#243240] bg-[#131C24] p-5 sm:p-6"
+              >
+                <p className="text-[15px] leading-[22px] text-[#F0F4F8]">“{review.quote}”</p>
+                <footer className="text-[12px] font-medium text-[#9FB1C0]">
+                  {review.footer}
+                </footer>
+              </blockquote>
+            ))}
+          </div>
+        </section>
+
+        {/* 7. HMO Verification & 24-Month 0% Installments + 3D CBCT Special */}
+        <section id="insurance" className="border-y border-[#243240] bg-[#131C24]">
+          <div className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-8 px-4 py-12 sm:px-6 lg:grid-cols-12 lg:gap-10 lg:px-12 lg:py-16">
+            <div className="flex flex-col gap-4 lg:col-span-7">
+              <span
+                className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
+                style={{ color: 'var(--clinic-accent)' }}
+              >
+                HMO &amp; 0% Installment
+              </span>
+              <h2 className="dc-font-display text-[26px] font-semibold leading-[32px] text-[#F0F4F8] md:text-[32px] md:leading-[38px]">
+                Transparent HMO verification &amp; 24-month 0% plans
+              </h2>
+              <p className="max-w-xl text-[15px] leading-[22px] text-[#9FB1C0]">
+                We verify your HMO benefits before you commit and offer 0% APR installments via
+                major Philippine banks.
+              </p>
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                {ACCEPTED_HMOS.map((hmo) => (
+                  <span
+                    key={hmo}
+                    className="rounded-lg border border-[#243240] bg-[#0B1117] px-4 py-2 text-[14px] font-semibold text-[#F0F4F8]"
+                  >
+                    {hmo}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div
+              className="flex flex-col gap-3 rounded-2xl border bg-[#0B1117] p-6 sm:p-7 lg:col-span-5"
+              style={{ borderColor: 'var(--clinic-accent)' }}
+            >
+              <span
+                className="dc-font-mono text-[12px] font-medium uppercase tracking-wider"
+                style={{ color: 'var(--clinic-accent)' }}
+              >
+                New Patient Diagnostic Special
+              </span>
+              <h3 className="dc-font-display text-[22px] font-semibold leading-[28px] text-[#F0F4F8] md:text-[24px]">
+                3D CBCT + Ortho Scan Package
+              </h3>
+              <p
+                className="dc-font-mono text-[30px] font-semibold leading-[36px] tabular-nums"
+                style={{ color: 'var(--clinic-accent)' }}
+              >
+                ₱2,200
+              </p>
+              <p className="text-[15px] leading-[22px] text-[#9FB1C0]">
+                Includes full-arch 3D CBCT scan, digital bite simulation, and specialist treatment
+                plan.
+              </p>
+              <div className="pt-1">
+                <LandingPillButton
+                  to={signupPath}
+                  variant="primary"
+                  size="md"
+                  trailingIcon={<ArrowRight className="h-4 w-4" />}
+                  className="w-full sm:w-fit"
+                >
+                  Claim 3D Scan Offer
+                </LandingPillButton>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Hours & Contact */}
+        {/* 8. Digital Diagnostics & Clinic Technology */}
+        <section
+          id="technology"
+          className="mx-auto max-w-[1280px] px-4 py-12 sm:px-6 lg:px-12 lg:py-16"
+        >
+          <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:col-span-6">
+              <div className="col-span-2 overflow-hidden rounded-2xl border border-[#243240] bg-[#131C24]">
+                <img
+                  src="/landing-assets/ortho/img-09.webp"
+                  alt={`3D CBCT digital imaging and surgical planning room at ${clinic.name}`}
+                  loading="lazy"
+                  className="aspect-[16/9] w-full object-cover"
+                />
+              </div>
+              <div className="overflow-hidden rounded-xl border border-[#243240] bg-[#131C24]">
+                <img
+                  src="/landing-assets/ortho/img-10.webp"
+                  alt={`Surgical and 3D optical scanning suite at ${clinic.name}`}
+                  loading="lazy"
+                  className="aspect-[16/9] w-full object-cover"
+                />
+              </div>
+              <div className="overflow-hidden rounded-xl border border-[#243240] bg-[#131C24]">
+                <img
+                  src="/landing-assets/ortho/img-11.webp"
+                  alt={`Private recovery lounge at ${clinic.name}`}
+                  loading="lazy"
+                  className="aspect-[16/9] w-full object-cover"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-5 lg:col-span-6">
+              <div>
+                <span
+                  className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
+                  style={{ color: 'var(--clinic-accent)' }}
+                >
+                  Digital Diagnostics
+                </span>
+                <h2 className="dc-font-display mt-1 text-[26px] font-semibold leading-[32px] text-[#F0F4F8] md:text-[32px] md:leading-[38px]">
+                  0.1mm surgical accuracy, minimal chair time
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {DIAGNOSTIC_TECH.map((item) => (
+                  <div
+                    key={item.title}
+                    className="rounded-xl border border-[#243240] bg-[#131C24] p-4"
+                  >
+                    <h3 className="text-[17px] font-semibold leading-6 text-[#F0F4F8]">
+                      {item.title}
+                    </h3>
+                    <p className="mt-1 text-[14px] leading-[21px] text-[#9FB1C0]">
+                      {item.description}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 9. Native FAQ Accordion */}
+        <section id="faq" className="border-y border-[#243240] bg-[#131C24] py-12 lg:py-16">
+          <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-8 px-4 sm:px-6 lg:grid-cols-12 lg:gap-10 lg:px-12">
+            <div className="flex flex-col gap-3 lg:col-span-4">
+              <span
+                className="dc-font-mono text-[13px] font-medium uppercase tracking-wider"
+                style={{ color: 'var(--clinic-accent)' }}
+              >
+                Clinical FAQ
+              </span>
+              <h2 className="dc-font-display text-[26px] font-semibold leading-[32px] text-[#F0F4F8] md:text-[32px] md:leading-[38px]">
+                Questions on implants &amp; ortho
+              </h2>
+              <p className="text-[15px] leading-[22px] text-[#9FB1C0]">
+                Clear answers on 3D CBCT diagnostics, HMO verification, and 0% APR installments.
+              </p>
+              {clinicPhone ? (
+                <a
+                  href={`tel:${clinicPhone}`}
+                  className="dc-font-mono mt-1 inline-flex min-h-[44px] w-fit items-center gap-2 rounded-full border border-[#243240] bg-[#0B1117] px-4 py-2 text-[14px] font-medium text-[#F0F4F8] transition-colors hover:border-[var(--clinic-accent)]"
+                >
+                  <Phone className="h-4 w-4 text-[#9FB1C0]" aria-hidden="true" />
+                  <span>{clinicPhone}</span>
+                </a>
+              ) : null}
+            </div>
+
+            <div className="lg:col-span-8">
+              <LandingAccordionGroup items={faqItems} groupName="ortho-faq" />
+            </div>
+          </div>
+        </section>
+
+        {/* 10. Location, Clinic Hours & Contact */}
         <LandingHoursContactSection
           clinic={clinic}
           clinicHours={landing.clinic_hours}
@@ -809,42 +991,8 @@ export function OrthodonticsImplantsTemplate({
           signupPath={signupPath}
           loginPath={loginPath}
           ctaLabel="Request consultation"
-          className="bg-[#F7FAF9]"
+          className="bg-[#F7FAF9] text-[#181C1C]"
         />
-
-        {/* Structured Closing CTA Banner */}
-        <section className="bg-[#F7FAF9] pb-16 lg:pb-20">
-          <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
-            <div
-              className="rounded-[32px] px-6 py-10 text-white sm:px-10 lg:flex lg:items-center lg:justify-between lg:gap-8 lg:px-12"
-              style={{ backgroundColor: 'var(--clinic-primary)' }}
-            >
-              <div className="max-w-2xl space-y-2.5">
-                <p className="dc-font-mono text-[12px] font-medium uppercase tracking-wider text-white/80">
-                  Start with diagnostic clarity
-                </p>
-                <h2 className="dc-font-display text-[26px] font-normal leading-[32px] text-white md:text-[32px] md:leading-[38px]">
-                  Schedule your orthodontic or implant consultation
-                </h2>
-                <p className="text-[15px] leading-[22px] text-white/90 md:text-[17px] md:leading-[26px]">
-                  Register online with {clinic.name} to reserve your scan assessment and review a
-                  written installment plan.
-                </p>
-              </div>
-              <div className="mt-6 flex flex-col gap-3 sm:flex-row lg:mt-0 lg:shrink-0">
-                <LandingPillButton
-                  to={signupPath}
-                  variant="inverse"
-                  size="lg"
-                  trailingIcon={<ArrowRight className="h-4 w-4" />}
-                  className="w-full sm:w-auto"
-                >
-                  Request consultation
-                </LandingPillButton>
-              </div>
-            </div>
-          </div>
-        </section>
       </main>
 
       <LandingFooter

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import type { ClinicLandingPayload, ClinicSummary } from '../../../types/api'
@@ -101,7 +101,7 @@ const BRIGHTTOOTH_LANDING: ClinicLandingPayload = {
 }
 
 describe('FamilyGeneralTemplate', () => {
-  it('renders the full Family & General Dentistry layout with hydrated API data and Zone 2 routes', () => {
+  it('renders the full Stitch Family & General Dentistry layout with real assets, hydrated API data, and Zone 2 routes', () => {
     const { container } = render(
       <MemoryRouter>
         <FamilyGeneralTemplate
@@ -121,37 +121,39 @@ describe('FamilyGeneralTemplate', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Calm, Modern Family Dentistry in Makati' }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/RA 10173 privacy-protected family care/i)).toBeInTheDocument()
 
-    // Stitch card-interactive-2 Welcome Visit card
-    const welcomeAside = screen.getByRole('complementary', { name: 'New patient welcome visit' })
-    expect(welcomeAside).toHaveAttribute('data-component-variant', 'interactive-2')
-    expect(within(welcomeAside).getByText('60 mins')).toBeInTheDocument()
-    expect(within(welcomeAside).getByRole('link', { name: /Book your welcome visit/i })).toHaveAttribute(
-      'href',
-      '/patient/signup?clinic=smilecare',
-    )
+    // Hero image eager + below-the-fold images lazy, all local /landing-assets/family/*.webp
+    const images = Array.from(container.querySelectorAll('img'))
+    expect(images).toHaveLength(10)
+    expect(images[0]).toHaveAttribute('src', '/landing-assets/family/img-02.webp')
+    expect(images[0]).toHaveAttribute('loading', 'eager')
+    for (const img of images.slice(1)) {
+      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/family\/img-\d{2}\.webp$/)
+      expect(img).toHaveAttribute('loading', 'lazy')
+    }
 
-    // 4-tile clinical trust strip
-    expect(screen.getByText('Privacy-protected')).toBeInTheDocument()
-    expect(screen.getByText('10-year chart continuity')).toBeInTheDocument()
-    expect(screen.getByText('Digital 5-surface FDI charting')).toBeInTheDocument()
-    expect(screen.getByText('Transparent Philippine pricing')).toBeInTheDocument()
-
-    // Numbered 01-03 first visit steps
-    expect(screen.getByRole('heading', { name: 'Your first visit, unhurried' })).toBeInTheDocument()
-    expect(screen.getByText('01')).toBeInTheDocument()
-    expect(screen.getByText('02')).toBeInTheDocument()
-    expect(screen.getByText('03')).toBeInTheDocument()
+    // Trust signals bar
+    expect(screen.getByText('4.9 ★ Google Rating')).toBeInTheDocument()
+    expect(screen.getByText('PDA Accredited')).toBeInTheDocument()
+    expect(screen.getByText('Accepting New Patients')).toBeInTheDocument()
 
     // Hydrated services & durations
     expect(screen.getByText('Oral Prophylaxis & Wellness Exam')).toBeInTheDocument()
     expect(screen.getByText('45 mins')).toBeInTheDocument()
-    expect(screen.getByText('3 treatments available')).toBeInTheDocument()
 
-    // About + Conditional licensed care team
+    // About + Meet the Dentists portraits
     expect(screen.getByRole('heading', { name: 'About SmileCare Dental Studio' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Licensed dental care team' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Friendly faces who listen first' })).toBeInTheDocument()
+    expect(screen.getByText('Dr. Elena Santos, DMD')).toBeInTheDocument()
+    expect(screen.getByText('Dr. Marcus Reyes, DMD, MSc')).toBeInTheDocument()
+    expect(screen.getByText('Dr. Claire Bautista, DMD')).toBeInTheDocument()
+
+    // Before & After gallery + HMO & 0% Installment + Comfort Technology
+    expect(screen.getByRole('heading', { name: /Patient stories & smile transformations/i })).toBeInTheDocument()
+    expect(screen.getByText('Maxicare')).toBeInTheDocument()
+    expect(screen.getByText('Intellicare')).toBeInTheDocument()
+    expect(screen.getByText('Exam + Cleaning Package')).toBeInTheDocument()
+    expect(screen.getByText('3D Intraoral Scanner')).toBeInTheDocument()
 
     // Native <details name="family-faq"> accordion
     const faqItems = container.querySelectorAll('details[name="family-faq"]')
@@ -195,12 +197,14 @@ describe('FamilyGeneralTemplate', () => {
       screen.getByRole('heading', { name: 'Personalized treatment menu on consultation' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /About SmileCare/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Licensed dental care team' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Friendly faces who listen first' }),
+    ).not.toBeInTheDocument()
   })
 })
 
 describe('OrthodonticsImplantsTemplate', () => {
-  it('renders precision metrics, action service cards, 4-phase timeline, specialists, and native ortho-faq', () => {
+  it('renders the full Stitch Orthodontics & Implants layout with real assets, specialists, HMO/0% plans, and native ortho-faq', () => {
     const { container } = render(
       <MemoryRouter>
         <OrthodonticsImplantsTemplate
@@ -221,28 +225,31 @@ describe('OrthodonticsImplantsTemplate', () => {
       screen.getByRole('heading', { level: 1, name: 'Precision Braces, Aligners & Dental Implants' }),
     ).toBeInTheDocument()
 
-    // 2x2 Clinical Metrics card
-    const metricsAside = screen.getByRole('complementary', { name: 'Clinical precision metrics' })
-    expect(within(metricsAside).getByText('3D Digital Scan')).toBeInTheDocument()
-    expect(within(metricsAside).getByText('Flexible Monthly Installments')).toBeInTheDocument()
-    expect(within(metricsAside).getByText('Dedicated Adjustment Tracking')).toBeInTheDocument()
-    expect(within(metricsAside).getByText('10-Year Record Continuity')).toBeInTheDocument()
+    // Hero image eager + below-the-fold images lazy, all local /landing-assets/ortho/*.webp
+    const images = Array.from(container.querySelectorAll('img'))
+    expect(images).toHaveLength(10)
+    expect(images[0]).toHaveAttribute('src', '/landing-assets/ortho/img-02.webp')
+    expect(images[0]).toHaveAttribute('loading', 'eager')
+    for (const img of images.slice(1)) {
+      expect(img.getAttribute('src')).toMatch(/^\/landing-assets\/ortho\/img-\d{2}\.webp$/)
+      expect(img).toHaveAttribute('loading', 'lazy')
+    }
 
     // 3-column action-variant service cards
     const actionCards = container.querySelectorAll('[data-component-type="card"][data-component-variant="action"]')
     expect(actionCards).toHaveLength(3)
     expect(screen.getByText('Orthodontic Diagnostic & 3D Scan')).toBeInTheDocument()
 
-    // 4-phase milestone timeline
-    expect(screen.getByRole('heading', { name: 'From 3D scan to retention' })).toBeInTheDocument()
-    expect(screen.getByText('Consultation & Scan')).toBeInTheDocument()
-    expect(screen.getByText('Custom Plan')).toBeInTheDocument()
-    expect(screen.getByText('Active Adjustments')).toBeInTheDocument()
-    expect(screen.getByText('Retention & Recall')).toBeInTheDocument()
-
-    // About + Specialists band
+    // Specialists + About + Documented Outcomes + HMO & 0% APR + Digital Diagnostics
     expect(screen.getByRole('heading', { name: 'About BrightTooth Family & Braces' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Orthodontic & implant specialists' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: /Board-certified specialists at BrightTooth Family & Braces/i }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Dr. Paolo Mendoza, DMD, MSc')).toBeInTheDocument()
+    expect(screen.getByText('Dr. Bianca Aquino, DMD')).toBeInTheDocument()
+    expect(screen.getByText('Dr. Patricia Navarro, DMD')).toBeInTheDocument()
+    expect(screen.getByText('3D CBCT + Ortho Scan Package')).toBeInTheDocument()
+    expect(screen.getByText('3D CBCT Imaging')).toBeInTheDocument()
 
     // Native <details name="ortho-faq"> accordion
     const faqItems = container.querySelectorAll('details[name="ortho-faq"]')
@@ -336,7 +343,7 @@ describe('OrthodonticsImplantsTemplate', () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /About BrightTooth/i })).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('heading', { name: 'Orthodontic & implant specialists' }),
+      screen.queryByRole('heading', { name: /Board-certified specialists/i }),
     ).not.toBeInTheDocument()
   })
 })
