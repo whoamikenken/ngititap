@@ -77,6 +77,65 @@ describe('ClinicLandingRenderer theme sanitization & 404 handling', () => {
     expect(themedRoot?.style.getPropertyValue('--clinic-primary')).toBe('#0F766E')
     expect(themedRoot?.style.getPropertyValue('--clinic-accent')).toBe('#14B8A6')
     expect(themedRoot?.className).toContain('font-clinic-inter')
+    expect(container.querySelector('[data-landing-template="classic"]')).not.toBeNull()
+  })
+
+  it('lazy-loads the configured template with alata-instrument typography and shows all 4 demo clinics in localhost preview', async () => {
+    const payload: ClinicLandingResponse = {
+      clinic: {
+        id: '00000000-0000-0000-0000-000000000003',
+        slug: 'lumina',
+        name: 'Lumina Aesthetic & Cosmetic Dentistry',
+        default_tooth_notation: 'fdi',
+        plan_tier: 'clinic',
+      },
+      landing: {
+        theme_tokens: {
+          primary: '#1E293B',
+          accent: '#C2854C',
+          font: 'alata-instrument',
+          template: 'cosmetic_aesthetic',
+        },
+        hero_title: 'Bespoke Smile Design & Aesthetic Dentistry in BGC',
+        hero_subtitle: 'Handcrafted porcelain veneers and minimally invasive care.',
+        about_text: null,
+        services: [],
+        clinic_hours: [],
+        contact_info: {},
+        show_doctors_section: true,
+        updated_at: null,
+      },
+    }
+
+    vi.spyOn(api, 'fetchClinicLanding').mockResolvedValueOnce(payload)
+
+    const { container } = renderLanding('/?clinic=lumina')
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Bespoke Smile Design & Aesthetic Dentistry in BGC',
+      }),
+    ).toBeInTheDocument()
+
+    const themedRoot = container.querySelector<HTMLElement>('[style*="--clinic-primary"]')
+    expect(themedRoot?.className).toContain('font-clinic-alata-instrument')
+    expect(themedRoot?.className).toContain('dc-landing-scope')
+    expect(container.querySelector('[data-landing-template="cosmetic_aesthetic"]')).not.toBeNull()
+
+    expect(screen.getByRole('link', { name: 'smilecare' })).toHaveAttribute(
+      'href',
+      '/?clinic=smilecare',
+    )
+    expect(screen.getByRole('link', { name: 'brighttooth' })).toHaveAttribute(
+      'href',
+      '/?clinic=brighttooth',
+    )
+    expect(screen.getByRole('link', { name: 'lumina' })).toHaveAttribute('href', '/?clinic=lumina')
+    expect(screen.getByRole('link', { name: 'littlesmiles' })).toHaveAttribute(
+      'href',
+      '/?clinic=littlesmiles',
+    )
   })
 
   it('renders a clean 404 Clinic Not Found alert when the clinic does not exist', async () => {

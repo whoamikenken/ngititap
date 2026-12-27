@@ -1,10 +1,25 @@
-export type AllowedClinicFont = 'inter' | 'plus-jakarta' | 'dm-sans' | 'lora'
+export type AllowedClinicFont =
+  | 'inter'
+  | 'plus-jakarta'
+  | 'dm-sans'
+  | 'lora'
+  | 'alata-instrument'
+
+export type AllowedClinicTemplate =
+  | 'classic'
+  | 'family_general'
+  | 'cosmetic_aesthetic'
+  | 'orthodontics_implants'
+  | 'pediatric_care'
 
 export interface ThemeTokens {
   primary: string
   accent: string
   font: AllowedClinicFont
+  template?: AllowedClinicTemplate
 }
+
+export type ClinicThemeTokens = ThemeTokens
 
 export interface ClinicServiceItem {
   name: string

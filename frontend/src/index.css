@@ -5,22 +5,126 @@
   --font-plus-jakarta: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-dm-sans: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-lora: 'Lora', Georgia, Cambria, 'Times New Roman', serif;
+  --font-alata: 'Alata', 'Instrument Sans', system-ui, sans-serif;
+  --font-instrument: 'Instrument Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-red-hat-mono: 'Red Hat Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .font-clinic-inter {
-  font-family: var(--font-inter);
+  --clinic-font-display: var(--font-inter);
+  --clinic-font-body: var(--font-inter);
+  --clinic-font-mono: var(--font-red-hat-mono);
+  font-family: var(--clinic-font-body);
 }
 
 .font-clinic-plus-jakarta {
-  font-family: var(--font-plus-jakarta);
+  --clinic-font-display: var(--font-plus-jakarta);
+  --clinic-font-body: var(--font-plus-jakarta);
+  --clinic-font-mono: var(--font-red-hat-mono);
+  font-family: var(--clinic-font-body);
 }
 
 .font-clinic-dm-sans {
-  font-family: var(--font-dm-sans);
+  --clinic-font-display: var(--font-dm-sans);
+  --clinic-font-body: var(--font-dm-sans);
+  --clinic-font-mono: var(--font-red-hat-mono);
+  font-family: var(--clinic-font-body);
 }
 
 .font-clinic-lora {
-  font-family: var(--font-lora);
+  --clinic-font-display: var(--font-lora);
+  --clinic-font-body: var(--font-lora);
+  --clinic-font-mono: var(--font-red-hat-mono);
+  font-family: var(--clinic-font-body);
+}
+
+.font-clinic-alata-instrument {
+  --clinic-font-display: var(--font-alata);
+  --clinic-font-body: var(--font-instrument);
+  --clinic-font-mono: var(--font-red-hat-mono);
+  font-family: var(--clinic-font-body);
+}
+
+.font-clinic-alata-instrument :where(h1, h2) {
+  font-family: var(--clinic-font-display);
+}
+
+.dc-font-display {
+  font-family: var(--clinic-font-display, var(--font-alata));
+}
+
+.dc-font-body {
+  font-family: var(--clinic-font-body, var(--font-instrument));
+}
+
+.dc-font-mono {
+  font-family: var(--clinic-font-mono, var(--font-red-hat-mono));
+  font-variant-numeric: tabular-nums;
+}
+
+/* Zone 1 Dental Care Design System tonal surface & safe tenant color bridge */
+.dc-landing-scope {
+  --dc-bg: #f7faf9;
+  --dc-surface: #f7faf9;
+  --dc-surface-lowest: #ffffff;
+  --dc-surface-low: #f1f4f3;
+  --dc-surface-container: #ebeeee;
+  --dc-surface-high: #e6e9e8;
+  --dc-surface-highest: #e0e3e2;
+  --dc-surface-variant: #dae5e4;
+  --dc-on-surface: #181c1c;
+  --dc-on-surface-variant: #3e4948;
+  --dc-outline: #6e7979;
+  --dc-outline-variant: #bec9c8;
+  --dc-inverse-surface: #2d3131;
+  --dc-inverse-on-surface: #eef1f0;
+
+  --dc-motion-state: 150ms;
+  --dc-motion-enter: 250ms;
+  --dc-ease-state: ease-out;
+  --dc-ease-enter: cubic-bezier(0.2, 0, 0, 1);
+
+  --clinic-primary-hover: color-mix(in srgb, var(--clinic-primary, #005454) 86%, #ffffff);
+  --clinic-primary-deep: color-mix(in srgb, var(--clinic-primary, #005454) 80%, #0b1414);
+  --clinic-primary-soft: color-mix(in srgb, var(--clinic-primary, #005454) 10%, #ffffff);
+  --clinic-primary-tint: color-mix(in srgb, var(--clinic-primary, #005454) 16%, #f7faf9);
+  --clinic-primary-border: color-mix(in srgb, var(--clinic-primary, #005454) 26%, #bec9c8);
+
+  --clinic-accent-soft: color-mix(in srgb, var(--clinic-accent, #14b8a6) 16%, #ffffff);
+  --clinic-accent-tint: color-mix(in srgb, var(--clinic-accent, #14b8a6) 24%, #f7faf9);
+  --clinic-accent-ink: color-mix(in srgb, var(--clinic-accent, #14b8a6) 45%, #181c1c);
+}
+
+.dc-btn-primary {
+  background-color: var(--clinic-primary, #005454);
+  color: #ffffff;
+  transition:
+    background-color var(--dc-motion-state, 150ms) var(--dc-ease-state, ease-out),
+    transform var(--dc-motion-state, 150ms) var(--dc-ease-state, ease-out),
+    opacity var(--dc-motion-state, 150ms) var(--dc-ease-state, ease-out);
+}
+
+.dc-btn-primary:hover:not(:disabled) {
+  background-color: var(--clinic-primary-hover, #0f6e6e);
+}
+
+.dc-surface-enter {
+  transition:
+    opacity var(--dc-motion-enter, 250ms) var(--dc-ease-enter, cubic-bezier(0.2, 0, 0, 1)),
+    transform var(--dc-motion-enter, 250ms) var(--dc-ease-enter, cubic-bezier(0.2, 0, 0, 1)),
+    background-color var(--dc-motion-state, 150ms) var(--dc-ease-state, ease-out),
+    border-color var(--dc-motion-state, 150ms) var(--dc-ease-state, ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-landing-scope *,
+  .dc-landing-scope *::before,
+  .dc-landing-scope *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Accessible post-interaction validation cues */

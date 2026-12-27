@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  LayoutTemplate,
   Palette,
   Phone,
   Plus,
@@ -15,9 +16,15 @@ import {
 import { type FormEvent, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiRequestError, fetchClinicLanding, updateClinicLandingConfig } from '../../lib/api'
-import { sanitizeFontToken, sanitizeHexColor, withTenantPath } from '../../lib/tenant'
+import {
+  sanitizeFontToken,
+  sanitizeHexColor,
+  sanitizeTemplateToken,
+  withTenantPath,
+} from '../../lib/tenant'
 import type {
   AllowedClinicFont,
+  AllowedClinicTemplate,
   ClinicHoursItem,
   ClinicLandingResponse,
   ClinicServiceItem,
@@ -42,6 +49,7 @@ interface HoursRowDraft {
 }
 
 interface LandingDraft {
+  template: AllowedClinicTemplate
   primaryHex: string
   accentHex: string
   font: AllowedClinicFont
@@ -58,7 +66,67 @@ interface LandingDraft {
 
 const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/
 
+const TEMPLATE_OPTIONS: readonly {
+  value: AllowedClinicTemplate
+  label: string
+  specialty: string
+  description: string
+  swatchPrimary: string
+  swatchAccent: string
+}[] = [
+  {
+    value: 'classic',
+    label: 'Classic',
+    specialty: 'General purpose',
+    description:
+      'Clean single-column clinic overview with a gradient hero banner, treatment cards, and hours & contact directory.',
+    swatchPrimary: '#0F766E',
+    swatchAccent: '#14B8A6',
+  },
+  {
+    value: 'family_general',
+    label: 'Family & General Dentistry',
+    specialty: 'Warm neighborhood care',
+    description:
+      'Sunlit split hero, 3-step first visit guide, reassurance trust strip, and calm family FAQ accordion.',
+    swatchPrimary: '#005454',
+    swatchAccent: '#14B8A6',
+  },
+  {
+    value: 'cosmetic_aesthetic',
+    label: 'Cosmetic & Aesthetic Dentistry',
+    specialty: 'Editorial studio',
+    description:
+      'Refined gallery layout with a dark studio showcase, numbered signature treatments, and 4-step smile journey.',
+    swatchPrimary: '#1E293B',
+    swatchAccent: '#C2854C',
+  },
+  {
+    value: 'orthodontics_implants',
+    label: 'Orthodontics & Implants',
+    specialty: 'Precision & clarity',
+    description:
+      'Structured clinical grid with interactive plan comparison tabs, treatment milestones, and tabular metrics.',
+    swatchPrimary: '#4338CA',
+    swatchAccent: '#F59E0B',
+  },
+  {
+    value: 'pediatric_care',
+    label: 'Pediatric Dental Care',
+    specialty: 'Tear-free & parent-friendly',
+    description:
+      'Soft welcoming hero, interactive Ages 1–12 first visit guide, comfort pillars, and guardian-friendly FAQ.',
+    swatchPrimary: '#0F6E6E',
+    swatchAccent: '#D97757',
+  },
+]
+
 const FONT_OPTIONS: { value: AllowedClinicFont; label: string; sample: string }[] = [
+  {
+    value: 'alata-instrument',
+    label: 'Alata + Instrument Sans',
+    sample: 'Dental Care Default',
+  },
   { value: 'plus-jakarta', label: 'Plus Jakarta Sans', sample: 'Modern & friendly sans-serif' },
   { value: 'inter', label: 'Inter', sample: 'Crisp clinical clarity' },
   { value: 'dm-sans', label: 'DM Sans', sample: 'Geometric & warm' },
@@ -72,6 +140,7 @@ function makeRowId(prefix: string): string {
 function buildDraftFromResponse(data: ClinicLandingResponse | undefined): LandingDraft {
   const landing = data?.landing
   return {
+    template: sanitizeTemplateToken(landing?.theme_tokens.template),
     primaryHex: sanitizeHexColor(landing?.theme_tokens.primary, '#0F766E'),
     accentHex: sanitizeHexColor(landing?.theme_tokens.accent, '#14B8A6'),
     font: sanitizeFontToken(landing?.theme_tokens.font),
@@ -140,6 +209,7 @@ export function LandingBuilderPanel({ token, clinicSlug }: LandingBuilderPanelPr
 
       return updateClinicLandingConfig(token, clinicSlug, {
         theme_tokens: {
+          template: current.template,
           primary: current.primaryHex.trim().toUpperCase(),
           accent: current.accentHex.trim().toUpperCase(),
           font: current.font,
@@ -273,6 +343,93 @@ export function LandingBuilderPanel({ token, clinicSlug }: LandingBuilderPanelPr
           <span>{validationError}</span>
         </div>
       )}
+
+      {/* Section 0: Landing Page Template Selector */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+              <LayoutTemplate className="h-4 w-4 text-teal-700" aria-hidden="true" />
+              Landing Page Template
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Choose an allowlisted specialty layout for your Zone 1 public clinic homepage. All
+              patient registration &amp; sign-in flows remain safely locked in Zone 2.
+            </p>
+          </div>
+          <a
+            href={withTenantPath('/', clinicSlug)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            Open Live Page
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </a>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Landing Page Template"
+          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+        >
+          {TEMPLATE_OPTIONS.map((option) => {
+            const isActive = current.template === option.value
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() =>
+                  patchDraft((prev) => ({
+                    ...prev,
+                    template: option.value,
+                  }))
+                }
+                className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition-colors ${
+                  isActive
+                    ? 'border-teal-700 bg-teal-50/50 ring-2 ring-teal-700/20'
+                    : 'border-slate-200 bg-slate-50/40 hover:border-slate-300 hover:bg-white'
+                }`}
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-1.5" aria-hidden="true">
+                      <span
+                        className="h-4 w-4 rounded-full border border-slate-300/70"
+                        style={{ backgroundColor: option.swatchPrimary }}
+                      />
+                      <span
+                        className="h-4 w-4 rounded-full border border-slate-300/70"
+                        style={{ backgroundColor: option.swatchAccent }}
+                      />
+                    </div>
+                    {isActive ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-teal-700 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        Active
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        {option.specialty}
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">{option.label}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                      {option.description}
+                    </p>
+                  </div>
+                </div>
+
+                <p className="font-mono text-[11px] text-slate-500">{option.value}</p>
+              </button>
+            )
+          })}
+        </div>
+      </section>
 
       {/* Section 1: Theme Tokens */}
       <section className="rounded-xl border border-slate-200 bg-slate-50/50 p-5 space-y-4">

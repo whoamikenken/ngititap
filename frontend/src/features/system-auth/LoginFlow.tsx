@@ -144,6 +144,8 @@ export function LoginFlow() {
             <p className="font-semibold text-slate-800">Local Demo Clinic Owners (Password: password)</p>
             <p>SmileCare: <code>admin@smilecare.com</code></p>
             <p>BrightTooth: <code>admin@brighttooth.com</code></p>
+            <p>Lumina: <code>admin@lumina.com</code></p>
+            <p>LittleSmiles: <code>admin@littlesmiles.com</code></p>
           </div>
 
           <p className="mt-5 text-center text-xs text-slate-600">

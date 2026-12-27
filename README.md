@@ -46,7 +46,7 @@ php artisan migrate --database=pgsql_migrations
 # Initialize the private MinIO S3 bucket (`ngititap-private`)
 php artisan storage:init-private-bucket
 
-# Seed demo clinics (smilecare & brighttooth)
+# Seed demo clinics (smilecare, brighttooth, lumina & littlesmiles)
 php artisan db:seed
 
 # Run automated tests (including PostgreSQL RLS isolation tests as ngititap_app)
@@ -72,20 +72,30 @@ npm run dev
 
 ---
 
-## Testing Multi-Tenancy Locally (`smilecare` vs `brighttooth`)
+## Testing Multi-Tenancy Locally (`smilecare`, `brighttooth`, `lumina`, `littlesmiles`)
 
-Both clinics are seeded by `DatabaseSeeder`. You can switch tenants either with `?clinic=<slug>` on `localhost:5173` (zero `/etc/hosts` config) or with wildcard subdomains via `lvh.me`:
+All four demo clinics are seeded by `DatabaseSeeder`, each showcasing a distinct Zone 1 landing template. You can switch tenants either with `?clinic=<slug>` on `localhost:5173` (zero `/etc/hosts` config) or with wildcard subdomains via `lvh.me`:
 
 ### Query Parameter Mode (Instant on `localhost`)
-- **SmileCare Dental Studio (Teal theme, Reverse Trial)**:
+- **SmileCare Dental Studio (`family_general` template, Teal theme, Reverse Trial)**:
   - Landing (Zone 1): `http://localhost:5173/?clinic=smilecare`
   - Locked Patient Signup (Zone 2): `http://localhost:5173/patient/signup?clinic=smilecare`
   - Staff Login (Zone 2): `http://localhost:5173/login?clinic=smilecare` (`admin@smilecare.com` / `password`)
-- **BrightTooth Family & Braces (Indigo/Amber theme, Solo Plan)**:
+- **BrightTooth Family & Braces (`orthodontics_implants` template, Indigo/Amber theme, Solo Plan)**:
   - Landing (Zone 1): `http://localhost:5173/?clinic=brighttooth`
   - Locked Patient Signup (Zone 2): `http://localhost:5173/patient/signup?clinic=brighttooth`
   - Staff Login (Zone 2): `http://localhost:5173/login?clinic=brighttooth` (`admin@brighttooth.com` / `password`)
+- **Lumina Aesthetic & Cosmetic Dentistry (`cosmetic_aesthetic` template, Slate/Gold theme, Clinic Plan)**:
+  - Landing (Zone 1): `http://localhost:5173/?clinic=lumina`
+  - Locked Patient Signup (Zone 2): `http://localhost:5173/patient/signup?clinic=lumina`
+  - Staff Login (Zone 2): `http://localhost:5173/login?clinic=lumina` (`admin@lumina.com` / `password`)
+- **LittleSmiles Pediatric Dental Clinic (`pediatric_care` template, Teal/Terracotta theme, Solo Plan)**:
+  - Landing (Zone 1): `http://localhost:5173/?clinic=littlesmiles`
+  - Locked Patient Signup (Zone 2): `http://localhost:5173/patient/signup?clinic=littlesmiles`
+  - Staff Login (Zone 2): `http://localhost:5173/login?clinic=littlesmiles` (`admin@littlesmiles.com` / `password`)
 
 ### Wildcard Subdomain Mode (`lvh.me` resolves to `127.0.0.1`)
 - `http://smilecare.lvh.me:5173/`
 - `http://brighttooth.lvh.me:5173/`
+- `http://lumina.lvh.me:5173/`
+- `http://littlesmiles.lvh.me:5173/`

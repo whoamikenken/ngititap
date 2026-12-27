@@ -1,9 +1,22 @@
-import type { AllowedClinicFont } from '../types/api'
+import type { AllowedClinicFont, AllowedClinicTemplate } from '../types/api'
 
 // RFC 1035 DNS label limit: 1 to 63 lowercase alphanumeric characters or internal hyphens
 export const SLUG_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/
-const ALLOWED_FONTS: readonly AllowedClinicFont[] = ['inter', 'plus-jakarta', 'dm-sans', 'lora']
+export const ALLOWED_FONTS: readonly AllowedClinicFont[] = [
+  'inter',
+  'plus-jakarta',
+  'dm-sans',
+  'lora',
+  'alata-instrument',
+]
+export const ALLOWED_TEMPLATES: readonly AllowedClinicTemplate[] = [
+  'classic',
+  'family_general',
+  'cosmetic_aesthetic',
+  'orthodontics_implants',
+  'pediatric_care',
+]
 export const RESERVED_SUBDOMAINS = new Set([
   'www',
   'api',
@@ -125,4 +138,11 @@ export function sanitizeFontToken(value: string | undefined): AllowedClinicFont 
     return value as AllowedClinicFont
   }
   return 'inter'
+}
+
+export function sanitizeTemplateToken(value: string | undefined): AllowedClinicTemplate {
+  if (value && (ALLOWED_TEMPLATES as readonly string[]).includes(value)) {
+    return value as AllowedClinicTemplate
+  }
+  return 'classic'
 }

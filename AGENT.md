@@ -83,7 +83,7 @@ docker compose up -d
 # Run migrations using the privileged migrator connection
 php artisan migrate --database=pgsql_migrations
 
-# Seed demo clinics (smilecare & brighttooth)
+# Seed demo clinics (smilecare, brighttooth, lumina & littlesmiles)
 php artisan db:seed
 
 # Run full test suite (including PostgreSQL RLS isolation tests as ngititap_app)
@@ -121,7 +121,9 @@ npm run dev
 
 ## 5. Demo Accounts & Tenants (Seeded Locally)
 
-| Clinic Slug | Clinic Name | Plan Tier | Owner Email | Password |
-| :--- | :--- | :--- | :--- | :--- |
-| `smilecare` | SmileCare Dental Studio | `reverse_trial` | `admin@smilecare.com` | `password` |
-| `brighttooth` | BrightTooth Family & Braces | `solo` | `admin@brighttooth.com` | `password` |
+| Clinic Slug | Clinic Name | Landing Template | Plan Tier | Owner Email | Password |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `smilecare` | SmileCare Dental Studio | `family_general` | `reverse_trial` | `admin@smilecare.com` | `password` |
+| `brighttooth` | BrightTooth Family & Braces | `orthodontics_implants` | `solo` | `admin@brighttooth.com` | `password` |
+| `lumina` | Lumina Aesthetic & Cosmetic Dentistry | `cosmetic_aesthetic` | `clinic` | `admin@lumina.com` | `password` |
+| `littlesmiles` | LittleSmiles Pediatric Dental Clinic | `pediatric_care` | `solo` | `admin@littlesmiles.com` | `password` |
